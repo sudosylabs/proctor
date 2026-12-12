@@ -36,25 +36,27 @@ func requestClosingSettles(ctx context.Context, tx *sqlxTxWrapper, sittingID mod
 	return nil
 }
 
-// The automatic seal already holds the Attempt. A failed wait or evidence
-// write must not silently omit the gap from the sealed inventory.
-func finishClosingSettle(ctx context.Context, tx *sqlxTxWrapper, id model.ExamAttemptID, at time.Time) error {
+// Every seal holds the Attempt. A failed wait or evidence write must not
+// silently omit a pending settle from the sealed inventory.
+func (d terminalSubmissionDecision) finishSettle(ctx context.Context, tx *sqlxTxWrapper, id model.ExamAttemptID) error {
+	at := d.databaseNow
+	closing := d.provenance == model.ExamSubmissionSittingClosed
 	var row attemptEnvironmentRow
 	err := tx.Get(ctx, &row, `SELECT `+attemptEnvironmentColumns+`
 		FROM exam_attempt_environments WHERE exam_attempt_id = ? AND desired <> 'ended'
-			AND (NOT closing_settle_requested OR settle_completed < settle_requested)
-		FOR UPDATE`, id.String())
+			AND ((? AND NOT closing_settle_requested) OR settle_completed < settle_requested)
+		FOR UPDATE`, id.String(), closing)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("lock closing environment: %w", err)
+		return fmt.Errorf("lock environment for submission: %w", err)
 	}
 	environment, err := row.model()
 	if err != nil {
 		return err
 	}
-	if !environment.ClosingSettleRequested {
+	if closing && !environment.ClosingSettleRequested {
 		// A Sitting may have entered closing before the upgrade.
 		environment.ClosingSettleRequested = true
 		environment.RequestSettle(at)

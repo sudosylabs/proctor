@@ -9,7 +9,6 @@ package sqlstore
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"math"
@@ -152,30 +151,17 @@ func validAutomaticExamSubmissionTarget(target store.ExamSubmissionAutomaticSeal
 }
 
 type automaticExamSubmissionRow struct {
-	automaticExamSubmissionTargetRow
-	AdmissionRevisionID string         `db:"admission_revision_id"`
-	AttemptState        string         `db:"attempt_state"`
-	AttemptCreatedAt    time.Time      `db:"attempt_created_at"`
-	AttemptUpdatedAt    time.Time      `db:"attempt_updated_at"`
-	AttemptSubmittedAt  sql.NullTime   `db:"attempt_submitted_at"`
-	AttemptRevision     int64          `db:"attempt_revision"`
-	SittingState        string         `db:"sitting_state"`
-	SittingEndAt        time.Time      `db:"sitting_end_at"`
-	WorkspaceCursor     int64          `db:"workspace_cursor"`
-	ParticipationState  string         `db:"participation_state"`
-	RenewalSequence     int64          `db:"renewal_sequence"`
-	CredentialHash      string         `db:"continuity_credential_hash"`
-	ParticipationStart  time.Time      `db:"participation_started_at"`
-	ParticipationUpdate time.Time      `db:"participation_updated_at"`
-	LeaseExpiresAt      time.Time      `db:"lease_expires_at"`
-	ParticipationEnd    sql.NullTime   `db:"participation_ended_at"`
-	ParticipationReason sql.NullString `db:"participation_end_reason"`
-	SessionID           string         `db:"session_id"`
-	ConnectionState     string         `db:"connection_state"`
-	ConnectionOpenedAt  time.Time      `db:"connection_opened_at"`
-	ConnectionClosedAt  sql.NullTime   `db:"connection_closed_at"`
-	ConnectionReason    sql.NullString `db:"connection_close_reason"`
-	PolicyCanonical     []byte         `db:"policy_canonical"`
+	terminalSubmissionRow
+	AcademicUnitID  string `db:"academic_unit_id"`
+	PolicyCanonical []byte `db:"policy_canonical"`
+}
+
+func (row automaticExamSubmissionRow) target() (store.ExamSubmissionAutomaticSealTarget, error) {
+	return automaticExamSubmissionTarget(automaticExamSubmissionTargetRow{
+		ExamID: row.ExamID, SittingID: row.SittingID, ClassID: row.ClassID, AcademicUnitID: row.AcademicUnitID,
+		CandidateID: row.CandidateID, AttemptID: row.AttemptID, WorkspaceID: row.WorkspaceID,
+		CurrentRevisionID: row.RevisionID, ParticipationID: row.ParticipationID, ConnectionID: row.ConnectionID, Generation: row.Generation,
+	})
 }
 
 func (s *SQLExamSubmissionStore) SealForSittingClose(ctx context.Context,
@@ -212,7 +198,7 @@ func (s *SQLExamSubmissionStore) PrepareAutomaticSeal(ctx context.Context,
 		if err != nil {
 			return nil, err
 		}
-		current, err := automaticExamSubmissionTarget(row.automaticExamSubmissionTargetRow)
+		current, err := row.target()
 		if err != nil {
 			return nil, err
 		}
@@ -243,7 +229,7 @@ func sealAutomaticExamSubmission(
 		return nil, err
 	}
 
-	target, err := automaticExamSubmissionTarget(row.automaticExamSubmissionTargetRow)
+	target, err := row.target()
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +240,7 @@ func sealAutomaticExamSubmission(
 		return replayAutomaticExamSubmission(ctx, tx, input, target)
 	}
 
-	payloadKeyID, err := prepareAutomaticExamSubmissionReceipt(
+	payloadKeyID, err := prepareExamSubmissionReceipt(
 		ctx,
 		tx,
 		input.Notice,
@@ -287,7 +273,12 @@ func sealAutomaticExamSubmission(
 	}
 
 	databaseNow = model.TimeUTC(databaseNow)
-	if err = finishClosingSettle(ctx, tx, target.AttemptID, databaseNow); err != nil {
+	decision, err := row.terminalDecision(databaseNow, input.AuditAt, model.ExamSubmissionSittingClosed, nil)
+	if err != nil {
+		return nil, err
+	}
+	sealAt := decision.sealAt
+	if err = decision.finishSettle(ctx, tx, target.AttemptID); err != nil {
 		return nil, err
 	}
 	browserUnresolved, browserActivity, err := settleAutomaticBrowserActivity(ctx, tx, target.AttemptID, databaseNow)
@@ -299,25 +290,14 @@ func sealAutomaticExamSubmission(
 	}
 
 	unresolved += browserUnresolved
-	entries, err := loadAuthoritativeExamSubmissionManifest(ctx, tx, target.WorkspaceID.String())
+	manifest, err := decision.manifest(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-
-	manifest, err := model.NewExamSubmissionManifest(row.WorkspaceCursor, entries)
-	if err != nil {
-		return nil, invalidPersistedState("exam_submission_manifest", "value", err)
-	}
-
-	sealAt := model.TimeUTC(input.AuditAt)
-	if sealAt.After(databaseNow) {
-		return nil, store.NewErrConflict("exam_submission", "seal_time", nil)
-	}
-	attempt, participation, connection, err := row.resolveSealEpisode(ctx, tx, target, sealAt)
+	attempt, participation, connection, err := decision.episode(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-
 	beforeParticipation, beforeConnection := participation.State, connection.State
 	if err = model.SealExamAttemptForSittingClose(attempt, participation, connection, sealAt); err != nil {
 		return nil, store.NewErrConflict("exam_attempt", "exam_attempt_state", err)
@@ -419,37 +399,6 @@ func automaticExamSubmissionSealResult(outcome examSubmissionSealOutcome, connec
 		ConnectionClosed: connectionClosed}, nil
 }
 
-// prepareAutomaticExamSubmissionReceipt requires the receipt recipient to be
-// unchanged, validates the prepared receipt mail, and requires its payload key
-// to be primary, returning that key.
-func prepareAutomaticExamSubmissionReceipt(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	notice *store.PreparedMail,
-	recipient *model.User,
-	prepared *model.User,
-	submissionID model.SubmissionID,
-	auditAt time.Time,
-	template model.MailTemplateKey,
-) (string, error) {
-	if !sameMailRecipient(recipient, prepared) {
-		return "", store.NewErrConflict("exam_submission", "receipt_recipient_changed", nil)
-	}
-
-	payloadKeyID, err := validateExamSubmissionReceiptMail(notice, recipient, submissionID, auditAt, template)
-	if err != nil {
-		return "", err
-	}
-
-	if payloadKeyID != "" {
-		if err = requireMailPayloadPrimary(ctx, tx, payloadKeyID); err != nil {
-			return "", err
-		}
-	}
-
-	return payloadKeyID, nil
-}
-
 // automaticExamSubmissionAccounting is the locked integrity tail, decoded
 // policy and unresolved integrity counts of an automatically ended attempt.
 type automaticExamSubmissionAccounting struct {
@@ -545,18 +494,10 @@ func lockAutomaticExamSubmission(
 		return row, fmt.Errorf("lock attempt for terminal submission: %w", err)
 	}
 	err := tx.Get(ctx, &row, `SELECT a.exam_id, a.exam_sitting_id, s.class_id, e.academic_unit_id,
-			a.candidate_user_id AS candidate_id, a.id AS attempt_id, w.id AS workspace_id,
-			s.exam_revision_id AS current_revision_id, p.id AS participation_id, p.generation,
-			c.id AS connection_id, a.admission_revision_id, a.state AS attempt_state,
-			a.created_at AS attempt_created_at, a.updated_at AS attempt_updated_at,
-			a.submitted_at AS attempt_submitted_at, a.revision AS attempt_revision,
-			s.state AS sitting_state, `+effectiveSittingEnd+` AS sitting_end_at, w.cursor AS workspace_cursor,
-			p.state AS participation_state, p.renewal_sequence, p.continuity_credential_hash,
-			p.started_at AS participation_started_at, p.updated_at AS participation_updated_at,
-			p.lease_expires_at, p.ended_at AS participation_ended_at,
-			p.end_reason AS participation_end_reason, c.session_id, c.state AS connection_state,
-			c.opened_at AS connection_opened_at, c.closed_at AS connection_closed_at,
-			c.close_reason AS connection_close_reason, r.policy_canonical
+   a.candidate_user_id, a.id AS attempt_id, s.exam_revision_id AS current_revision_id,
+   p.id AS participation_id, p.generation, a.admission_revision_id, a.state AS attempt_state,
+   s.state AS sitting_state, p.state AS participation_state, p.continuity_credential_hash,
+   p.lease_expires_at, c.state AS connection_state, `+terminalSubmissionColumns+`, r.policy_canonical
 		`+attemptSittingFrom+`
 		JOIN exams e ON e.id = a.exam_id
 		JOIN exam_attempt_workspaces w ON w.exam_attempt_id = a.id
@@ -617,7 +558,7 @@ func listAutomaticPendingCorrectionAcknowledgements(
 			)
 		ORDER BY correction.number`,
 		row.AdmissionRevisionID,
-		row.CurrentRevisionID,
+		row.RevisionID,
 		row.SittingID,
 		row.AttemptID,
 	); err != nil {
@@ -674,108 +615,6 @@ func lockAutomaticExamSubmissionIntegrity(
 	}
 
 	return result, nil
-}
-
-// resolveSealEpisode runs with the sitting, attempt and current episode
-// locked. Only a genuine lapse before both the admission and sitting cutoff
-// is a loss. A worker that already ended this generation owns its cause.
-func (row automaticExamSubmissionRow) resolveSealEpisode(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	target store.ExamSubmissionAutomaticSealTarget,
-	sealAt time.Time,
-) (*model.ExamAttempt, *model.AttemptParticipation, *model.AttemptConnection, error) {
-	attempt, participation, connection, err := row.domain(target)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	if participation.State != model.AttemptParticipationActive ||
-		!participation.LeaseExpiresAt.Before(row.SittingEndAt) || !participation.LeaseExpiresAt.Before(sealAt) {
-		return attempt, participation, connection, nil
-	}
-
-	// Both effects share the command's single new revision. Record the
-	// suspension against that revision without publishing a transient
-	// suspended state or consuming an extra manager revision.
-	suspended := *attempt
-	change, err := buildParticipationExpiry(&store.ExamAttemptParticipationExpiry{
-		AttemptID: attempt.ID, ParticipationID: participation.ID, Generation: participation.Generation,
-		FlagID: model.NewIntegrityFlagID(), EvidenceID: model.NewIntegrityEvidenceID(), SuspensionID: model.NewAttemptSuspensionID(),
-	}, &suspended, participation, sealAt)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	if connection.State == model.AttemptConnectionOpen {
-		if err = connection.Close(model.AttemptConnectionCloseLeaseExpired, sealAt); err != nil {
-			return nil, nil, nil, err
-		}
-	}
-	if err = persistParticipationLoss(ctx, tx, change); err != nil {
-		return nil, nil, nil, err
-	}
-	return attempt, participation, connection, nil
-}
-
-func (row automaticExamSubmissionRow) domain(
-	target store.ExamSubmissionAutomaticSealTarget,
-) (*model.ExamAttempt, *model.AttemptParticipation, *model.AttemptConnection, error) {
-	revisionID, err := model.ParseExamRevisionID(row.AdmissionRevisionID)
-	if err != nil {
-		return nil, nil, nil, invalidPersistedState("exam_attempt", "admission_revision_id", err)
-	}
-
-	sessionID, err := model.ParseSessionID(row.SessionID)
-	if err != nil {
-		return nil, nil, nil, invalidPersistedState("attempt_connection", "session_id", err)
-	}
-
-	attempt := &model.ExamAttempt{
-		ID:                  target.AttemptID,
-		ExamID:              target.ExamID,
-		SittingID:           target.SittingID,
-		CandidateUserID:     target.CandidateUserID,
-		AdmissionRevisionID: revisionID,
-		State:               model.ExamAttemptState(row.AttemptState),
-		CreatedAt:           model.TimeUTC(row.AttemptCreatedAt),
-		UpdatedAt:           model.TimeUTC(row.AttemptUpdatedAt),
-		SubmittedAt:         OptionalTimeFromNullTime(row.AttemptSubmittedAt),
-		Revision:            row.AttemptRevision,
-	}
-	participation := &model.AttemptParticipation{
-		ID:                       target.ParticipationID,
-		AttemptID:                target.AttemptID,
-		SessionID:                sessionID,
-		State:                    model.AttemptParticipationState(row.ParticipationState),
-		Generation:               target.Generation,
-		RenewalSequence:          row.RenewalSequence,
-		ContinuityCredentialHash: row.CredentialHash,
-		StartedAt:                model.TimeUTC(row.ParticipationStart),
-		UpdatedAt:                model.TimeUTC(row.ParticipationUpdate),
-		LeaseExpiresAt:           model.TimeUTC(row.LeaseExpiresAt),
-		EndedAt:                  OptionalTimeFromNullTime(row.ParticipationEnd),
-		EndReason:                model.AttemptParticipationEndReason(row.ParticipationReason.String),
-	}
-	connection := &model.AttemptConnection{
-		ID:              target.ConnectionID,
-		AttemptID:       target.AttemptID,
-		ParticipationID: target.ParticipationID,
-		SessionID:       sessionID,
-		State:           model.AttemptConnectionState(row.ConnectionState),
-		OpenedAt:        model.TimeUTC(row.ConnectionOpenedAt),
-		ClosedAt:        OptionalTimeFromNullTime(row.ConnectionClosedAt),
-		CloseReason:     model.AttemptConnectionCloseReason(row.ConnectionReason.String),
-	}
-	if err = attempt.Validate(); err != nil {
-		return nil, nil, nil, invalidPersistedState("exam_attempt", "value", err)
-	}
-	if err = participation.Validate(); err != nil {
-		return nil, nil, nil, invalidPersistedState("attempt_participation", "value", err)
-	}
-	if err = connection.Validate(); err != nil {
-		return nil, nil, nil, invalidPersistedState("attempt_connection", "value", err)
-	}
-
-	return attempt, participation, connection, nil
 }
 
 func insertAutomaticExamSubmission(

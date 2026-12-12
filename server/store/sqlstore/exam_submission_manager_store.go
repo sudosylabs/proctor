@@ -50,7 +50,7 @@ func (s *SQLExamSubmissionStore) PrepareManagerEnd(ctx context.Context,
 			return nil, err
 		}
 
-		target, err := automaticExamSubmissionTarget(row.automaticExamSubmissionTargetRow)
+		target, err := row.target()
 		if err != nil {
 			return nil, err
 		}
@@ -168,7 +168,7 @@ func (s *SQLExamSubmissionStore) EndByManager(
 				return err
 			}
 
-			target, err := automaticExamSubmissionTarget(row.automaticExamSubmissionTargetRow)
+			target, err := row.target()
 			if err != nil {
 				return err
 			}
@@ -233,18 +233,18 @@ func endExamAttemptByManager(
 		return zero, err
 	}
 
-	sealAt := model.TimeUTC(input.AuditAt)
 	databaseNow, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return zero, fmt.Errorf("read manager-ended Exam Submission decision time: %w", err)
 	}
 
 	databaseNow = model.TimeUTC(databaseNow)
-	if sealAt.After(databaseNow) || !databaseNow.Before(row.SittingEndAt) {
-		return zero, store.NewErrConflict("exam_sitting", "exam_sitting_deadline_reached", nil)
+	decision, err := row.terminalDecision(databaseNow, input.AuditAt, model.ExamSubmissionManagerEndedAttempt, nil)
+	if err != nil {
+		return zero, err
 	}
-
-	payloadKeyID, err := prepareAutomaticExamSubmissionReceipt(
+	sealAt := decision.sealAt
+	payloadKeyID, err := prepareExamSubmissionReceipt(
 		ctx,
 		tx,
 		input.Notice,
@@ -267,6 +267,9 @@ func endExamAttemptByManager(
 		return zero, err
 	}
 
+	if err = decision.finishSettle(ctx, tx, target.AttemptID); err != nil {
+		return zero, err
+	}
 	unresolved := accounting.Unresolved
 	browserUnresolved, browserActivity, err := settleSubmissionBrowserSources(
 		ctx,
@@ -283,21 +286,14 @@ func endExamAttemptByManager(
 	}
 
 	unresolved += browserUnresolved
-	entries, err := loadAuthoritativeExamSubmissionManifest(ctx, tx, target.WorkspaceID.String())
+	manifest, err := decision.manifest(ctx, tx)
 	if err != nil {
 		return zero, err
 	}
-
-	manifest, err := model.NewExamSubmissionManifest(row.WorkspaceCursor, entries)
-	if err != nil {
-		return zero, invalidPersistedState("exam_submission_manifest", "value", err)
-	}
-
-	attempt, participation, connection, err := row.resolveSealEpisode(ctx, tx, target, sealAt)
+	attempt, participation, connection, err := decision.episode(ctx, tx)
 	if err != nil {
 		return zero, err
 	}
-
 	beforeParticipation, beforeConnection := participation.State, connection.State
 	if err = model.EndExamAttemptByManager(attempt, participation, connection, sealAt); err != nil {
 		return zero, store.NewErrConflict("exam_attempt", "exam_attempt_state", err)
@@ -395,7 +391,7 @@ func lockManagerEndTarget(ctx context.Context, tx *sqlxTxWrapper, input *store.E
 		return zeroRow, zeroTarget, err
 	}
 
-	target, err := automaticExamSubmissionTarget(row.automaticExamSubmissionTargetRow)
+	target, err := row.target()
 	if err != nil {
 		return zeroRow, zeroTarget, err
 	}

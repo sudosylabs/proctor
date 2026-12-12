@@ -8,7 +8,6 @@
 package sqlstore
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -32,39 +31,15 @@ func NewSQLExamSubmissionStore(sqlStore *SQLStore) store.ExamSubmissionStore {
 }
 
 type examSubmissionSealAccessRow struct {
-	candidateAttemptRow
-	RetainedRevisionID     sql.NullString `db:"retained_revision_id"`
-	RetainedProvenance     sql.NullString `db:"retained_provenance"`
-	SittingEndAt           time.Time      `db:"sitting_end_at"`
-	SubmitAdmittedAt       sql.NullTime   `db:"submit_admitted_at"`
-	SubmitAdmissionDigest  []byte         `db:"submit_admission_digest"`
-	AttemptCreatedAt       time.Time      `db:"attempt_created_at"`
-	AttemptUpdatedAt       time.Time      `db:"attempt_updated_at"`
-	AttemptSubmittedAt     sql.NullTime   `db:"attempt_submitted_at"`
-	WorkRetiredAt          sql.NullTime   `db:"work_retired_at"`
-	AttemptRevision        int64          `db:"attempt_revision"`
-	WorkspaceCursor        int64          `db:"workspace_cursor"`
-	RenewalSequence        int64          `db:"renewal_sequence"`
-	ParticipationStartedAt time.Time      `db:"participation_started_at"`
-	ParticipationUpdatedAt time.Time      `db:"participation_updated_at"`
-	ParticipationEndedAt   sql.NullTime   `db:"participation_ended_at"`
-	ParticipationEndReason sql.NullString `db:"participation_end_reason"`
-	ConnectionOpenedAt     time.Time      `db:"connection_opened_at"`
-	ConnectionClosedAt     sql.NullTime   `db:"connection_closed_at"`
-	ConnectionCloseReason  sql.NullString `db:"connection_close_reason"`
+	terminalSubmissionRow
+	RetainedRevisionID sql.NullString `db:"retained_revision_id"`
+	RetainedProvenance sql.NullString `db:"retained_provenance"`
+	WorkRetiredAt      sql.NullTime   `db:"work_retired_at"`
 }
 
 const candidateAttemptSubmissionSelect = `SELECT ` + candidateAttemptColumns + candidateAttemptAcademicColumns + `,
 			retained.exam_revision_id AS retained_revision_id, retained.provenance AS retained_provenance,
-			retained.work_retired_at, ` + effectiveSittingEnd + ` AS sitting_end_at,
-			a.submit_admitted_at, a.submit_admission_digest,
-			a.created_at AS attempt_created_at, a.updated_at AS attempt_updated_at,
-			a.submitted_at AS attempt_submitted_at, a.revision AS attempt_revision,
-			w.id AS workspace_id, w.cursor AS workspace_cursor, p.renewal_sequence,
-			p.started_at AS participation_started_at, p.updated_at AS participation_updated_at,
-			p.ended_at AS participation_ended_at, p.end_reason AS participation_end_reason,
-			c.opened_at AS connection_opened_at, c.closed_at AS connection_closed_at,
-			c.close_reason AS connection_close_reason
+			retained.work_retired_at, ` + terminalSubmissionColumns + `
 		` + attemptSittingFrom + `
 		LEFT JOIN exam_submissions retained ON retained.exam_attempt_id = a.id
 			AND retained.sealed = true
@@ -290,32 +265,6 @@ func verifyCommittedExamSubmissionCausal(
 // actionMillis is the millisecond action time every seal path records.
 func actionMillis(at time.Time) time.Time {
 	return model.TimeFromMillis(model.MillisFromTime(at))
-}
-
-func (row examSubmissionSealAccessRow) openBeforeEnd(databaseNow time.Time) bool {
-	return row.SittingState == string(model.ExamSittingOpen) && databaseNow.Before(row.SittingEndAt)
-}
-
-// Both phases derive this from the actual selector. Only validated IDs,
-// integers and the key digest enter the fixed, versioned encoding. The
-// environment may advance the stored workspace cursor during settlement.
-func submitAdmissionDigest(access store.ExamSubmissionSealAccess) [sha256.Size]byte {
-	return sha256.Sum256([]byte(fmt.Sprintf("submit/v1/%x/%s/%s/%s/%s/%d/%s/%s/%d/%d",
-		access.KeyDigest, access.CandidateUserID.String(), access.SessionID.String(),
-		access.AttemptID.String(), access.ParticipationID.String(), access.Generation,
-		access.ConnectionID.String(), access.ExpectedCurrentRevisionID.String(),
-		access.ExpectedWorkspaceCursor, access.FinalFocusLossSequence)))
-}
-
-func (row examSubmissionSealAccessRow) currentSubmitAdmission(access store.ExamSubmissionSealAccess) time.Time {
-	digest := submitAdmissionDigest(access)
-	at := model.TimeUTC(row.SubmitAdmittedAt.Time)
-	if !row.SubmitAdmittedAt.Valid || !bytes.Equal(row.SubmitAdmissionDigest, digest[:]) ||
-		at.Before(actionMillis(row.ParticipationStartedAt)) ||
-		at.Before(actionMillis(row.ConnectionOpenedAt)) || !at.Before(row.SittingEndAt) {
-		return time.Time{}
-	}
-	return at
 }
 
 // verifyActiveExamSubmissionSealAccess checks the open connection, live
@@ -627,13 +576,13 @@ func sealExamSubmission(ctx context.Context, tx *sqlxTxWrapper, input *store.Exa
 		return zero, err
 	}
 
-	// Before the cutoff a concurrent submit may refresh the admission, so
-	// only a seal past the cutoff must carry the admission it was earned at.
-	var admittedAt time.Time
-	if !row.openBeforeEnd(databaseNow) {
-		admittedAt = row.currentSubmitAdmission(input.Access)
+	decision, err := row.terminalDecision(databaseNow, input.AuditAt, model.ExamSubmissionCandidateSubmitted, &input.Access)
+	if err != nil {
+		return zero, err
 	}
-	sealAt, payloadKeyID, err := checkExamSubmissionSealPreconditions(ctx, tx, input, recipient, admittedAt, databaseNow)
+	sealAt := decision.sealAt
+	payloadKeyID, err := prepareExamSubmissionReceipt(ctx, tx, input.Notice, recipient, input.Recipient,
+		input.SubmissionID, input.AuditAt, model.MailTemplateExamSubmissionReceived)
 	if err != nil {
 		return zero, err
 	}
@@ -642,6 +591,9 @@ func sealExamSubmission(ctx context.Context, tx *sqlxTxWrapper, input *store.Exa
 		return zero, store.NewErrInvalidInput("exam_submission", "domain_event", nil)
 	}
 
+	if err = decision.finishSettle(ctx, tx, input.Access.AttemptID); err != nil {
+		return zero, err
+	}
 	tail := input.Access.FinalFocusLossSequence - integrityTail.AcceptedSequence
 	unresolved := integrityTail.TotalUnresolved + tail
 	focusUnresolved := unresolved
@@ -654,17 +606,11 @@ func sealExamSubmission(ctx context.Context, tx *sqlxTxWrapper, input *store.Exa
 	}
 
 	unresolved += browserUnresolved
-	entries, err := loadAuthoritativeExamSubmissionManifest(ctx, tx, row.WorkspaceID)
+	manifest, err := decision.manifest(ctx, tx)
 	if err != nil {
 		return zero, err
 	}
-
-	manifest, err := model.NewExamSubmissionManifest(row.WorkspaceCursor, entries)
-	if err != nil {
-		return zero, invalidPersistedState("exam_submission_manifest", "value", err)
-	}
-
-	attempt, participation, connection, err := row.activeDomain(input.Access)
+	attempt, participation, connection, err := decision.episode(ctx, tx)
 	if err != nil {
 		return zero, err
 	}
@@ -762,45 +708,6 @@ func sealExamSubmission(ctx context.Context, tx *sqlxTxWrapper, input *store.Exa
 	}
 
 	return outcome, nil
-}
-
-// checkExamSubmissionSealPreconditions checks the seal time and receipt
-// recipient, validates the receipt mail, and
-// requires its payload key to be primary, returning the seal time and key.
-func checkExamSubmissionSealPreconditions(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	input *store.ExamSubmissionSeal,
-	recipient *model.User,
-	admittedAt time.Time,
-	databaseNow time.Time,
-) (time.Time, string, error) {
-	sealAt := model.TimeUTC(input.AuditAt)
-	if sealAt.After(databaseNow) || (!admittedAt.IsZero() && !sealAt.Equal(admittedAt)) {
-		return time.Time{}, "", store.NewErrConflict("exam_submission", "seal_time", nil)
-	}
-	if !sameMailRecipient(recipient, input.Recipient) {
-		return time.Time{}, "", store.NewErrConflict("exam_submission", "receipt_recipient_changed", nil)
-	}
-
-	payloadKeyID, err := validateExamSubmissionReceiptMail(
-		input.Notice,
-		recipient,
-		input.SubmissionID,
-		input.AuditAt,
-		model.MailTemplateExamSubmissionReceived,
-	)
-	if err != nil {
-		return time.Time{}, "", err
-	}
-
-	if payloadKeyID != "" {
-		if err = requireMailPayloadPrimary(ctx, tx, payloadKeyID); err != nil {
-			return time.Time{}, "", err
-		}
-	}
-
-	return sealAt, payloadKeyID, nil
 }
 
 // insertVoluntaryExamSubmissionHeader inserts the unsealed submission header
@@ -1117,78 +1024,6 @@ func (row examSubmissionManifestPersistenceRow) model() (model.ExamSubmissionMan
 	}
 
 	return entry, nil
-}
-
-func (row examSubmissionSealAccessRow) activeDomain(
-	access store.ExamSubmissionSealAccess,
-) (*model.ExamAttempt, *model.AttemptParticipation, *model.AttemptConnection, error) {
-	examID, err := model.ParseExamID(row.ExamID)
-	if err != nil {
-		return nil, nil, nil, invalidPersistedState("exam_attempt", "exam_id", err)
-	}
-
-	sittingID, err := model.ParseExamSittingID(row.SittingID)
-	if err != nil {
-		return nil, nil, nil, invalidPersistedState("exam_attempt", "exam_sitting_id", err)
-	}
-
-	candidateID, err := model.ParseUserID(row.CandidateID)
-	if err != nil {
-		return nil, nil, nil, invalidPersistedState("exam_attempt", "candidate_user_id", err)
-	}
-
-	revisionID, err := model.ParseExamRevisionID(row.AdmissionRevisionID)
-	if err != nil {
-		return nil, nil, nil, invalidPersistedState("exam_attempt", "admission_revision_id", err)
-	}
-
-	attempt := &model.ExamAttempt{
-		ID:                  access.AttemptID,
-		ExamID:              examID,
-		SittingID:           sittingID,
-		CandidateUserID:     candidateID,
-		AdmissionRevisionID: revisionID,
-		State:               model.ExamAttemptState(row.AttemptState),
-		CreatedAt:           model.TimeUTC(row.AttemptCreatedAt),
-		UpdatedAt:           model.TimeUTC(row.AttemptUpdatedAt),
-		SubmittedAt:         OptionalTimeFromNullTime(row.AttemptSubmittedAt),
-		Revision:            row.AttemptRevision,
-	}
-	participation := &model.AttemptParticipation{
-		ID:                       access.ParticipationID,
-		AttemptID:                access.AttemptID,
-		SessionID:                access.SessionID,
-		State:                    model.AttemptParticipationState(row.ParticipationState),
-		Generation:               row.Generation,
-		RenewalSequence:          row.RenewalSequence,
-		ContinuityCredentialHash: row.CredentialHash,
-		StartedAt:                model.TimeUTC(row.ParticipationStartedAt),
-		UpdatedAt:                model.TimeUTC(row.ParticipationUpdatedAt),
-		LeaseExpiresAt:           model.TimeUTC(row.LeaseExpiresAt),
-		EndedAt:                  OptionalTimeFromNullTime(row.ParticipationEndedAt),
-		EndReason:                model.AttemptParticipationEndReason(row.ParticipationEndReason.String),
-	}
-	connection := &model.AttemptConnection{
-		ID:              access.ConnectionID,
-		AttemptID:       access.AttemptID,
-		ParticipationID: access.ParticipationID,
-		SessionID:       access.SessionID,
-		State:           model.AttemptConnectionState(row.ConnectionState),
-		OpenedAt:        model.TimeUTC(row.ConnectionOpenedAt),
-		ClosedAt:        OptionalTimeFromNullTime(row.ConnectionClosedAt),
-		CloseReason:     model.AttemptConnectionCloseReason(row.ConnectionCloseReason.String),
-	}
-	if err = attempt.Validate(); err != nil {
-		return nil, nil, nil, invalidPersistedState("exam_attempt", "value", err)
-	}
-	if err = participation.Validate(); err != nil {
-		return nil, nil, nil, invalidPersistedState("attempt_participation", "value", err)
-	}
-	if err = connection.Validate(); err != nil {
-		return nil, nil, nil, invalidPersistedState("attempt_connection", "value", err)
-	}
-
-	return attempt, participation, connection, nil
 }
 
 func persistSubmittedExamAttempt(

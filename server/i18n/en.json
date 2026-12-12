@@ -4938,6 +4938,10 @@
     "translation": "Can write to the log file."
   },
   {
+    "id": "settings.check.mail_keys.failed",
+    "translation": "Keep the mail keys used by queued deliveries and scheduled messages until delivery or key rotation finishes."
+  },
+  {
     "id": "settings.check.metrics_listener.failed",
     "translation": "Can’t listen on the metrics address."
   },

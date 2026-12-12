@@ -69,6 +69,7 @@ e2e: dev-tools webapp-build ## Run the browser end-to-end suite against one real
 		"$(SERVER_DIR)/compose.yaml" "$(WEBAPP_DIR)" "$(E2E_DIR)/run" '$(PROCTOR_E2E_COMPOSE_PROJECT_NAME)' $(E2E_ARGS)
 
 independent-modules: ## Verify every Go module outside workspace assistance.
+	@GO="$(GO)" "$(ROOT_DIR)/build/scripts/check-standalone-healthcheck" "$(SERVER_DIR)"
 	$(MAKE) -C "$(SERVER_DIR)" independent-modules
 
 module-pins-check: ## Verify the server pins each packages/* module at its current content and keeps the genproto requirement.

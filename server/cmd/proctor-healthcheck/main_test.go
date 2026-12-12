@@ -16,7 +16,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -64,16 +63,10 @@ func TestCheckReadinessSupportsPrivateTLSIdentity(t *testing.T) {
 
 func TestComposeTLSHealthcheckReachesReadiness(t *testing.T) {
 	t.Parallel()
-	source, err := os.ReadFile("../../../deploy/compose/compose.yaml")
+	source, err := os.ReadFile("testdata/compose-tls.json")
 	require.NoError(t, err)
 	var command []string
-	for line := range strings.SplitSeq(string(source), "\n") {
-		example, ok := strings.CutPrefix(strings.TrimSpace(line), "# test: ")
-		if ok {
-			require.NoError(t, json.Unmarshal([]byte(example), &command))
-			break
-		}
-	}
+	require.NoError(t, json.Unmarshal(source, &command))
 	require.GreaterOrEqual(t, len(command), 2, "Compose must provide a TLS healthcheck command")
 	require.Equal(t, []string{"CMD", "/opt/proctor/proctor-healthcheck"}, command[:2])
 	flags := flag.NewFlagSet("compose TLS healthcheck", flag.ContinueOnError)

@@ -10,6 +10,7 @@ package storetest
 import (
 	"bytes"
 	"context"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -78,7 +79,11 @@ func prepareExamAttemptConnect(t *testing.T, ctx context.Context, ss store.Store
 
 func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQLProbe) {
 	t.Run("admission after a long web session", func(t *testing.T) {
-		testAdmissionAfterRotation(t, ss)
+		for _, rotations := range []int{0, 10, 30, 300} {
+			t.Run(strconv.Itoa(rotations), func(t *testing.T) {
+				testAdmissionAfterRotation(t, ss, rotations)
+			})
+		}
 	})
 	ctx := context.Background()
 	fixture := newExamAttemptFixture(t, ctx, ss)
@@ -1773,13 +1778,13 @@ func testSittingCandidateStatusFilters(t *testing.T, ctx context.Context, ss sto
 	require.Nil(t, across(store.ExamListVisibility{ActorUserID: fixture.manager.ID}), "a viewer with no scope sees no sitting")
 }
 
-func testAdmissionAfterRotation(t *testing.T, ss store.Store) {
+func testAdmissionAfterRotation(t *testing.T, ss store.Store, rotations int) {
 	t.Helper()
 	ctx := t.Context()
 	fixture := newExamAttemptFixture(t, ctx, ss)
 	web, _, raw := saveSession(t, ctx, ss, fixture.candidate.ID.String(), 10)
-	var accessHash string
-	for range 30 {
+	accessHash := model.HashToken(raw.access)
+	for range rotations {
 		next := model.NewCredentialToken()
 		accessHash = model.HashToken(model.NewCredentialToken())
 		rotation, err := ss.SessionCredential().RotateRefresh(ctx, &store.SessionRefreshRotation{
@@ -1801,6 +1806,15 @@ func testAdmissionAfterRotation(t *testing.T, ss store.Store) {
 	revoked, err := ss.Session().Get(ctx, web.ID)
 	require.NoError(t, err)
 	require.True(t, revoked.RevokedAt.Valid)
+	access, _, err := ss.SessionCredential().GetSessionByTokenHash(ctx, accessHash, model.SessionCredentialAccess)
+	require.NoError(t, err)
+	require.True(t, access.IsExpiredAt(DatabaseNow(t, ss)))
+	refresh, _, err := ss.SessionCredential().GetSessionByTokenHash(ctx, model.HashToken(raw.refresh), model.SessionCredentialRefresh)
+	require.NoError(t, err)
+	require.True(t, refresh.IsExpiredAt(DatabaseNow(t, ss)))
+	desktop, err := ss.Session().Get(ctx, fixture.session.ID)
+	require.NoError(t, err)
+	require.False(t, desktop.IsExpiredAt(DatabaseNow(t, ss)))
 	requireSuccessfulAudit(t, ctx, ss, input.AuditEventID)
 
 	input.AuditEventID = saveExamAttemptAudit(t, ctx, ss, fixture).ID

@@ -1,11 +1,11 @@
 ---
-title: Back up, restore, upgrade and roll back
-description: Back up PostgreSQL, managed file bytes, configuration and key rings as one consistent set, restore them in order and check the result, and upgrade or roll back within the pre-release reset policy.
+title: Back up and restore Proctor
+description: Back up PostgreSQL, managed file bytes, configuration and key rings as one consistent set, restore them in order and check the result.
 audience: operator
 maturity: preview
 ---
 
-# Back up, restore, upgrade and roll back
+# Back up and restore Proctor
 
 Proctor has no built-in backup command. To be able to recover an installation,
 you back up four things together and restore them together:
@@ -133,75 +133,8 @@ might still restore needs it.
 - Record what the drill restored and how long it took. Proctor itself sets no
   objective.
 
-## Upgrade
+## Pre-release databases
 
-The baseline was frozen at commit `cf63833c`. Later changes have separate
-migration numbers. Earlier development builds could install different schemas
-under version 1. Confirm the originating build and its baseline before upgrading.
-If you cannot establish compatibility, preserve the original database, settings
-keys, files and binary together and rehearse recovery on an isolated copy.
-Do not start a newer binary against that database until compatibility is known.
-
-### Moving from the frozen baseline
-
-Rehearse the following checks on the restored copy before the maintenance
-window. Schedule the change outside active Sittings.
-
-- Confirm there are no unfinished submission requests. A pre-upgrade
-  admission lacks the command digest needed to finish after the deadline.
-  An open Sitting can admit a new request.
-- Compare execution host inventory with the running installation. Keep old
-  hosts available for pending revocations. Proctor can recover an older
-  grant from a configured host when it can verify a newer incarnation in
-  PostgreSQL. Reconcile unknown grant IDs, missing Attempt records and
-  unreachable or removed hosts before retiring the old infrastructure.
-- Let CSV uploads finish before stopping the nodes. Allow pending cleanup
-  to complete before a rollback removes upload reservations. Preserve
-  staged files with the database until their ownership is resolved.
-- Record outstanding export requests by identifier. The privacy migration
-  withdraws queued and ready exports containing integrity records. Queued
-  audit exports also fail because their original membership can't be proven.
-  Ask the original requesters to request fresh exports after upgrade.
-  Previously downloaded files remain subject to the institution's handling
-  rules. Rolling back migrations does not republish withdrawn archives.
-- Check `Mail.SMTP.MaxMessageBytes` against the 4 MiB minimum and test a
-  receipt with the configured relay. Check the PostgreSQL connection budget
-  and validate the concrete Memberlist bind address on each node.
-- Keep the existing MFA keys available. Test an enrolled account and the
-  [offline recovery procedure](./maintenance-and-recovery.mdx) before
-  attempting a key rotation. Verify that a dated retention hold still
-  shows its original review date after a retry.
-
-### Change all nodes
-
-Until a supported release says otherwise, upgrade **all nodes together**:
-
-1. Take a backup as described above, and keep the matching old binary.
-2. Stop every node, and confirm with `proctor cluster status` that no lease is
-   live.
-3. Install the new binary and supply its startup environment.
-4. Run `proctor migrate up`, or let the first node migrate at startup under the
-   migration lock.
-5. Start one node, wait for readiness, then start the rest.
-
-A rolling restart, one node at a time behind the load balancer, is for changes
-within the same build. That means configuration, settings that need a restart,
-and the staged key rotations in
-[maintenance and recovery](./maintenance-and-recovery.mdx). Check the release notes for explicit mixed-version support.
-
-## Roll back
-
-A node refuses a schema newer than its build, so rolling back the binary means
-rolling back the database too.
-
-- **Restore the pre-upgrade backup.** Stop every node. Restore PostgreSQL, VFS,
-  configuration and key rings from the backup taken before the upgrade, in the
-  order above, and start the old binary. You lose any changes made after the
-  upgrade.
-- **`proctor migrate down`** reverts a number of the newest migrations that you
-  give it, while every node is stopped. Reverting the baseline leaves an **empty schema** and drops every table and all data.
-  It is a reset, not a rollback that keeps your data. See the
-  [CLI reference](../reference/command-line.mdx).
-
-Rollback never happens automatically. A node never reverts migrations at
-startup.
+Restore with the build that created the backup. During development, different
+builds can use version 1 for different schemas. If the baseline has changed,
+recreate the dedicated development database with the new build.

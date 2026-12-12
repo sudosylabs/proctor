@@ -89,10 +89,10 @@ func (row terminalSubmissionRow) openBeforeEnd(databaseNow time.Time) bool {
 }
 
 // Both phases derive this from the actual selector. Only validated IDs,
-// integers and the key digest enter the fixed, versioned encoding. The
+// integers and the key digest enter the fixed encoding. The
 // environment may advance the stored workspace cursor during settlement.
 func submitAdmissionDigest(access store.ExamSubmissionSealAccess) [sha256.Size]byte {
-	return sha256.Sum256([]byte(fmt.Sprintf("submit/v1/%x/%s/%s/%s/%s/%d/%s/%s/%d/%d",
+	return sha256.Sum256([]byte(fmt.Sprintf("submit/%x/%s/%s/%s/%s/%d/%s/%s/%d/%d",
 		access.KeyDigest, access.CandidateUserID.String(), access.SessionID.String(),
 		access.AttemptID.String(), access.ParticipationID.String(), access.Generation,
 		access.ConnectionID.String(), access.ExpectedCurrentRevisionID.String(),

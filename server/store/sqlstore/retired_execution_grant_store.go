@@ -55,9 +55,8 @@ func retireExecutionGrant(ctx context.Context, tx *sqlxTxWrapper, current, next 
 	return nil
 }
 
-// QueueSupersededGrants recovers grants orphaned before durable retirement
-// existed. Absence of a row never proves ownership. A committed, strictly
-// newer incarnation does, since the incarnation cannot move backwards.
+// QueueSupersededGrants uses the committed incarnation to identify orphaned
+// grants. Absence of a row never proves ownership.
 func (s SQLAttemptEnvironmentStore) QueueSupersededGrants(ctx context.Context, observed *store.ObservedExecutionGrants) error {
 	if observed == nil || observed.Host == "" || len(observed.Host) > 63 || observed.HostRevision < 0 ||
 		len(observed.GrantIDs) > store.MaximumObservedGrants {

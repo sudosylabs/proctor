@@ -141,8 +141,7 @@ func TestRetiredExecutionGrantSurvivesOwnerAndCleanupFailure(t *testing.T) {
 	require.NoError(t, environments.ConfirmGrantRevoked(ctx, old))
 	require.NoError(t, environments.ConfirmGrantRevoked(ctx, old))
 	require.Empty(t, claim(2*time.Minute))
-	// A pre-upgrade replacement left no obligation. Discover only the
-	// strictly older canonical identity at the endpoint that reported it.
+	// Inventory can rediscover a copy after its cleanup was confirmed.
 	require.NoError(t, environments.QueueSupersededGrants(ctx, &observed))
 	require.NoError(t, environments.QueueSupersededGrants(ctx, &observed))
 	require.Equal(t, []store.RetiredExecutionGrant{wrong}, claim(time.Second))

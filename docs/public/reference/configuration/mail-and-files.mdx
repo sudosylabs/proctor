@@ -57,8 +57,6 @@ ring must keep every key that a stored delivery or announcement still needs,
 even when you turn mail off. Follow [Rotate the mail payload keys](../../operator/mail-delivery.mdx#rotate-the-mail-payload-keys)
 before removing a key. Never reuse these keys for MFA or Memberlist.
 
-On upgrade, apply migration `000009` and upgrade all writers before changing
-mail settings. The migration leaves the existing encrypted settings untouched.
 The first Mail save records the permitted key ID in PostgreSQL. Thereafter
 PostgreSQL rejects a delivery prepared with a stale primary. Retry the action
 once the node has applied the new settings. If you turn mail off while a

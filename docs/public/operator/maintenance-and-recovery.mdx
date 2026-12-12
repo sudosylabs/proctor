@@ -9,7 +9,7 @@ maturity: preview
 
 The procedures on this page cover the lifecycle of application nodes and a few
 specific security controls. For backup, restore, upgrade and rollback, see
-[Back up, restore, upgrade and roll back](./backup-restore-and-upgrade.mdx).
+[Back up and restore Proctor](./backup-restore-and-upgrade.mdx).
 
 ## Drain or restart one node
 
@@ -124,9 +124,8 @@ it while another node is serving.
 
 ## Pre-release database limits
 
-Version 1 is frozen at the baseline in `cf63833c`. Older
-development databases with incompatible migration histories can't be
-upgraded. Recreate the dedicated development database and run the current
+Before the first release, developers edit the version 1 baseline in place.
+When the schema changes, recreate the dedicated development database and run the current
 baseline again. Don't invent Session, Participation, Attempt Configuration,
 Submission or terminal provenance records to make old rows fit.
 
@@ -134,5 +133,5 @@ Submission or terminal provenance records to make old rows fit.
 `proctor migrate up` applies it. Neither proves that a backup is complete or
 that a restore works. Running `proctor migrate down` to revert the baseline
 leaves an empty schema. It resets the database rather than rolling it back.
-The [upgrade and rollback guidance](./backup-restore-and-upgrade.mdx#upgrade)
-explains how to tell when a build needs a reset.
+Use the [original build](./backup-restore-and-upgrade.mdx#pre-release-databases)
+when restoring a backup.

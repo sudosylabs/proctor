@@ -25,7 +25,7 @@ can be read, copied or retired.
 | Entry | HTTP operation, socket command, CLI or Job and its public contract |
 | Principal and assurance | Credential class, assurance and behaviour on expiry |
 | Authority | Use case, action, resource and any recheck under lock |
-| Durable state | Store guarantee, constraints, numbered migration and upgrade test |
+| Durable state | Store guarantee, constraints, baseline schema and round-trip test |
 | Concurrent changes | Lock order, revision, generation and authoritative time |
 | Audit | Safe fields and outcome if the audit write fails |
 | Idempotency | Command identity, bounded replay result and one-time effects |
@@ -116,7 +116,7 @@ required work, commit a Job or fact with the change instead.
   their own purpose?
 - Is retry limited to an operation that is explicitly safe to retry?
 - Do conformance tests and a PostgreSQL race test prove the guarantee?
-- Does the next numbered migration leave the frozen baseline intact?
+- Do the baseline and its rollback round-trip on an empty database?
 
 ## HTTP resource
 

@@ -57,7 +57,7 @@ func (d terminalSubmissionDecision) finishSettle(ctx context.Context, tx *sqlxTx
 		return err
 	}
 	if closing && !environment.ClosingSettleRequested {
-		// A Sitting may have entered closing before the upgrade.
+		// Submission can lock the Attempt before the owner requests settlement.
 		environment.ClosingSettleRequested = true
 		environment.RequestSettle(at)
 		if err = saveAttemptEnvironmentFact(ctx, tx, environment); err != nil {

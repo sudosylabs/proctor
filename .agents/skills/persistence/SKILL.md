@@ -155,9 +155,9 @@ Other fences keep their established order.
     foreign keys and meaningful `_at` columns;
   - identifiers stay within 63 bytes, because PostgreSQL truncates silently;
   - every foreign key is led by an index.
-- **The baseline is frozen.** Preserve every applied migration. Add a new
-  numbered forward and reverse pair, rehearse upgrades and document any
-  irreversible loss or coordinated restart. Never reuse a migration number.
+- **Before the first release** there is one baseline migration
+  (`000001_baseline`). Edit it in place and recreate dev databases. Don't add
+  pre-release migration files.
 - **On startup** the server applies pending forward migrations under a named
   lock, then validates the schema and fails closed. Rollback is never
   automatic.

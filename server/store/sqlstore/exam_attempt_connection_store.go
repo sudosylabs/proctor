@@ -39,20 +39,16 @@ type examAttemptConnectOutcome struct {
 	Generation         int64     `json:"g"`
 	FirstAdmission     bool      `json:"f"`
 	ConnectionOpened   bool      `json:"o"`
-	RevokedSessionIDs  []string  `json:"i,omitempty"`
-	RevokedTokenHashes []string  `json:"h,omitempty"`
+	RevokedSessionIDs  []string  `json:"-"`
+	RevokedTokenHashes []string  `json:"-"`
 
-	// Suspension facts describe this commit and have no effect on replay.
+	// Revocation and suspension facts describe this commit and have no effect on replay.
 	RevokedFencedAttempts []model.SessionFencedAttempt `json:"-"`
 }
 
 func (examAttemptConnectOutcome) outcomeDocument() {}
 
-// Revocations are post-commit effects, never replay data. Keep decoding the
-// old fields for outstanding replays, but omit them from new outcomes without
-// touching the caller's copy used to invalidate the other Sessions.
 func encodeExamAttemptConnectOutcome(outcome examAttemptConnectOutcome) ([]byte, error) {
-	outcome.RevokedSessionIDs, outcome.RevokedTokenHashes = nil, nil
 	encoded, err := encodeOutcome(outcome)
 	if err == nil && len(encoded) > examAttemptConnectOutcomeMaximumBytes {
 		return nil, store.NewErrInvalidInput("exam_attempt", "connect_outcome", len(encoded))

@@ -128,10 +128,18 @@ func TestExportSnapshotBatches(t *testing.T) {
 	_, err = tx.Exec(ctx, `INSERT INTO integrity_evidence (id,exam_attempt_id,browser_detail_canonical)
         SELECT id,exam_attempt_id,convert_to('{"rule_id":"rule","event":{"location":{"host":"private.invalid","path":"/sensitive"}}}','UTF8') FROM exam_submissions`)
 	require.NoError(t, err)
+	t.Run("stop at aggregate byte limit", func(t *testing.T) {
+		sources := selectExportSources(selected)
+		sources.bytes = model.ExamExportMaximumSnapshotBytes - 1
+		data, readErr := sources.collect(ctx, tx, exportCollection{"ids", false, `SELECT id AS owner_id, id FROM exam_submissions WHERE id=ANY(?)`})
+		require.True(t, store.IsConflict(readErr), "budget error: %v", readErr)
+		require.Nil(t, data)
+		require.Zero(t, sources.rows)
+	})
 	var first int
 	for _, n := range []int{1, 10, 100, 200} {
 		t.Run(strconv.Itoa(n), func(t *testing.T) {
-			probe := &exportQueryProbe{sqlxExecutor: tx}
+			probe := &exportQueryProbe{exportReader: tx}
 			data, err := captureExamExportSnapshot(ctx, probe, &model.ExamExport{ID: model.NewExamExportID(), Categories: []model.RetentionCategory{
 				model.RetentionCategoryWork, model.RetentionCategoryIntegrity}}, selected[:n])
 			require.NoError(t, err)

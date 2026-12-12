@@ -50,7 +50,7 @@ func attemptEvidenceExportProbe(persistence *SQLStore) storetest.AttemptEvidence
 		captured, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "capture export integrity", func(
 			ctx context.Context, tx *sqlxTxWrapper,
 		) ([]byte, error) {
-			probe := &exportQueryProbe{sqlxExecutor: tx}
+			probe := &exportQueryProbe{exportReader: tx}
 			if appendLate != nil {
 				var pid int
 				if err := tx.Get(ctx, &pid, `SELECT pg_backend_pid()`); err != nil {
@@ -106,19 +106,24 @@ func TestAttemptEvidenceSchemaRejectsRecordUpdates(t *testing.T) {
 }
 
 type exportQueryProbe struct {
-	sqlxExecutor
+	exportReader
 	statements    int
 	afterEvidence func()
 }
 
 func (p *exportQueryProbe) Get(ctx context.Context, dest any, q string, args ...any) error {
 	p.statements++
-	return p.sqlxExecutor.Get(ctx, dest, q, args...)
+	return p.exportReader.Get(ctx, dest, q, args...)
 }
 
 func (p *exportQueryProbe) Select(ctx context.Context, dest any, q string, args ...any) error {
 	p.statements++
-	err := p.sqlxExecutor.Select(ctx, dest, q, args...)
+	return p.exportReader.Select(ctx, dest, q, args...)
+}
+
+func (p *exportQueryProbe) readExportRows(ctx context.Context, q string, consume func(string, []byte) error, args ...any) error {
+	p.statements++
+	err := p.exportReader.readExportRows(ctx, q, consume, args...)
 	if err == nil && p.afterEvidence != nil && strings.Contains(q, "FROM exam_attempt_evidence\n") {
 		p.afterEvidence()
 	}

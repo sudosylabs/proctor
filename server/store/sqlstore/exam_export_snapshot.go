@@ -51,38 +51,60 @@ func selectExportSources(selected []store.ExamSubmissionAuthorization) *exportSe
 	return sources
 }
 
-func (s *exportSelection) collect(ctx context.Context, tx sqlxExecutor, q exportCollection) (map[string][]json.RawMessage, error) {
+type exportReader interface {
+	sqlxExecutor
+	readExportRows(context.Context, string, func(string, []byte) error, ...any) error
+}
+
+// Read each JSON projection into its own byte slice. Stop retaining rows as
+// soon as the global budget is spent, even for one large evidence collection.
+func (w *sqlxTxWrapper) readExportRows(ctx context.Context, query string, consume func(string, []byte) error, args ...any) error {
+	queryCtx, cancel := w.queryContext(ctx)
+	defer cancel()
+	rows, err := w.tx.QueryContext(queryCtx, w.rebind(query), args...)
+	if err != nil {
+		return translateIntegrityError(err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var owner string
+		var body []byte
+		if err = rows.Scan(&owner, &body); err != nil {
+			return translateIntegrityError(err)
+		}
+		if err = consume(owner, body); err != nil {
+			return err
+		}
+	}
+	return translateIntegrityError(rows.Err())
+}
+
+func (s *exportSelection) collect(ctx context.Context, tx exportReader, q exportCollection) (map[string][]json.RawMessage, error) {
 	ids := s.submissions
 	if q.byAttempt {
 		ids = s.attempts
 	}
-	remaining := model.ExamExportMaximumRecords - s.rows
-	rows, err := list[struct {
-		Owner string          `db:"owner_id"`
-		Body  json.RawMessage `db:"body"`
-	}](ctx, tx, "exam_export", "", `SELECT owner_id, to_jsonb(r) - 'owner_id' AS body FROM (`+q.query+` LIMIT ?) r`, pq.Array(ids), lookaheadLimit(remaining))
-	if err != nil {
-		return nil, err
-	}
-	if len(rows) > remaining {
-		return nil, store.NewErrConflict("exam_export", "limit", nil)
-	}
-	s.rows += len(rows)
 	groups := make(map[string][]json.RawMessage, len(ids))
 	for _, id := range ids {
 		groups[id] = []json.RawMessage{}
 	}
-	for _, row := range rows {
-		s.bytes += len(row.Body)
-		if s.bytes > model.ExamExportMaximumSnapshotBytes {
-			return nil, store.NewErrConflict("exam_export", "limit", nil)
+	consume := func(owner string, body []byte) error {
+		if s.rows >= model.ExamExportMaximumRecords || len(body) > model.ExamExportMaximumSnapshotBytes-s.bytes {
+			return store.NewErrConflict("exam_export", "limit", nil)
 		}
-		groups[row.Owner] = append(groups[row.Owner], row.Body)
+		s.rows++
+		s.bytes += len(body)
+		groups[owner] = append(groups[owner], body)
+		return nil
+	}
+	query := `SELECT owner_id, to_jsonb(r) - 'owner_id' AS body FROM (` + q.query + ` LIMIT ?) r`
+	if err := tx.readExportRows(ctx, query, consume, pq.Array(ids), lookaheadLimit(model.ExamExportMaximumRecords-s.rows)); err != nil {
+		return nil, translateError("exam_export", "", err)
 	}
 	return groups, nil
 }
 
-func (s *exportSelection) checkAvailable(ctx context.Context, tx sqlxExecutor, e *model.ExamExport) error {
+func (s *exportSelection) checkAvailable(ctx context.Context, tx exportReader, e *model.ExamExport) error {
 	var retired bool
 	work := slices.Contains(e.Categories, model.RetentionCategoryWork)
 	integrity := slices.Contains(e.Categories, model.RetentionCategoryIntegrity)
@@ -117,7 +139,7 @@ func (s *exportSelection) checkAvailable(ctx context.Context, tx sqlxExecutor, e
 	return nil
 }
 
-func captureExamExportSnapshot(ctx context.Context, tx sqlxExecutor, e *model.ExamExport, selected []store.ExamSubmissionAuthorization) ([]byte, error) {
+func captureExamExportSnapshot(ctx context.Context, tx exportReader, e *model.ExamExport, selected []store.ExamSubmissionAuthorization) ([]byte, error) {
 	sources := selectExportSources(selected)
 	if err := sources.checkAvailable(ctx, tx, e); err != nil {
 		return nil, err
@@ -176,7 +198,7 @@ func captureExamExportSnapshot(ctx context.Context, tx sqlxExecutor, e *model.Ex
 }
 
 func (s *exportSelection) captureCollections(
-	ctx context.Context, tx sqlxExecutor, records []map[string]any,
+	ctx context.Context, tx exportReader, records []map[string]any,
 	category string, queries []exportCollection,
 ) error {
 	groups := make([]map[string][]json.RawMessage, len(records))
@@ -199,7 +221,7 @@ func (s *exportSelection) captureCollections(
 	return nil
 }
 
-func (s *exportSelection) captureWork(ctx context.Context, tx sqlxExecutor, e *model.ExamExport, records []map[string]any) error {
+func (s *exportSelection) captureWork(ctx context.Context, tx exportReader, e *model.ExamExport, records []map[string]any) error {
 	work, err := s.collect(ctx, tx, exportCollection{"manifest", false, `SELECT id AS owner_id, manifest_schema_version, workspace_cursor,
         manifest_digest, manifest_entry_count, manifest_total_file_bytes FROM exam_submissions WHERE id = ANY(?)`})
 	if err != nil {

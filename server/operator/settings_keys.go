@@ -100,7 +100,7 @@ func resealCurrentSettings(ctx context.Context, persistence store.SettingsStore,
 			Author: author, Value: value, ChangedPaths: paths, Ring: sealer,
 		})
 		var conflict *store.ErrConflict
-		if !errors.As(err, &conflict) || store.IsSettingsMFAKeyConflict(err) {
+		if !errors.As(err, &conflict) || store.IsSettingsMFAKeyConflict(err) || store.IsSettingsMailKeyConflict(err) {
 			return err
 		}
 		if err := runtime.ReloadDataKey(ctx, persistence, sealer); err != nil {

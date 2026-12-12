@@ -37,83 +37,82 @@ type mailRekeyCompletionRow struct {
 }
 
 func (s SQLMailStore) InspectKeyState(ctx context.Context) (*store.MailKeyState, error) {
-	return runSQLTransaction(ctx, s.GetMaster().Begin, "mail key-state inspection", func(
-		ctx context.Context,
-		tx *sqlxTxWrapper,
-	) (*store.MailKeyState, error) {
-		var fence struct {
-			RequiredPrimaryKeyID sql.NullString `db:"required_primary_key_id"`
-			ActiveJobID          sql.NullString `db:"active_rekey_job_id"`
-			JobType              string         `db:"job_type"`
-			JobStatus            string         `db:"job_status"`
-			JobCommand           jsonValue      `db:"job_command"`
-			JobResult            jsonValue      `db:"job_result"`
-		}
-		if err := tx.Get(ctx, &fence, `SELECT mail_key_state.required_primary_key_id, mail_key_state.active_rekey_job_id,
+	return runSQLTransaction(ctx, s.GetMaster().Begin, "mail key-state inspection", inspectMailKeyState)
+}
+
+func inspectMailKeyState(ctx context.Context, tx *sqlxTxWrapper) (*store.MailKeyState, error) {
+	var fence struct {
+		RequiredPrimaryKeyID sql.NullString `db:"required_primary_key_id"`
+		ActiveJobID          sql.NullString `db:"active_rekey_job_id"`
+		JobType              string         `db:"job_type"`
+		JobStatus            string         `db:"job_status"`
+		JobCommand           jsonValue      `db:"job_command"`
+		JobResult            jsonValue      `db:"job_result"`
+	}
+	if err := tx.Get(ctx, &fence, `SELECT mail_key_state.required_primary_key_id, mail_key_state.active_rekey_job_id,
 			COALESCE(jobs.type, '') AS job_type, COALESCE(jobs.status, '') AS job_status,
 			jobs.command AS job_command, jobs.result AS job_result
 			FROM mail_key_state LEFT JOIN jobs ON jobs.id = mail_key_state.active_rekey_job_id
 			WHERE mail_key_state.singleton = TRUE FOR SHARE OF mail_key_state`); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil, invalidPersistedState("mail_rekey", "key_state", errors.New("mail primary-key fence is missing"))
-			}
-			return nil, fmt.Errorf("inspect mail primary-key fence: %w", err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, invalidPersistedState("mail_rekey", "key_state", errors.New("mail primary-key fence is missing"))
 		}
+		return nil, fmt.Errorf("inspect mail primary-key fence: %w", err)
+	}
 
-		rows := make([]struct {
-			KeyID            string    `db:"key_id"`
-			ActiveReferences int64     `db:"active_references"`
-			CreatedAt        time.Time `db:"created_at"`
-		}, 0, 9)
-		if err := tx.Select(ctx, &rows, `SELECT key_id, active_references, created_at
+	rows := make([]struct {
+		KeyID            string    `db:"key_id"`
+		ActiveReferences int64     `db:"active_references"`
+		CreatedAt        time.Time `db:"created_at"`
+	}, 0, 9)
+	if err := tx.Select(ctx, &rows, `SELECT key_id, active_references, created_at
 			FROM mail_payload_keys
 			ORDER BY key_id
 			LIMIT 10`); err != nil {
-			return nil, fmt.Errorf("inspect active mail payload keys: %w", err)
+		return nil, fmt.Errorf("inspect active mail payload keys: %w", err)
+	}
+
+	if len(rows) > 9 {
+		return nil, invalidPersistedState("mail_rekey", "key_usage", errors.New("active mail payload key ring exceeds its bound"))
+	}
+
+	state := &store.MailKeyState{
+		RequiredPrimaryKeyID: fence.RequiredPrimaryKeyID.String,
+		Active:               make([]store.MailPayloadKeyUsage, 0, len(rows)),
+	}
+	if state.RequiredPrimaryKeyID != "" && !validMailPayloadKeyID(state.RequiredPrimaryKeyID) {
+		return nil, invalidPersistedState("mail_rekey", "required_primary_key_id", errors.New("required primary key identity is invalid"))
+	}
+
+	for _, row := range rows {
+		if !validMailPayloadKeyID(row.KeyID) || row.ActiveReferences <= 0 {
+			return nil, invalidPersistedState("mail_rekey", "key_usage", errors.New("active payload-key usage is invalid"))
 		}
 
-		if len(rows) > 9 {
-			return nil, invalidPersistedState("mail_rekey", "key_usage", errors.New("active mail payload key ring exceeds its bound"))
-		}
+		state.Active = append(state.Active, store.MailPayloadKeyUsage{
+			KeyID: row.KeyID, ActiveReferences: row.ActiveReferences, CreatedAt: model.TimeUTC(row.CreatedAt),
+		})
+	}
 
-		state := &store.MailKeyState{
-			RequiredPrimaryKeyID: fence.RequiredPrimaryKeyID.String,
-			Active:               make([]store.MailPayloadKeyUsage, 0, len(rows)),
-		}
-		if state.RequiredPrimaryKeyID != "" && !validMailPayloadKeyID(state.RequiredPrimaryKeyID) {
-			return nil, invalidPersistedState("mail_rekey", "required_primary_key_id", errors.New("required primary key identity is invalid"))
-		}
-
-		for _, row := range rows {
-			if !validMailPayloadKeyID(row.KeyID) || row.ActiveReferences <= 0 {
-				return nil, invalidPersistedState("mail_rekey", "key_usage", errors.New("active payload-key usage is invalid"))
+	completion := mailRekeyCompletionRow{
+		Type:    fence.JobType,
+		Status:  fence.JobStatus,
+		Command: fence.JobCommand,
+		Result:  fence.JobResult,
+	}
+	if fence.ActiveJobID.Valid &&
+		state.RequiredPrimaryKeyID != "" &&
+		completedMailRekeyAllowsPromotion(completion, state.RequiredPrimaryKeyID) {
+		state.PrimaryPromotionAllowed = true
+		for _, usage := range state.Active {
+			if usage.KeyID != state.RequiredPrimaryKeyID {
+				state.PrimaryPromotionAllowed = false
+				break
 			}
-
-			state.Active = append(state.Active, store.MailPayloadKeyUsage{
-				KeyID: row.KeyID, ActiveReferences: row.ActiveReferences, CreatedAt: model.TimeUTC(row.CreatedAt),
-			})
 		}
+	}
 
-		completion := mailRekeyCompletionRow{
-			Type:    fence.JobType,
-			Status:  fence.JobStatus,
-			Command: fence.JobCommand,
-			Result:  fence.JobResult,
-		}
-		if fence.ActiveJobID.Valid &&
-			state.RequiredPrimaryKeyID != "" &&
-			completedMailRekeyAllowsPromotion(completion, state.RequiredPrimaryKeyID) {
-			state.PrimaryPromotionAllowed = true
-			for _, usage := range state.Active {
-				if usage.KeyID != state.RequiredPrimaryKeyID {
-					state.PrimaryPromotionAllowed = false
-					break
-				}
-			}
-		}
-
-		return state, nil
-	})
+	return state, nil
 }
 
 func (s SQLMailStore) StartRekey(ctx context.Context, input *store.MailRekeyStart) (*store.MailRekeyOperation, error) {
@@ -133,13 +132,14 @@ func (s SQLMailStore) StartRekey(ctx context.Context, input *store.MailRekeyStar
 			}
 
 			var state struct {
+				SettingsPrimaryKeyID sql.NullString `db:"settings_primary_key_id"`
 				RequiredPrimaryKeyID sql.NullString `db:"required_primary_key_id"`
 				ActiveJobID          sql.NullString `db:"active_rekey_job_id"`
 			}
 			if err := tx.Get(
 				ctx,
 				&state,
-				`SELECT required_primary_key_id, active_rekey_job_id
+				`SELECT required_primary_key_id, active_rekey_job_id, settings_primary_key_id
 				FROM mail_key_state
 				WHERE singleton = TRUE
 				FOR UPDATE`,
@@ -147,6 +147,9 @@ func (s SQLMailStore) StartRekey(ctx context.Context, input *store.MailRekeyStar
 				return nil, fmt.Errorf("lock mail key state: %w", err)
 			}
 
+			if state.SettingsPrimaryKeyID.Valid && state.SettingsPrimaryKeyID.String != input.PrimaryKeyID {
+				return nil, store.NewErrConflict("mail_rekey", "stale_primary_key", nil)
+			}
 			var priorCompletion *mailRekeyCompletionRow
 			if state.ActiveJobID.Valid {
 				var completion mailRekeyCompletionRow

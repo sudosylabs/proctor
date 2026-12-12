@@ -244,7 +244,7 @@ func endExamAttemptByManager(
 		return zero, err
 	}
 	sealAt := decision.sealAt
-	payloadKeyID, err := prepareExamSubmissionReceipt(
+	receiptMail, err := prepareExamSubmissionReceipt(
 		ctx,
 		tx,
 		input.Notice,
@@ -358,7 +358,7 @@ func endExamAttemptByManager(
 	); err != nil {
 		return zero, err
 	}
-	if err = insertExamSubmissionReceiptMail(ctx, tx, input.Notice, payloadKeyID); err != nil {
+	if err = receiptMail.insert(ctx, tx); err != nil {
 		return zero, err
 	}
 	if err = insertExamAttemptSubmittedEvent(ctx, tx, events, submission, target.SittingID, target.ExamID, databaseNow); err != nil {

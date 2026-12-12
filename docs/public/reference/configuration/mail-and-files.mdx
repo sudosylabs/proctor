@@ -51,10 +51,19 @@ the SMTP credentials. Every application node must have the same keys.
 | `Mail.SecretSealing.EncryptionKey`<br />Default: empty | The primary AES-256 key for encrypting new mail secrets. It must be standard base64 that decodes to exactly `32` bytes. Required when mail is on, and whenever you have older keys listed. Secret. |
 | `Mail.SecretSealing.DecryptionKeys[]`<br />Default: empty list | Up to eight unique older AES-256 keys that Proctor uses to read older secrets during a rotation. Each is a `32`-byte key in standard base64, and must differ from the primary. |
 
-To rotate the key, add the current primary to `DecryptionKeys` before you
-change the primary. Deploy the full set of keys to every node, let older work
-finish, and only then remove the retired key. Never reuse these keys for MFA
-or Memberlist.
+Each message or sitting announcement uses one settings revision for its
+sender, Message-ID domain, templates and encryption key. A change to the key
+ring must keep every key that a stored delivery or announcement still needs,
+even when you turn mail off. Follow [Rotate the mail payload keys](../../operator/mail-delivery.mdx#rotate-the-mail-payload-keys)
+before removing a key. Never reuse these keys for MFA or Memberlist.
+
+On upgrade, apply migration `000009` and upgrade all writers before changing
+mail settings. The migration leaves the existing encrypted settings untouched.
+The first Mail save records the permitted key ID in PostgreSQL. Thereafter
+PostgreSQL rejects a delivery prepared with a stale primary. Retry the action
+once the node has applied the new settings. If you turn mail off while a
+Submission receipt is being prepared, the Submission can still commit with a
+suppressed receipt and no stored message body.
 
 ## File storage
 

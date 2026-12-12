@@ -164,6 +164,11 @@ func (s SQLSettingsStore) Save(ctx context.Context, input *store.SettingsSave) (
 		if err != nil {
 			return store.SettingsCategory{}, err
 		}
+		if input.Category == "Mail" {
+			if guardErr := guardMailSettings(ctx, tx, input.Ring, input.Value, at); guardErr != nil {
+				return store.SettingsCategory{}, guardErr
+			}
+		}
 		if input.Category == "Authentication" {
 			if guardErr := guardMFASettings(ctx, tx, input.Ring, input.Value, input.RetiringMFAKeyID, at); guardErr != nil {
 				return store.SettingsCategory{}, guardErr

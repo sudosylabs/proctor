@@ -246,9 +246,9 @@ func (d terminalSubmissionDecision) resolvePrecedingLoss(ctx context.Context, tx
 	return persistParticipationLoss(ctx, tx, change)
 }
 
-// prepareExamSubmissionReceipt requires the receipt recipient to be
-// unchanged, validates the prepared receipt mail, and requires its payload key
-// to be primary, returning that key.
+// prepareExamSubmissionReceipt locks the payload key through the terminal
+// commit. A concurrent disable turns the intent into an ordinary suppressed
+// receipt. The caller's prepared input remains intact across rollbacks.
 func prepareExamSubmissionReceipt(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -258,21 +258,26 @@ func prepareExamSubmissionReceipt(
 	submissionID model.SubmissionID,
 	auditAt time.Time,
 	template model.MailTemplateKey,
-) (string, error) {
+) (*submissionReceiptMail, error) {
 	if !sameMailRecipient(recipient, prepared) {
-		return "", store.NewErrConflict("exam_submission", "receipt_recipient_changed", nil)
+		return nil, store.NewErrConflict("exam_submission", "receipt_recipient_changed", nil)
 	}
-
 	payloadKeyID, err := validateExamSubmissionReceiptMail(notice, recipient, submissionID, auditAt, template)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-
-	if payloadKeyID != "" {
-		if err = requireMailPayloadPrimary(ctx, tx, payloadKeyID); err != nil {
-			return "", err
+	receipt := &submissionReceiptMail{PreparedMail: *notice, payloadKeyID: payloadKeyID}
+	if payloadKeyID == "" {
+		return receipt, nil
+	}
+	disabled, err := lockMailPayloadPrimary(ctx, tx, payloadKeyID)
+	if err != nil {
+		return nil, err
+	}
+	if disabled {
+		if err = receipt.suppress(); err != nil {
+			return nil, err
 		}
 	}
-
-	return payloadKeyID, nil
+	return receipt, nil
 }

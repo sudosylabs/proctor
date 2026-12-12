@@ -59,8 +59,8 @@ type SettingsRevision struct {
 }
 
 type SettingsSave struct {
-	// Ring opens the submitted Authentication document for the transactional
-	// MFA key usage check. It is never persisted with the change.
+	// Ring opens submitted Authentication or Mail documents for the
+	// transactional key usage check. It is never persisted with the change.
 	Ring *settings.SettingsSealer `json:"-"`
 	// RetiringMFAKeyID requires a successful rekey proof for this fallback.
 	RetiringMFAKeyID  string
@@ -206,6 +206,12 @@ type SettingsStore interface {
 func IsSettingsDataKeyConflict(err error) bool {
 	conflict, ok := errors.AsType[*ErrConflict](err)
 	return ok && conflict.Resource == "settings" && conflict.Constraint == "data key"
+}
+
+// IsSettingsMailKeyConflict identifies a ring that cannot cover durable mail state.
+func IsSettingsMailKeyConflict(err error) bool {
+	conflict, ok := errors.AsType[*ErrConflict](err)
+	return ok && conflict.Resource == "settings" && conflict.Constraint == "mail key in use"
 }
 
 // IsSettingsMFAKeyConflict identifies a ring that cannot cover durable MFA state.

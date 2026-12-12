@@ -215,6 +215,12 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 			PendingID: pending.ID, Warnings: warnings}, scheduleErr
 	}
 	saved, err := s.saveWithCurrentDataKey(ctx, prepared.candidate, input)
+	if store.IsSettingsMailKeyConflict(err) {
+		if inv.OSUser() != "" {
+			return ChangeResult{}, errors.New("keep mail keys in use configured until queued deliveries finish or rekey succeeds")
+		}
+		return ChangeResult{}, apperror.New("settings.test.failed").WithField("settings.check.mail_keys", "failed")
+	}
 	if store.IsSettingsMFAKeyConflict(err) {
 		if inv.OSUser() != "" {
 			return ChangeResult{}, errors.New("MFA keys still in use must remain configured until rekey succeeds")
@@ -239,7 +245,7 @@ func (s *Service) saveWithCurrentDataKey(ctx context.Context, candidate config.C
 			return store.SettingsCategory{}, err
 		}
 		input.Value = document
-		if input.Category == "Authentication" {
+		if input.Category == "Authentication" || input.Category == "Mail" {
 			input.Ring = s.sealer
 		}
 		return s.persistence.Save(ctx, input)

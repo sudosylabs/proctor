@@ -581,7 +581,7 @@ func sealExamSubmission(ctx context.Context, tx *sqlxTxWrapper, input *store.Exa
 		return zero, err
 	}
 	sealAt := decision.sealAt
-	payloadKeyID, err := prepareExamSubmissionReceipt(ctx, tx, input.Notice, recipient, input.Recipient,
+	receiptMail, err := prepareExamSubmissionReceipt(ctx, tx, input.Notice, recipient, input.Recipient,
 		input.SubmissionID, input.AuditAt, model.MailTemplateExamSubmissionReceived)
 	if err != nil {
 		return zero, err
@@ -700,7 +700,7 @@ func sealExamSubmission(ctx context.Context, tx *sqlxTxWrapper, input *store.Exa
 	); err != nil {
 		return zero, err
 	}
-	if err = insertExamSubmissionReceiptMail(ctx, tx, input.Notice, payloadKeyID); err != nil {
+	if err = receiptMail.insert(ctx, tx); err != nil {
 		return zero, err
 	}
 	if err = insertExamAttemptSubmittedEvent(ctx, tx, events, submission, target.SittingID, target.ExamID, databaseNow); err != nil {

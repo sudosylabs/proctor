@@ -240,7 +240,7 @@ func sealAutomaticExamSubmission(
 		return replayAutomaticExamSubmission(ctx, tx, input, target)
 	}
 
-	payloadKeyID, err := prepareExamSubmissionReceipt(
+	receiptMail, err := prepareExamSubmissionReceipt(
 		ctx,
 		tx,
 		input.Notice,
@@ -368,7 +368,7 @@ func sealAutomaticExamSubmission(
 	); err != nil {
 		return nil, err
 	}
-	if err = insertExamSubmissionReceiptMail(ctx, tx, input.Notice, payloadKeyID); err != nil {
+	if err = receiptMail.insert(ctx, tx); err != nil {
 		return nil, err
 	}
 	if err = insertExamAttemptSubmittedEvent(ctx, tx, events, submission, target.SittingID, target.ExamID, databaseNow); err != nil {

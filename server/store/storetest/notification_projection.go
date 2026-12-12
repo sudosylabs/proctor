@@ -62,17 +62,17 @@ func TestNotificationStateRechecks(t *testing.T, ss store.Store) {
 	deliver := func(failed bool) model.MailDeliveryID {
 		t.Helper()
 		at = at.Add(4 * time.Second)
-		queued, err := ss.Mail().EnqueueTest(ctx, mailTestEnqueueFixture(t, user, institution, at))
-		require.NoError(t, err)
-		sending, err := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: queued.ID, ExpectedRevision: queued.Revision, At: at.Add(time.Second)})
-		require.NoError(t, err)
+		queued, deliveryErr := ss.Mail().EnqueueTest(ctx, mailTestEnqueueFixture(t, user, institution, at))
+		require.NoError(t, deliveryErr)
+		sending, deliveryErr := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: queued.ID, ExpectedRevision: queued.Revision, At: at.Add(time.Second)})
+		require.NoError(t, deliveryErr)
 		result := &store.MailDeliveryCompletion{DeliveryID: queued.ID, ExpectedRevision: sending.Revision,
 			Kind: store.MailDeliveryCompletionAccepted, At: at.Add(2 * time.Second)}
 		if failed {
 			result.Kind, result.PublicFailureCode = store.MailDeliveryCompletionFailed, "mail.transport.permanent"
 		}
-		_, err = ss.Mail().CompleteDelivery(ctx, result)
-		require.NoError(t, err)
+		_, deliveryErr = ss.Mail().CompleteDelivery(ctx, result)
+		require.NoError(t, deliveryErr)
 		return queued.ID
 	}
 	broadcast := func(id model.MailDeliveryID) *store.NotificationChange {

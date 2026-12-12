@@ -38,7 +38,7 @@ func TestAuditExportStore(t *testing.T, ss store.Store, probe AuditExportSQLProb
 	child := saveAcademicUnit(t, ctx, ss, institution.ID.String(), root.String(), "audit-child")
 	until := model.TimeUTC(time.Now().Add(-time.Minute))
 	query := store.AuditListOptions{
-		Actions: []string{string(model.AcademicAuditActions()[0])}, Status: model.AuditStatusSuccess, Ascending: true,
+		Actions: []string{model.AcademicAuditActions()[0]}, Status: model.AuditStatusSuccess, Ascending: true,
 		Resource: &model.Resource{Type: model.ResourceUser, ID: requester.ID.String()},
 		Since:    until.Add(-time.Hour), Until: until,
 		Visibility: store.AuditVisibilityScope{AcademicUnitRootIDs: []model.AcademicUnitID{root}, AllowedActions: model.AcademicAuditActions()},

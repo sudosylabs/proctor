@@ -466,7 +466,7 @@ func TestOwnerTakeoverDrainsBeforeClosingSettle(t *testing.T) {
 	case <-time.After(eventually):
 		t.Fatal("the successor did not settle the inherited machine")
 	}
-	require.True(t, r.workspaceHolds("src/unobserved", "last")(), "the workspace must contain the last guest edit before signalling")
+	require.True(t, r.workspaceHolds("src/unobserved", "last")(), "the workspace must contain the last guest edit before signaling")
 }
 
 func TestOwnerJournalsAChangeByTheProcessThatWroteIt(t *testing.T) {

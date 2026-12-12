@@ -376,8 +376,8 @@ func prepareConnectSecurityFixture(t *testing.T, ctx context.Context, ss store.S
 	// listing and, crucially, never advance every candidate's clock for one
 	// newcomer's admission.
 	if !firstAdmission {
-		attempts, err := ss.ExamAttemptView().List(ctx, store.ExamAttemptManagerListOptions{ExamID: sitting.Sitting.ExamID, SittingID: input.SittingID, ExcludeCandidateUserID: model.NewUserID(), Limit: 100})
-		require.NoError(t, err)
+		attempts, listErr := ss.ExamAttemptView().List(ctx, store.ExamAttemptManagerListOptions{ExamID: sitting.Sitting.ExamID, SittingID: input.SittingID, ExcludeCandidateUserID: model.NewUserID(), Limit: 100})
+		require.NoError(t, listErr)
 		for _, row := range attempts {
 			require.True(t, row.ConsistentWithExamAndSitting(sitting.Sitting.ExamID, input.SittingID), "List returned a row inconsistent with its request")
 		}

@@ -26,13 +26,13 @@ const (
 // The configuration layer can validate and describe a protocol even when no
 // server is running. Network clients and probes belong to the adapters.
 type externalProtocol struct {
-	name            string
-	validate        func(ExternalAuthenticationProvider) error
-	forbiddenSecret string
+	name                      string
+	validate                  func(ExternalAuthenticationProvider) error
+	unsupportedClientAuthCode string
 }
 
 var externalProtocols = [...]externalProtocol{
-	{name: ExternalProtocolCAS, validate: ExternalAuthenticationProvider.ValidateCAS, forbiddenSecret: "cas_client_secret"},
+	{name: ExternalProtocolCAS, validate: ExternalAuthenticationProvider.ValidateCAS, unsupportedClientAuthCode: "cas_client_secret"},
 	{name: ExternalProtocolOIDC, validate: ExternalAuthenticationProvider.ValidateOIDC},
 }
 
@@ -61,7 +61,7 @@ func (s ExternalAuthenticationProvider) ValidateProtocol(expected string) error 
 	if !ok || s.Type != expected {
 		return fmt.Errorf("unexpected external authentication protocol")
 	}
-	if protocol.forbiddenSecret != "" && s.ClientSecret != "" {
+	if protocol.unsupportedClientAuthCode != "" && s.ClientSecret != "" {
 		return fmt.Errorf("ClientSecret: unsupported by this authentication protocol")
 	}
 	return protocol.validate(s)
@@ -129,8 +129,8 @@ func validateExternalAuthentication(
 		if provider.Enabled && protocol.validate(provider) != nil {
 			add(prefix, problem("provider_settings"))
 		}
-		if protocol.forbiddenSecret != "" && provider.ClientSecret != "" {
-			add(prefix+".client_secret", problem(protocol.forbiddenSecret))
+		if protocol.unsupportedClientAuthCode != "" && provider.ClientSecret != "" {
+			add(prefix+".client_secret", problem(protocol.unsupportedClientAuthCode))
 		}
 	}
 }

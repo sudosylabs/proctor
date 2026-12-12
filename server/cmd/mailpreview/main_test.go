@@ -40,8 +40,8 @@ func TestRunWritesDeterministicRepresentativePreview(t *testing.T) {
 	wantImage, err := os.ReadFile("../../templates/proctor-lockup-25d-v1.png")
 	require.NoError(t, err)
 	for _, output := range []string{first, second} {
-		image, err := os.ReadFile(filepath.Join(output, "proctor-lockup-25d-v1.png"))
-		require.NoError(t, err)
+		image, imageErr := os.ReadFile(filepath.Join(output, "proctor-lockup-25d-v1.png"))
+		require.NoError(t, imageErr)
 		require.True(t, bytes.Equal(image, wantImage))
 	}
 	composer, err := mail.NewComposer(mail.ComposerConfig{MessageIDDomain: "example.test", MaxMessageBytes: config.MinimumMessageBytes})

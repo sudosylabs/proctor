@@ -443,7 +443,7 @@ func (s SQLClassStore) Archive(ctx context.Context, input *store.ClassArchive) (
 
 // A relationship blocks archival while active or scheduled. For a valid
 // half-open interval this means its end is still ahead or absent. A
-// cancelled future grant has an empty interval and blocks nothing.
+// canceled future grant has an empty interval and blocks nothing.
 const academicArchiveDependency = `archived_at IS NULL
 	AND (end_at IS NULL OR (end_at > start_at AND end_at > ?))`
 

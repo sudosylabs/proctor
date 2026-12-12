@@ -125,9 +125,9 @@ type PreparationSettings struct {
 // installations and draft checks use their explicitly supplied dependencies.
 type CurrentPreparation func() PreparationSettings
 
-func (current CurrentPreparation) snapshot(sender Origin, renderer *TemplateRenderer, sealer *secretseal.Sealer) PreparationSettings {
-	if current != nil {
-		return current()
+func (cur CurrentPreparation) snapshot(sender Origin, renderer *TemplateRenderer, sealer *secretseal.Sealer) PreparationSettings {
+	if cur != nil {
+		return cur()
 	}
 	snapshot := PreparationSettings{Enabled: sender.Enabled(), Renderer: renderer, Sealer: sealer}
 	if snapshot.Enabled {

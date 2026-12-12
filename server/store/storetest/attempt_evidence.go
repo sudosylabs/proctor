@@ -240,7 +240,7 @@ func TestAttemptEvidence(t *testing.T, ss store.Store, export AttemptEvidenceExp
 				require.Len(t, rows["attempt_evidence_inventory"], 1)
 				var inventory model.AttemptEvidenceInventory
 				require.NoError(t, json.Unmarshal(rows["attempt_evidence_inventory"][0], &inventory))
-				require.Equal(t, int(inventory.Records), len(rows["attempt_evidence"]))
+				require.Len(t, rows["attempt_evidence"], int(inventory.Records))
 				return inventory
 			}
 			before := capture(nil)

@@ -80,6 +80,18 @@ func (h invitationMaintenanceHandler) Run(ctx context.Context, execution job.Exe
 			return job.RetryableFailure("dependency.unavailable", err)
 		}
 		result.OnboardingFailed += failed
+		uploads, err := h.imports.ClaimOnboardingUploadCleanup(ctx, command.PageSize)
+		if err != nil {
+			return job.RetryableFailure("dependency.unavailable", err)
+		}
+		for _, upload := range uploads {
+			if err = h.content.RemoveOnboardingImport(ctx, upload.ID); err != nil {
+				return job.RetryableFailure("dependency.unavailable", err)
+			}
+			if err = h.imports.ConfirmOnboardingUploadCleanup(ctx, upload); err != nil {
+				return job.RetryableFailure("dependency.unavailable", err)
+			}
+		}
 		at := model.TimeUTC(h.now())
 		expiredImports, err := h.imports.ListExpiredOnboardingImports(ctx, command.PageSize, at)
 		if err != nil {
@@ -111,17 +123,11 @@ func (h invitationMaintenanceHandler) Run(ctx context.Context, execution job.Exe
 		}
 
 		for _, id := range staged {
-			query := store.OnboardingImportLookup{ID: id}
-			if err := query.Validate(); err != nil {
-				return job.RetryableFailure("dependency.unavailable", err)
+			used, lookupErr := h.imports.OnboardingFileInUse(ctx, id)
+			if lookupErr != nil {
+				return job.RetryableFailure("dependency.unavailable", lookupErr)
 			}
-			current, getErr := h.imports.GetOnboardingImport(ctx, query.ID)
-			if getErr != nil && !store.IsNotFound(getErr) {
-				return job.RetryableFailure("dependency.unavailable", getErr)
-			}
-
-			if store.IsNotFound(getErr) ||
-				(current != nil && current.State != model.OnboardingImportUploading && current.State != model.OnboardingImportParsing) {
+			if !used {
 				if removeErr := h.content.RemoveOnboardingImport(ctx, id); removeErr != nil {
 					return job.RetryableFailure("dependency.unavailable", removeErr)
 				}
@@ -129,7 +135,8 @@ func (h invitationMaintenanceHandler) Run(ctx context.Context, execution job.Exe
 		}
 
 		fileCursor = nextCursor
-		if !maintained.More && failed < command.PageSize && len(expiredImports) < command.PageSize && fileCursor == "" {
+		if !maintained.More && failed < command.PageSize && len(uploads) < command.PageSize &&
+			len(expiredImports) < command.PageSize && fileCursor == "" {
 			break
 		}
 	}

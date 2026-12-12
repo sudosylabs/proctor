@@ -160,6 +160,19 @@ type OnboardingImportRow struct {
 	UpdatedAt                       time.Time
 }
 
+// OnboardingUpload pairs a staged CSV with its intended parse Job.
+type OnboardingUpload struct {
+	ID         model.OnboardingImportID
+	ParseJobID model.JobID
+}
+
+// OnboardingUploadResolution distinguishes a confirmed commit from a
+// reservation fenced for removal. Neither is set when the outcome is unknown.
+type OnboardingUploadResolution struct {
+	Committed      *OnboardingImport
+	CleanupPending bool
+}
+
 type OnboardingImportCreation struct {
 	Import             *OnboardingImport
 	ParseJob           *model.Job
@@ -411,6 +424,18 @@ type StudentProgressionMember struct {
 // OnboardingImportStore keeps imports and progressions, with their private
 // rows, for seven days.
 type OnboardingImportStore interface {
+	// ReserveOnboardingUpload must succeed before writing a CSV. Creation
+	// consumes the matching live reservation with the import and parse Job.
+	ReserveOnboardingUpload(context.Context, OnboardingUpload) error
+	// ResolveOnboardingUpload fences a failed creator before permitting
+	// cleanup, or reads the committed import after a lost acknowledgement.
+	ResolveOnboardingUpload(context.Context, OnboardingUpload) (OnboardingUploadResolution, error)
+	// ClaimOnboardingUploadCleanup fences expired reservations and retries
+	// interrupted cleanups. Only acknowledge after the object is absent.
+	ClaimOnboardingUploadCleanup(context.Context, int) ([]OnboardingUpload, error)
+	ConfirmOnboardingUploadCleanup(context.Context, OnboardingUpload) error
+	// OnboardingFileInUse checks reservations and parse ownership together.
+	OnboardingFileInUse(context.Context, model.OnboardingImportID) (bool, error)
 	CreateOnboardingImport(context.Context, *OnboardingImportCreation) (*OnboardingImport, error)
 	GetOnboardingImport(context.Context, model.OnboardingImportID) (*OnboardingImport, error)
 	ListOnboardingImports(context.Context, OnboardingImportListOptions) ([]*OnboardingImport, error)

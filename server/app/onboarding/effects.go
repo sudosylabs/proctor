@@ -32,6 +32,17 @@ func (a announcingImports) CreateOnboardingImport(
 	return a.announced(ctx, value, err)
 }
 
+func (a announcingImports) ResolveOnboardingUpload(
+	ctx context.Context,
+	upload store.OnboardingUpload,
+) (store.OnboardingUploadResolution, error) {
+	result, err := a.OnboardingImportStore.ResolveOnboardingUpload(ctx, upload)
+	if err == nil && result.Committed != nil {
+		a.service.publishImportChanged(ctx, result.Committed)
+	}
+	return result, err
+}
+
 func (a announcingImports) CompleteOnboardingImportPreview(
 	ctx context.Context,
 	input *store.OnboardingImportPreviewCompletion,

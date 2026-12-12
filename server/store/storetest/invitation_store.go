@@ -197,7 +197,7 @@ func testStudentProgressionCrossPeriod(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	creationAudit := saveOnboardingImportAuditAttempt(t, ctx, ss, actor.ID, model.RoleScopeClass, destinationClass.ID.String(), "student_progression.dry_run")
 	creationSourceAudit := saveOnboardingImportAuditAttempt(t, ctx, ss, actor.ID, model.RoleScopeClass, sourceClass.ID.String(), "student_progression.dry_run")
-	created, err := ss.OnboardingImport().CreateOnboardingImport(ctx, &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: importID,
+	created, err := createReservedOnboardingImport(ctx, ss, &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: importID,
 		Mode: model.OnboardingImportStudentProgression, State: model.OnboardingImportParsing, ScopeType: model.RoleScopeClass, ScopeID: destinationClass.ID.String(),
 		SourcePeriodID: fixture.period.ID, SourceClassID: sourceClass.ID, DestinationPeriodID: destinationPeriod.ID, DestinationClassID: destinationClass.ID,
 		SourcePeriodRevision: fixture.period.Revision, SourceClassRevision: sourceClass.Revision, DestinationPeriodRevision: destinationPeriod.Revision,
@@ -467,7 +467,7 @@ func testOnboardingImportLifecycle(t *testing.T, ss store.Store) {
 	parseJob, err := model.NewJob(model.NewJobID(), model.JobTypeOnboardingImportParse, json.RawMessage(`{"import_id":"`+importID.String()+`"}`), "parse:"+importID.String(), at, at, 3)
 	require.NoError(t, err)
 	creationAudit := saveOnboardingImportAuditAttempt(t, ctx, ss, actor.ID, model.RoleScopeClass, scopeID, "onboarding_import.upload")
-	created, err := ss.OnboardingImport().CreateOnboardingImport(ctx, &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: importID,
+	created, err := createReservedOnboardingImport(ctx, ss, &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: importID,
 		Mode: model.OnboardingImportStudentClass, State: model.OnboardingImportParsing, ScopeType: model.RoleScopeClass, ScopeID: scopeID,
 		ActorUserID: actor.ID, Principal: principal, ParseJobID: parseJob.ID, CreatedAt: at, UpdatedAt: at, ExpiresAt: at.Add(7 * 24 * time.Hour), Revision: 1}, ParseJob: parseJob,
 		AuditEventID: creationAudit.ID, AuditAt: at})
@@ -590,7 +590,7 @@ func testOnboardingImportLifecycle(t *testing.T, ss store.Store) {
 	emptyParseJob, err := model.NewJob(model.NewJobID(), model.JobTypeOnboardingImportParse, json.RawMessage(`{"import_id":"`+emptyID.String()+`"}`), "parse:"+emptyID.String(), at, at, 3)
 	require.NoError(t, err)
 	emptyCreationAudit := saveOnboardingImportAuditAttempt(t, ctx, ss, actor.ID, model.RoleScopeClass, scopeID, "onboarding_import.upload")
-	emptyCreated, err := ss.OnboardingImport().CreateOnboardingImport(ctx, &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: emptyID,
+	emptyCreated, err := createReservedOnboardingImport(ctx, ss, &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: emptyID,
 		Mode: model.OnboardingImportStudentClass, State: model.OnboardingImportParsing, ScopeType: model.RoleScopeClass, ScopeID: scopeID,
 		ActorUserID: actor.ID, Principal: principal, ParseJobID: emptyParseJob.ID, CreatedAt: at, UpdatedAt: at, ExpiresAt: at.Add(7 * 24 * time.Hour), Revision: 1},
 		ParseJob: emptyParseJob, AuditEventID: emptyCreationAudit.ID, AuditAt: at})
@@ -618,7 +618,7 @@ func testOnboardingImportLifecycle(t *testing.T, ss store.Store) {
 	cancelJob, err := model.NewJob(model.NewJobID(), model.JobTypeOnboardingImportParse, json.RawMessage(`{"import_id":"`+cancelID.String()+`"}`), "parse:"+cancelID.String(), at, at, 3)
 	require.NoError(t, err)
 	cancelCreationAudit := saveOnboardingImportAuditAttempt(t, ctx, ss, actor.ID, model.RoleScopeClass, scopeID, "onboarding_import.upload")
-	_, err = ss.OnboardingImport().CreateOnboardingImport(ctx, &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: cancelID,
+	_, err = createReservedOnboardingImport(ctx, ss, &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: cancelID,
 		Mode: model.OnboardingImportStudentClass, State: model.OnboardingImportParsing, ScopeType: model.RoleScopeClass, ScopeID: scopeID,
 		ActorUserID: actor.ID, Principal: principal, ParseJobID: cancelJob.ID, CreatedAt: at, UpdatedAt: at, ExpiresAt: at.Add(7 * 24 * time.Hour), Revision: 1},
 		ParseJob: cancelJob, AuditEventID: cancelCreationAudit.ID, AuditAt: at})
@@ -671,7 +671,7 @@ func testOnboardingImportOpenCount(t *testing.T, ss store.Store) {
 		parseJob, err := model.NewJob(model.NewJobID(), model.JobTypeOnboardingImportParse, json.RawMessage(`{"import_id":"`+id.String()+`"}`), "parse:"+id.String(), at, at, 3)
 		require.NoError(t, err)
 		audit := saveOnboardingImportAuditAttempt(t, ctx, ss, owner.ID, model.RoleScopeClass, target.ID.String(), "onboarding_import.upload")
-		_, err = ss.OnboardingImport().CreateOnboardingImport(ctx, &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: id,
+		_, err = createReservedOnboardingImport(ctx, ss, &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: id,
 			Mode: model.OnboardingImportStudentClass, State: model.OnboardingImportParsing, ScopeType: model.RoleScopeClass, ScopeID: target.ID.String(),
 			ActorUserID: owner.ID, Principal: ownerPrincipal, ParseJobID: parseJob.ID, CreatedAt: at, UpdatedAt: at, ExpiresAt: at.Add(7 * 24 * time.Hour), Revision: 1},
 			ParseJob: parseJob, AuditEventID: audit.ID, AuditAt: at})
@@ -705,6 +705,16 @@ func testOnboardingImportOpenCount(t *testing.T, ss store.Store) {
 	require.ErrorAs(t, err, &invalid, "a zero bound")
 }
 
+func createReservedOnboardingImport(ctx context.Context, ss store.Store, input *store.OnboardingImportCreation) (*store.OnboardingImport, error) {
+	if input.Import.Mode != model.OnboardingImportStudentProgression && input.Import.Mode != model.OnboardingImportAcademicAdministrationFilter {
+		upload := store.OnboardingUpload{ID: input.Import.ID, ParseJobID: input.Import.ParseJobID}
+		if err := ss.OnboardingImport().ReserveOnboardingUpload(ctx, upload); err != nil {
+			return nil, err
+		}
+	}
+	return ss.OnboardingImport().CreateOnboardingImport(ctx, input)
+}
+
 func createParsingStudentOnboardingImport(t *testing.T, ctx context.Context, ss store.Store, actor *model.User, principal model.Principal,
 	class *model.Class, at time.Time,
 ) *store.OnboardingImport {
@@ -713,7 +723,7 @@ func createParsingStudentOnboardingImport(t *testing.T, ctx context.Context, ss 
 	parseJob, err := model.NewJob(model.NewJobID(), model.JobTypeOnboardingImportParse, json.RawMessage(`{"import_id":"`+id.String()+`"}`), "parse:"+id.String(), at, at, 3)
 	require.NoError(t, err)
 	creationAudit := saveOnboardingImportAuditAttempt(t, ctx, ss, actor.ID, model.RoleScopeClass, class.ID.String(), "onboarding_import.upload")
-	created, err := ss.OnboardingImport().CreateOnboardingImport(ctx, &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: id,
+	created, err := createReservedOnboardingImport(ctx, ss, &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: id,
 		Mode: model.OnboardingImportStudentClass, State: model.OnboardingImportParsing, ScopeType: model.RoleScopeClass, ScopeID: class.ID.String(), ActorUserID: actor.ID, Principal: principal, ParseJobID: parseJob.ID, CreatedAt: at, UpdatedAt: at, ExpiresAt: at.Add(7 * 24 * time.Hour), Revision: 1}, ParseJob: parseJob,
 		AuditEventID: creationAudit.ID, AuditAt: at})
 	require.NoError(t, err)
@@ -753,7 +763,7 @@ func createExecutingOnboardingImport(t *testing.T, ctx context.Context, ss store
 	parseJob, err := model.NewJob(model.NewJobID(), model.JobTypeOnboardingImportParse, json.RawMessage(`{"import_id":"`+id.String()+`"}`), "parse:"+id.String(), at, at, 3)
 	require.NoError(t, err)
 	creationAudit := saveOnboardingImportAuditAttempt(t, ctx, ss, actor.ID, scopeType, scopeID, "onboarding_import.upload")
-	created, err := ss.OnboardingImport().CreateOnboardingImport(ctx, &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: id,
+	created, err := createReservedOnboardingImport(ctx, ss, &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: id,
 		Mode: mode, State: model.OnboardingImportParsing, ScopeType: scopeType, ScopeID: scopeID, RoleID: importRoleID, ActorUserID: actor.ID, Principal: principal, ParseJobID: parseJob.ID, CreatedAt: at, UpdatedAt: at, ExpiresAt: at.Add(7 * 24 * time.Hour), Revision: 1}, ParseJob: parseJob,
 		AuditEventID: creationAudit.ID, AuditAt: at})
 	require.NoError(t, err)

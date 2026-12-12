@@ -179,6 +179,10 @@ func (s SQLInvitationStore) CreateOnboardingImport(
 			if err := guardStorageUpload(ctx, tx); err != nil {
 				return nil, err
 			}
+			upload := store.OnboardingUpload{ID: value.ID, ParseJobID: value.ParseJobID}
+			if err := consumeOnboardingUpload(ctx, tx, upload); err != nil {
+				return nil, err
+			}
 		}
 		if err := requireOnboardingImportValueAuthority(ctx, tx, &value); err != nil {
 			return nil, err

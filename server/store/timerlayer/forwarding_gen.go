@@ -74,6 +74,7 @@ const (
 	methodClaimDueHoldNotifications                methodName = "claim_due_hold_notifications"
 	methodClaimNext                                methodName = "claim_next"
 	methodClaimObjectsForCleanup                   methodName = "claim_objects_for_cleanup"
+	methodClaimOnboardingUploadCleanup             methodName = "claim_onboarding_upload_cleanup"
 	methodClaimPurgeCandidate                      methodName = "claim_purge_candidate"
 	methodClaimResultReleaseBatch                  methodName = "claim_result_release_batch"
 	methodClaimRetiredGrants                       methodName = "claim_retired_grants"
@@ -99,6 +100,7 @@ const (
 	methodCompleteResultReleaseBatch               methodName = "complete_result_release_batch"
 	methodCompleteScreenClipUpload                 methodName = "complete_screen_clip_upload"
 	methodConfirmGrantRevoked                      methodName = "confirm_grant_revoked"
+	methodConfirmOnboardingUploadCleanup           methodName = "confirm_onboarding_upload_cleanup"
 	methodConnect                                  methodName = "connect"
 	methodConsume                                  methodName = "consume"
 	methodConsumeEmailChangeUndo                   methodName = "consume_email_change_undo"
@@ -350,6 +352,7 @@ const (
 	methodNativeDeliveryReceipt                    methodName = "native_delivery_receipt"
 	methodNativeDeliveryStatus                     methodName = "native_delivery_status"
 	methodNextDue                                  methodName = "next_due"
+	methodOnboardingFileInUse                      methodName = "onboarding_file_in_use"
 	methodOpen                                     methodName = "open"
 	methodPause                                    methodName = "pause"
 	methodPendingDraft                             methodName = "pending_draft"
@@ -430,6 +433,7 @@ const (
 	methodReserveModel                             methodName = "reserve_model"
 	methodReserveObject                            methodName = "reserve_object"
 	methodReserveObjects                           methodName = "reserve_objects"
+	methodReserveOnboardingUpload                  methodName = "reserve_onboarding_upload"
 	methodReserveResourceStage                     methodName = "reserve_resource_stage"
 	methodReserveSession                           methodName = "reserve_session"
 	methodReserveUpload                            methodName = "reserve_upload"
@@ -453,6 +457,7 @@ const (
 	methodResolveLiveEvidence                      methodName = "resolve_live_evidence"
 	methodResolveNativeDeliveryTarget              methodName = "resolve_native_delivery_target"
 	methodResolveOnboardingInvitationNoOp          methodName = "resolve_onboarding_invitation_no_op"
+	methodResolveOnboardingUpload                  methodName = "resolve_onboarding_upload"
 	methodResolveOrProvision                       methodName = "resolve_or_provision"
 	methodResolveParticipationExpiry               methodName = "resolve_participation_expiry"
 	methodResolveSealTarget                        methodName = "resolve_seal_target"
@@ -4421,6 +4426,36 @@ func (s *timedInvitationStore) Replace(arg0 context.Context, arg1 *store.Invitat
 func (s *timedInvitationStore) Maintain(arg0 context.Context, arg1 int) (*store.InvitationMaintenanceResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateInvitation, methodMaintain), func(callCtx context.Context) (*store.InvitationMaintenanceResult, error) {
 		return s.next.Maintain(callCtx, arg1)
+	})
+}
+
+func (s *timedOnboardingImportStore) ReserveOnboardingUpload(arg0 context.Context, arg1 store.OnboardingUpload) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodReserveOnboardingUpload), func(callCtx context.Context) error {
+		return s.next.ReserveOnboardingUpload(callCtx, arg1)
+	})
+}
+
+func (s *timedOnboardingImportStore) ResolveOnboardingUpload(arg0 context.Context, arg1 store.OnboardingUpload) (store.OnboardingUploadResolution, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodResolveOnboardingUpload), func(callCtx context.Context) (store.OnboardingUploadResolution, error) {
+		return s.next.ResolveOnboardingUpload(callCtx, arg1)
+	})
+}
+
+func (s *timedOnboardingImportStore) ClaimOnboardingUploadCleanup(arg0 context.Context, arg1 int) ([]store.OnboardingUpload, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodClaimOnboardingUploadCleanup), func(callCtx context.Context) ([]store.OnboardingUpload, error) {
+		return s.next.ClaimOnboardingUploadCleanup(callCtx, arg1)
+	})
+}
+
+func (s *timedOnboardingImportStore) ConfirmOnboardingUploadCleanup(arg0 context.Context, arg1 store.OnboardingUpload) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodConfirmOnboardingUploadCleanup), func(callCtx context.Context) error {
+		return s.next.ConfirmOnboardingUploadCleanup(callCtx, arg1)
+	})
+}
+
+func (s *timedOnboardingImportStore) OnboardingFileInUse(arg0 context.Context, arg1 model.OnboardingImportID) (bool, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodOnboardingFileInUse), func(callCtx context.Context) (bool, error) {
+		return s.next.OnboardingFileInUse(callCtx, arg1)
 	})
 }
 

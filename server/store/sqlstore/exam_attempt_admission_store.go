@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/lib/pq"
@@ -43,14 +44,8 @@ func (g examAttemptAdmissionGuard) joinWindow() model.ExamSittingJoinWindow {
 }
 
 type examAttemptStarterRow struct {
-	EntryID        string         `db:"entry_id"`
-	Kind           string         `db:"kind"`
-	Path           string         `db:"path"`
-	ObjectID       sql.NullString `db:"object_id"`
-	ContentVersion sql.NullString `db:"content_version"`
-	MediaType      sql.NullString `db:"media_type"`
-	SizeBytes      sql.NullInt64  `db:"size_bytes"`
-	SHA256         sql.NullString `db:"sha256"`
+	EntryID string `db:"entry_id"`
+	Kind    string `db:"kind"`
 }
 
 // examAttemptAdmissionMode says which sitting states an eligibility check
@@ -132,6 +127,16 @@ func lockExamAttemptEligibilityAfterFences(
 	if err = lockExamAttemptSessionEligibility(ctx, tx, input, guard.ClassID); err != nil {
 		return zero, err
 	}
+	return decideAttemptAdmission(ctx, tx, input, guard)
+}
+
+func decideAttemptAdmission(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	input *store.ExamAttemptConnect,
+	guard examAttemptAdmissionGuard,
+) (examAttemptAdmissionGuard, error) {
+	var zero examAttemptAdmissionGuard
 	databaseNow, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return zero, fmt.Errorf("read Exam Attempt admission decision time: %w", err)
@@ -410,8 +415,7 @@ func (s *SQLExamAttemptParticipationStore) firstAdmission(
 	}
 
 	var starter []examAttemptStarterRow
-	if err = tx.Select(ctx, &starter, `SELECT entry_id, kind, path, object_id, content_version,
-			media_type, size_bytes, sha256
+	if err = tx.Select(ctx, &starter, `SELECT entry_id, kind
 		FROM exam_revision_starter_workspace_entries
 		WHERE exam_revision_id = ?
 		ORDER BY entry_id`, guard.RevisionID); err != nil {
@@ -451,6 +455,12 @@ func (s *SQLExamAttemptParticipationStore) firstAdmission(
 		return zero, err
 	}
 
+	// Copying a large starter can outlast the remaining admission window.
+	// Recheck the locked eligibility and start the lease after that work.
+	guard, err = decideAttemptAdmission(ctx, tx, input, guard)
+	if err != nil {
+		return zero, err
+	}
 	leaseExpires := boundedParticipationLease(guard.DatabaseNow, guard.ScheduledEnd)
 	if _, err = tx.Exec(
 		ctx,
@@ -566,76 +576,69 @@ func insertAttemptWorkspaceFromStarter(
 		return fmt.Errorf("insert Exam Attempt Workspace: %w", err)
 	}
 
-	for _, source := range starter {
-		entryID := model.NewAttemptWorkspaceEntryID()
-		var objectID model.AttemptWorkspaceObjectID
-		if source.Kind == string(model.StarterWorkspaceEntryFile) {
-			objectID = model.NewAttemptWorkspaceObjectID()
-			if _, err := tx.Exec(
-				ctx,
-				`INSERT INTO exam_attempt_workspace_objects (
-					id, workspace_id, admission_revision_id, source_starter_entry_id,
-						storage_origin, starter_object_id, state, content_version, media_type,
-						size_bytes, sha256, created_at, updated_at
-				)
-				VALUES (?, ?, ?, ?, 'starter', ?, 'current', ?, ?, ?, ?, ?, ?)`,
-				objectID.String(),
-				input.WorkspaceID.String(),
-				guard.RevisionID,
-				source.EntryID,
-				source.ObjectID.String,
-				source.ContentVersion.String,
-				source.MediaType.String,
-				source.SizeBytes.Int64,
-				source.SHA256.String,
-				guard.DatabaseNow,
-				guard.DatabaseNow,
-			); err != nil {
-				return fmt.Errorf("insert Exam Attempt Workspace object: %w", err)
+	return insertStarterMetadata(ctx, tx, input.WorkspaceID, guard, starter)
+}
+
+// Keep the frozen metadata in PostgreSQL. Only the source and generated IDs
+// cross the connection, with at most two writes per 500 entries.
+func insertStarterMetadata(
+	ctx context.Context, tx sqlxExecutor, workspaceID model.ExamAttemptWorkspaceID,
+	guard examAttemptAdmissionGuard, starter []examAttemptStarterRow,
+) error {
+	for batch := range slices.Chunk(starter, 500) {
+		sources, entries, objects := make([]string, len(batch)), make([]string, len(batch)), make([]string, len(batch))
+		files := 0
+		for i, source := range batch {
+			sources[i], entries[i] = source.EntryID, model.NewAttemptWorkspaceEntryID().String()
+			if source.Kind == string(model.StarterWorkspaceEntryFile) {
+				objects[i] = model.NewAttemptWorkspaceObjectID().String()
+				files++
 			}
 		}
 
-		currentObject := nullableAttemptWorkspaceObjectID(objectID)
-		inserted, err := tx.Exec(
-			ctx,
-			`INSERT INTO exam_attempt_workspace_entries (
-				id, workspace_id, admission_revision_id, source_starter_entry_id, kind, path,
-					current_object_id, created_at, updated_at
-			)
-			SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
-			WHERE ?::varchar IS NULL OR EXISTS (
-				SELECT 1 FROM exam_attempt_workspace_objects
-				WHERE workspace_id = ? AND id = ? AND storage_origin = 'starter'
-					AND admission_revision_id = ? AND source_starter_entry_id = ?
-			)`,
-			entryID.String(),
-			input.WorkspaceID.String(),
-			guard.RevisionID,
-			source.EntryID,
-			source.Kind,
-			source.Path,
-			currentObject,
-			guard.DatabaseNow,
-			guard.DatabaseNow,
-			currentObject,
-			input.WorkspaceID.String(),
-			currentObject,
-			guard.RevisionID,
-			source.EntryID,
-		)
-		if err != nil {
-			return fmt.Errorf("insert Exam Attempt Workspace entry: %w", err)
+		if files != 0 {
+			inserted, err := tx.Exec(ctx, `INSERT INTO exam_attempt_workspace_objects (
+					id, workspace_id, admission_revision_id, source_starter_entry_id,
+					storage_origin, starter_object_id, state, content_version, media_type,
+					size_bytes, sha256, created_at, updated_at
+				)
+				SELECT ids.object_id, ?, s.exam_revision_id, s.entry_id, 'starter', s.object_id, 'current',
+					s.content_version, s.media_type, s.size_bytes, s.sha256, ?, ?
+				FROM unnest(?::varchar[], ?::varchar[]) AS ids(source_id, object_id)
+				JOIN exam_revision_starter_workspace_entries s ON s.entry_id = ids.source_id
+					AND s.exam_revision_id = ?
+				WHERE s.kind = 'file'`, workspaceID.String(), guard.DatabaseNow, guard.DatabaseNow,
+				pq.Array(sources), pq.Array(objects), guard.RevisionID)
+			if err != nil {
+				return fmt.Errorf("insert Exam Attempt Workspace objects: %w", err)
+			}
+			if affected, rowsErr := inserted.RowsAffected(); rowsErr != nil || affected != int64(files) {
+				return store.NewErrConflict("attempt_workspace_entry", "attempt_workspace_entry_provenance", rowsErr)
+			}
 		}
-		if affected, rowsErr := inserted.RowsAffected(); rowsErr != nil || affected != 1 {
+
+		inserted, err := tx.Exec(ctx, `INSERT INTO exam_attempt_workspace_entries (
+				id, workspace_id, admission_revision_id, source_starter_entry_id, kind, path,
+				current_object_id, created_at, updated_at
+			)
+			SELECT ids.entry_id, ?, s.exam_revision_id, s.entry_id, s.kind, s.path, o.id, ?, ?
+			FROM unnest(?::varchar[], ?::varchar[], ?::varchar[]) AS ids(source_id, entry_id, object_id)
+			JOIN exam_revision_starter_workspace_entries s ON s.entry_id = ids.source_id AND s.exam_revision_id = ?
+			LEFT JOIN exam_attempt_workspace_objects o ON o.id = ids.object_id AND o.workspace_id = ?
+				AND o.storage_origin = 'starter' AND o.admission_revision_id = s.exam_revision_id
+				AND o.source_starter_entry_id = s.entry_id AND o.starter_object_id = s.object_id
+			WHERE s.kind = 'directory' OR o.id IS NOT NULL`, workspaceID.String(), guard.DatabaseNow, guard.DatabaseNow,
+			pq.Array(sources), pq.Array(entries), pq.Array(objects), guard.RevisionID, workspaceID.String())
+		if err != nil {
+			return fmt.Errorf("insert Exam Attempt Workspace entries: %w", err)
+		}
+		if affected, rowsErr := inserted.RowsAffected(); rowsErr != nil || affected != int64(len(batch)) {
 			return store.NewErrConflict("attempt_workspace_entry", "attempt_workspace_entry_provenance", rowsErr)
 		}
 	}
-
 	return nil
 }
 
-// reconnectParticipation is the active participation generation a reconnect
-// resumes, or the next generation it starts for a ready attempt.
 type reconnectParticipation struct {
 	ID             string    `db:"id"`
 	SessionID      string    `db:"session_id"`
@@ -957,11 +960,4 @@ func revokeOtherInteractiveSessionsForAttempt(
 	}
 
 	return sessionIDs, hashes, fenced, nil
-}
-
-func nullableAttemptWorkspaceObjectID(id model.AttemptWorkspaceObjectID) any {
-	if id.IsZero() {
-		return nil
-	}
-	return id.String()
 }

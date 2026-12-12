@@ -140,7 +140,7 @@ func testEnvironmentChangesBeforeTheSeal(t *testing.T, ctx context.Context, ss s
 
 	t.Run("manager end stops the environment", func(t *testing.T) {
 		fixture := newExecutionAttemptFixture(t, ctx, ss)
-		connected, _ := connectEnvironmentFixture(t, ctx, ss, fixture, "manager-end-environment-connect")
+		connected, editor := connectEnvironmentFixture(t, ctx, ss, fixture, "manager-end-environment-connect")
 		_, environment := ownTestEnvironment(t, ctx, ss, connected.Attempt.ID, fixture.sitting.ID, connected.Participation.Generation)
 		request := store.ExamSubmissionManagerEndRequest{ExamID: fixture.examID, SittingID: fixture.sitting.ID,
 			AttemptID: connected.Attempt.ID, ActorUserID: fixture.manager.ID,
@@ -148,14 +148,25 @@ func testEnvironmentChangesBeforeTheSeal(t *testing.T, ctx context.Context, ss s
 		preparation, err := submissions.PrepareManagerEnd(ctx, request)
 		require.NoError(t, err)
 		requireEnvironmentWrites(t, ctx, ss, fixture, environment, "before-manager-end", "the end is only prepared")
+		AdvanceClock(t, ss, time.Second)
+		renewal := newTestRenewal(t, ctx, ss, editor)
+		renewed, err := ss.ExamAttemptParticipation().RenewParticipation(ctx, renewal)
+		require.NoError(t, err)
+		require.True(t, renewed.DatabaseTime.After(preparation.SealAt))
 		input := &store.ExamSubmissionManagerEnd{Request: request, Target: preparation.Target,
 			SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(),
 			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID,
 			AuditAt:      preparation.SealAt}
 		attachManagerEndedSubmissionReceipt(t, fixture.candidate, input)
-		_, err = submissions.EndByManager(ctx, input,
-			examCommand(fixture.manager.ID, store.ExamSubmissionManagerEndOperation, "manager-end-environment", "manager-end-environment"))
+		command := examCommand(fixture.manager.ID, store.ExamSubmissionManagerEndOperation, "manager-end-environment", "manager-end-environment")
+		result, err := submissions.EndByManager(ctx, input, command)
 		require.NoError(t, err)
+		require.Equal(t, preparation.SealAt, result.Receipt.SubmittedAt)
+		input.AuditEventID = saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID
+		replay, err := submissions.EndByManager(ctx, input, command)
+		require.NoError(t, err)
+		require.True(t, replay.Replayed)
+		require.Equal(t, result.Receipt, replay.Receipt)
 		requireEnvironmentRefused(t, ctx, ss, environment, "exam_attempt_state", "after the manager end")
 	})
 }

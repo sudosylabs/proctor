@@ -84,13 +84,24 @@ func TestRetiredExecutionGrantSurvivesOwnerAndCleanupFailure(t *testing.T) {
 	environments := db.AttemptEnvironment()
 	current, err := environments.Get(ctx, access.AttemptID)
 	require.NoError(t, err)
-	current.Host, current.HostRevision, current.GrantID, current.Epoch = "lab", 17, "old", "epoch"
+	current.Host, current.HostRevision, current.Epoch = "lab", 17, "epoch"
+	current.GrantID = model.AttemptEnvironmentGrantID(access.AttemptID, current.Incarnation)
 	current, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{
 		Lease: lease, ExpectedRevision: current.Revision, Environment: *current,
 	})
 	require.NoError(t, err)
 	old := store.RetiredExecutionGrant{AttemptID: access.AttemptID, Incarnation: current.Incarnation,
 		Host: current.Host, HostRevision: current.HostRevision, GrantID: current.GrantID}
+	observed := store.ObservedExecutionGrants{Host: old.Host, HostRevision: 18, GrantIDs: []string{
+		old.GrantID, model.AttemptEnvironmentGrantID(access.AttemptID, current.Incarnation+1),
+		model.AttemptEnvironmentGrantID(access.AttemptID, current.Incarnation+2),
+		model.AttemptEnvironmentGrantID(model.NewExamAttemptID(), 0),
+		access.AttemptID.String() + ".00", access.AttemptID.String() + ".-1", "another-workload",
+	}}
+	require.NoError(t, environments.QueueSupersededGrants(ctx, &observed))
+	empty, err := environments.ClaimRetiredGrants(ctx)
+	require.NoError(t, err)
+	require.Empty(t, empty, "current and future grants cannot be reclaimed")
 	replacement := *current
 	replacement.Incarnation++
 	replacement.Host, replacement.HostRevision, replacement.GrantID, replacement.Epoch = "", 0, "", ""
@@ -120,7 +131,8 @@ func TestRetiredExecutionGrantSurvivesOwnerAndCleanupFailure(t *testing.T) {
 		require.NoError(t, claimErr)
 		return grants
 	}
-	require.Equal(t, []store.RetiredExecutionGrant{old}, claim(11*time.Second))
+	require.NoError(t, environments.QueueSupersededGrants(ctx, &observed))
+	require.Equal(t, []store.RetiredExecutionGrant{old}, claim(11*time.Second), "keep the original host revision on a racing observation")
 	require.Empty(t, claim(time.Second), "a peer already claimed this batch")
 	wrong := old
 	wrong.HostRevision = 18
@@ -128,6 +140,13 @@ func TestRetiredExecutionGrantSurvivesOwnerAndCleanupFailure(t *testing.T) {
 	require.Equal(t, []store.RetiredExecutionGrant{old}, claim(time.Minute))
 	require.NoError(t, environments.ConfirmGrantRevoked(ctx, old))
 	require.NoError(t, environments.ConfirmGrantRevoked(ctx, old))
+	require.Empty(t, claim(2*time.Minute))
+	// A pre-upgrade replacement left no obligation. Discover only the
+	// strictly older canonical identity at the endpoint that reported it.
+	require.NoError(t, environments.QueueSupersededGrants(ctx, &observed))
+	require.NoError(t, environments.QueueSupersededGrants(ctx, &observed))
+	require.Equal(t, []store.RetiredExecutionGrant{wrong}, claim(time.Second))
+	require.NoError(t, environments.ConfirmGrantRevoked(ctx, wrong))
 	require.Empty(t, claim(2*time.Minute))
 	winner, err := environments.Get(ctx, access.AttemptID)
 	require.NoError(t, err)

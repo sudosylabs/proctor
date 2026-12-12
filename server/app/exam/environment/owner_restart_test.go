@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/invocation"
+	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -90,6 +91,10 @@ func (h *ownerGrantProbe) Revoke(_ context.Context, grant GrantRef) error {
 	h.revoked = grant
 	return h.revokeErr
 }
+
+func (*ownerGrantProbe) Close() error { return nil }
+
+func (*ownerGrantProbe) ListGrants(context.Context, HostReport) ([]string, error) { return nil, nil }
 
 type ownerRowProbe struct {
 	store.AttemptEnvironmentStore
@@ -206,11 +211,21 @@ func TestOwnerPlacementKeepsHostRevisionAcrossConcurrentFact(t *testing.T) {
 
 type revokedGrantProbe struct {
 	store.AttemptEnvironmentStore
-	confirmed store.RetiredExecutionGrant
+	pending    []store.RetiredExecutionGrant
+	confirmErr error
+	confirmed  store.RetiredExecutionGrant
+}
+
+func (p *revokedGrantProbe) ClaimRetiredGrants(context.Context) ([]store.RetiredExecutionGrant, error) {
+	return p.pending, nil
 }
 
 func (p *revokedGrantProbe) ConfirmGrantRevoked(_ context.Context, grant store.RetiredExecutionGrant) error {
+	if p.confirmErr != nil {
+		return p.confirmErr
+	}
 	p.confirmed = grant
+	p.pending = nil
 	return nil
 }
 
@@ -225,4 +240,68 @@ func TestRetiredGrantRemainsPendingUntilHostConfirms(t *testing.T) {
 	hosts.revokeErr = ErrMachineRevoked
 	require.NoError(t, revokeRetiredGrant(t.Context(), hosts, persistence, grant))
 	require.Equal(t, grant, persistence.confirmed)
+}
+
+func TestCleanupRestartsAfterHostReturnsAndConfirmationIsLost(t *testing.T) {
+	t.Parallel()
+	grant := store.RetiredExecutionGrant{AttemptID: model.NewExamAttemptID(), Incarnation: 4, Host: "lab", HostRevision: 17, GrantID: "original"}
+	persistence := &revokedGrantProbe{pending: []store.RetiredExecutionGrant{grant}}
+	logger, err := logging.New()
+	require.NoError(t, err)
+	// Each pass starts on a new node with only the saved obligation.
+	run := func(hostErr, confirmErr error) GrantRef {
+		t.Helper()
+		persistence.confirmErr = confirmErr
+		hosts := &ownerGrantProbe{revokeErr: hostErr}
+		node := &Node{hosts: hosts, deps: NodeDependencies{Environments: persistence, Logger: logger}}
+		require.NoError(t, node.cleanupGrants(t.Context()))
+		return hosts.revoked
+	}
+	old := GrantRef{Host: grant.Host, Revision: grant.HostRevision, GrantID: grant.GrantID}
+	require.Equal(t, old, run(ErrHostUnavailable, nil))
+	require.Zero(t, persistence.confirmed)
+	require.Equal(t, old, run(nil, context.DeadlineExceeded))
+	require.Zero(t, persistence.confirmed)
+	require.Equal(t, old, run(ErrMachineRevoked, nil))
+	require.Equal(t, grant, persistence.confirmed)
+	require.Empty(t, run(nil, nil))
+}
+
+type inventoryHosts struct{ ownerGrantProbe }
+
+func (*inventoryHosts) Reports(context.Context) []HostReport {
+	return []HostReport{{Name: "offline", Revision: 12}, {Name: "lab", Revision: 12}}
+}
+
+func (*inventoryHosts) ListGrants(_ context.Context, report HostReport) ([]string, error) {
+	if report.Name == "offline" {
+		return nil, ErrHostUnavailable
+	}
+	return make([]string, store.MaximumObservedGrants+1), nil
+}
+
+type inventoryProbe struct {
+	store.AttemptEnvironmentStore
+	observed []store.ObservedExecutionGrants
+}
+
+func (s *inventoryProbe) QueueSupersededGrants(_ context.Context, observed *store.ObservedExecutionGrants) error {
+	s.observed = append(s.observed, *observed)
+	return nil
+}
+
+func TestInventoryBatchesSurvivingHostsWithoutRevokingDirectly(t *testing.T) {
+	t.Parallel()
+	logger, err := logging.New()
+	require.NoError(t, err)
+	hosts, persistence := &inventoryHosts{}, &inventoryProbe{}
+	node := &Node{hosts: hosts, deps: NodeDependencies{Environments: persistence, Logger: logger}}
+	require.NoError(t, node.reconcileGrants(t.Context()))
+	require.Empty(t, hosts.revoked)
+	require.Len(t, persistence.observed, 2)
+	for i, grants := range persistence.observed {
+		require.Equal(t, "lab", grants.Host)
+		require.Equal(t, int64(12), grants.HostRevision)
+		require.Len(t, grants.GrantIDs, []int{store.MaximumObservedGrants, 1}[i])
+	}
 }

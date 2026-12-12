@@ -297,6 +297,13 @@ same transaction that advances the incarnation. It then tries to revoke
 that grant. A background worker retries even after the Attempt ends. Only
 confirmation from the original host clears the matching entry.
 
+On startup and every five minutes, each node also checks the grants reported
+by currently configured hosts. It queues an older grant only when its ID
+matches the placement format and PostgreSQL has a strictly newer incarnation
+for that Attempt. Missing Attempts, opaque identifiers and current or future
+incarnations stay untouched. A repeated observation preserves an existing
+cleanup entry and its original host settings.
+
 To find a host that needs attention, group outstanding revocations by
 host and configuration revision. A persistent backlog warrants checking
 connectivity to that host and access to its historical settings.

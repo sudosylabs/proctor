@@ -53,6 +53,8 @@ type RuntimeDependencies struct {
 	Backstop time.Duration
 	// CleanupGrants retries revocations independently of lease capacity.
 	CleanupGrants func(context.Context) error
+	// ReconcileGrants compares host inventories to the durable incarnations.
+	ReconcileGrants func(context.Context) error
 	// Report receives failures the runtime cannot return to anyone. Nil
 	// drops them.
 	Report func(attemptID model.ExamAttemptID, err error)
@@ -111,21 +113,28 @@ func (r *Runtime) Start(context.Context) error {
 	r.cancel = cancel
 	r.wg.Add(1)
 	go r.claimLoop(ctx)
-	if r.deps.CleanupGrants != nil {
-		r.wg.Go(func() {
-			ticker := time.NewTicker(r.deps.Backstop)
-			defer ticker.Stop()
-			for {
-				r.report("", r.deps.CleanupGrants(ctx))
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-				}
-			}
-		})
-	}
+	r.startMaintenance(ctx, r.deps.Backstop, r.deps.CleanupGrants)
+	r.startMaintenance(ctx, 5*time.Minute, r.deps.ReconcileGrants)
 	return nil
+}
+
+// A slow inventory must not delay retries for known retired grants.
+func (r *Runtime) startMaintenance(ctx context.Context, interval time.Duration, run func(context.Context) error) {
+	if run == nil {
+		return
+	}
+	r.wg.Go(func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			r.report("", run(ctx))
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	})
 }
 
 // Close stops every owner, releases its lease, and waits for them within

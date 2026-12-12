@@ -11,12 +11,14 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/lib/pq"
+
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// Only a fenced transition to a fresh incarnation can put a grant on the
-// cleanup queue. The original placement may have reported a lost grant before
+// The owner queues a retirement only with a fenced transition to a fresh
+// incarnation. The original placement may have reported a lost grant before
 // any epoch was assigned. In that case the grant ID must be deterministic.
 func retireExecutionGrant(ctx context.Context, tx *sqlxTxWrapper, current, next *model.AttemptEnvironment, grant *store.RetiredExecutionGrant) error {
 	invalid := func() error { return store.NewErrInvalidInput("attempt_environment", "retiring_grant", nil) }
@@ -36,7 +38,7 @@ func retireExecutionGrant(ctx context.Context, tx *sqlxTxWrapper, current, next 
 		return invalid()
 	}
 	if current.GrantID == "" {
-		if grant.GrantID != fmt.Sprintf("%s.%d", current.AttemptID, current.Incarnation) {
+		if grant.GrantID != model.AttemptEnvironmentGrantID(current.AttemptID, current.Incarnation) {
 			return invalid()
 		}
 	} else if grant.GrantID != current.GrantID || grant.Host != current.Host || grant.HostRevision != current.HostRevision {
@@ -49,6 +51,43 @@ func retireExecutionGrant(ctx context.Context, tx *sqlxTxWrapper, current, next 
 		grant.AttemptID.String(), grant.Incarnation, grant.Host, grant.HostRevision, grant.GrantID, tx.clock().offsetMicroseconds())
 	if err != nil {
 		return fmt.Errorf("queue retired execution grant: %w", err)
+	}
+	return nil
+}
+
+// QueueSupersededGrants recovers grants orphaned before durable retirement
+// existed. Absence of a row never proves ownership. A committed, strictly
+// newer incarnation does, since the incarnation cannot move backwards.
+func (s SQLAttemptEnvironmentStore) QueueSupersededGrants(ctx context.Context, observed *store.ObservedExecutionGrants) error {
+	if observed == nil || observed.Host == "" || len(observed.Host) > 63 || observed.HostRevision < 0 ||
+		len(observed.GrantIDs) > store.MaximumObservedGrants {
+		return store.NewErrInvalidInput("attempt_environment", "grant_inventory", nil)
+	}
+	var attempts []string
+	var incarnations []int64
+	for _, raw := range observed.GrantIDs {
+		id, incarnation, ok := model.ParseAttemptEnvironmentGrantID(raw)
+		if !ok {
+			continue
+		}
+		attempts = append(attempts, id.String())
+		incarnations = append(incarnations, incarnation)
+	}
+	if len(attempts) == 0 {
+		return nil
+	}
+	_, err := s.GetMaster().Exec(ctx, `INSERT INTO retired_execution_grants
+		(exam_attempt_id, incarnation, host, host_revision, grant_id, retry_at)
+		SELECT g.attempt, g.generation, ?, ?, g.attempt || '.' || g.generation, `+sqlClockNow+`
+		FROM unnest(?::varchar[], ?::bigint[]) AS g(attempt, generation)
+		JOIN exam_attempt_environments e ON e.exam_attempt_id=g.attempt
+		WHERE e.incarnation > g.generation
+			AND e.grant_id IS DISTINCT FROM (g.attempt || '.' || g.generation)
+		ON CONFLICT (exam_attempt_id, incarnation) DO NOTHING`,
+		observed.Host, observed.HostRevision, s.GetMaster().clock().offsetMicroseconds(),
+		pq.Array(attempts), pq.Array(incarnations))
+	if err != nil {
+		return fmt.Errorf("queue superseded execution grants: %w", err)
 	}
 	return nil
 }

@@ -621,7 +621,7 @@ func (o *owner) place(ctx context.Context) error {
 		return cmp.Or(cmp.Compare(b.Free.MemoryBytes, a.Free.MemoryBytes), cmp.Compare(b.Free.CPUMillis, a.Free.CPUMillis),
 			cmp.Compare(b.Free.DiskBytes, a.Free.DiskBytes), cmp.Compare(a.Name, b.Name))
 	})
-	grantID := fmt.Sprintf("%s.%d", o.attemptID, o.row.Incarnation)
+	grantID := model.AttemptEnvironmentGrantID(o.attemptID, o.row.Incarnation)
 	spec := machineSpec(o.row)
 	spec.NewPlacement = true
 	for _, candidate := range candidates {

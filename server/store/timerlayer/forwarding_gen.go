@@ -371,6 +371,7 @@ const (
 	methodPutCertificate                           methodName = "put_certificate"
 	methodQueueDepth                               methodName = "queue_depth"
 	methodQueueSnapshot                            methodName = "queue_snapshot"
+	methodQueueSupersededGrants                    methodName = "queue_superseded_grants"
 	methodRead                                     methodName = "read"
 	methodReadSecurityPolicyOverview               methodName = "read_security_policy_overview"
 	methodReallowAttempt                           methodName = "reallow_attempt"
@@ -5446,6 +5447,12 @@ func (s *timedAttemptEnvironmentStore) Get(arg0 context.Context, arg1 model.Exam
 func (s *timedAttemptEnvironmentStore) SaveOwner(arg0 context.Context, arg1 *store.AttemptEnvironmentOwnerSave) (*model.AttemptEnvironment, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAttemptEnvironment, methodSaveOwner), func(callCtx context.Context) (*model.AttemptEnvironment, error) {
 		return s.next.SaveOwner(callCtx, arg1)
+	})
+}
+
+func (s *timedAttemptEnvironmentStore) QueueSupersededGrants(arg0 context.Context, arg1 *store.ObservedExecutionGrants) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateAttemptEnvironment, methodQueueSupersededGrants), func(callCtx context.Context) error {
+		return s.next.QueueSupersededGrants(callCtx, arg1)
 	})
 }
 

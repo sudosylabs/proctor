@@ -17,9 +17,8 @@ import (
 	"github.com/sudosylabs/proctor/packages/cache"
 )
 
-// entry is one stored key. A value entry sits on the recency list and is
-// evictable; a counter entry (counter set) is not, and while it expires it
-// sits on the expiry heap at heapIndex instead (-1 when it never expires).
+// Only values participate in recency eviction. Each expiring entry belongs
+// to exactly one heap, selected by counter. Permanent entries have index -1.
 type entry struct {
 	key       string
 	data      []byte
@@ -49,6 +48,7 @@ type Store[V any] struct {
 	retainedBytes int64
 	counters      int
 	expiries      expiryHeap
+	valueExpiries expiryHeap
 	config        Config
 	codec         cache.Codec[V]
 	now           func() time.Time
@@ -203,10 +203,21 @@ func (s *Store[V]) Set(ctx context.Context, key string, value V, options cache.S
 		s.retainedBytes -= int64(len(current.data))
 		current.data = data
 		current.expiresAt = expiresAt
+		switch {
+		case current.heapIndex >= 0 && expiresAt.IsZero():
+			heap.Remove(&s.valueExpiries, current.heapIndex)
+		case current.heapIndex >= 0:
+			heap.Fix(&s.valueExpiries, current.heapIndex)
+		case !expiresAt.IsZero():
+			heap.Push(&s.valueExpiries, current)
+		}
 		s.retainedBytes += int64(len(data))
 		s.recency.MoveToFront(current.recency)
 	} else {
-		item := &entry{key: key, data: data, expiresAt: expiresAt}
+		item := &entry{key: key, data: data, expiresAt: expiresAt, heapIndex: -1}
+		if !expiresAt.IsZero() {
+			heap.Push(&s.valueExpiries, item)
+		}
 		item.recency = s.recency.PushFront(item)
 		s.values[key] = item
 		s.retainedBytes += int64(len(key) + len(data))
@@ -322,6 +333,7 @@ func (s *Store[V]) Purge(ctx context.Context) error {
 	s.retainedBytes = 0
 	s.counters = 0
 	s.expiries = nil
+	s.valueExpiries = nil
 	s.mu.Unlock()
 	return nil
 }
@@ -332,15 +344,11 @@ func (s *Store[V]) evictLocked() {
 		return
 	}
 	now := s.now()
-	for element := s.recency.Back(); element != nil; {
-		previous := element.Prev()
-		item := element.Value.(*entry)
-		if item.expired(now) {
-			s.removeLocked(item)
+	for s.recency.Len() > s.config.MaxEntries || s.retainedBytes > s.config.MaxBytes {
+		if len(s.valueExpiries) > 0 && s.valueExpiries[0].expired(now) {
+			s.removeLocked(s.valueExpiries[0])
+			continue
 		}
-		element = previous
-	}
-	for len(s.values)-s.counters > s.config.MaxEntries || s.retainedBytes > s.config.MaxBytes {
 		oldest := s.recency.Back()
 		if oldest == nil {
 			return
@@ -365,11 +373,14 @@ func (s *Store[V]) removeLocked(item *entry) {
 		}
 		return
 	}
+	if item.heapIndex >= 0 {
+		heap.Remove(&s.valueExpiries, item.heapIndex)
+	}
 	s.recency.Remove(item.recency)
 	s.retainedBytes -= int64(len(item.key) + len(item.data))
 }
 
-// expiryHeap orders expiring counters by deadline, earliest first.
+// expiryHeap orders expiring entries by deadline, earliest first.
 type expiryHeap []*entry
 
 func (h expiryHeap) Len() int           { return len(h) }

@@ -114,15 +114,15 @@ func publishNotification(ctx context.Context, tx *sqlxTxWrapper, input *store.No
 		return nil, err
 	}
 	if kind == model.NotificationRoleChanged {
-		current, err := currentRoleNotification(ctx, tx, input.Notification, open)
-		if err != nil || !current {
-			return &store.NotificationChange{}, err
+		current, checkErr := currentRoleNotification(ctx, tx, input.Notification, open)
+		if checkErr != nil || !current {
+			return &store.NotificationChange{}, checkErr
 		}
 	}
 	if kind == model.NotificationMailDeliveryFailing {
-		failing, err := mailFailing(ctx, tx)
-		if err != nil || !failing {
-			return &store.NotificationChange{}, err
+		failing, checkErr := mailFailing(ctx, tx)
+		if checkErr != nil || !failing {
+			return &store.NotificationChange{}, checkErr
 		}
 	}
 	now, err := databaseWallTime(ctx, tx)
@@ -377,9 +377,9 @@ func resolveNotification(ctx context.Context, tx *sqlxTxWrapper, groupKey string
 	if open.Kind == model.NotificationMailDeliveryFailing {
 		// The recovery task may have observed healthy mail before a newer
 		// failure was published. Recheck while holding the open row.
-		failing, err := mailFailing(ctx, tx)
-		if err != nil || failing {
-			return &store.NotificationChange{}, err
+		failing, checkErr := mailFailing(ctx, tx)
+		if checkErr != nil || failing {
+			return &store.NotificationChange{}, checkErr
 		}
 	}
 	changed, err := resolveNotifications(ctx, tx, []model.NotificationID{open.ID})

@@ -336,6 +336,8 @@ operations:
       - websocket.request.invalid
       - websocket.rate_limited
       - exam.attempt.already_connected
+      - exam.attempt.configuration_stale
+      - exam.attempt.configuration_unsupported
       - exam.attempt.unavailable
       - exam.attempt.sitting_not_open
       - exam.attempt.join_closed

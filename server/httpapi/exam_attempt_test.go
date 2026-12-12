@@ -693,6 +693,8 @@ func TestManagerScreenClipRequestNeverReturnsItsPrivateReason(t *testing.T) {
 	require.Equal(t, time.Date(2026, 11, 12, 9, 58, 0, 0, time.UTC), requested.Range.Start)
 
 	for name, body := range map[string]string{
+		"missing flag":     `{"start":"2026-11-12T09:58:00Z","end":"2026-11-12T10:00:00Z","reason":"r"}`,
+		"null flag":        `{"from_session_start":null,"start":"2026-11-12T09:58:00Z","end":"2026-11-12T10:00:00Z","reason":"r"}`,
 		"both start forms": `{"from_session_start":true,"start":"2026-11-12T09:58:00Z","end":"2026-11-12T10:00:00Z","reason":"r"}`,
 		"no start":         `{"from_session_start":false,"end":"2026-11-12T10:00:00Z","reason":"r"}`,
 		"bad end":          `{"from_session_start":true,"end":"soon","reason":"r"}`,

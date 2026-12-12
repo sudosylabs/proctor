@@ -7,10 +7,7 @@
 
 package route
 
-import (
-	"bytes"
-	"encoding/json"
-)
+import "bytes"
 
 // Optional preserves omitted, explicit-null, and present PATCH values.
 type Optional[T any] struct {
@@ -29,7 +26,8 @@ func (o *Optional[T]) UnmarshalJSON(encoded []byte) error {
 		return nil
 	}
 	o.null = false
-	return json.Unmarshal(encoded, &o.value)
+	// A custom unmarshaler does not inherit the outer decoder’s field checks.
+	return decodeJSONValue(encoded, &o.value)
 }
 
 // ValuePointer returns the present, non-null value, or nil when the member was

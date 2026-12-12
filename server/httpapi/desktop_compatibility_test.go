@@ -332,6 +332,7 @@ func TestDesktopCompatibilityPolicyHTTPUsesCompleteReplacementAndNoStore(t *test
 	require.Contains(t, response.Body.String(), `"revision":2`)
 
 	for _, invalidBody := range []string{
+		`{"expected_revision":1,"minimum_desktop_release":"1.2.0","revoked_desktop_builds":[{"build_id":"build-7","reason":"Crash","unknown":true}],"administrator_message":"","availability":"ready"}`,
 		`{"expected_revision":1,"revoked_desktop_builds":[],"administrator_message":""}`,
 		`{"expected_revision":1,"minimum_desktop_release":"","administrator_message":""}`,
 		`{"expected_revision":1,"minimum_desktop_release":"","revoked_desktop_builds":[]}`,

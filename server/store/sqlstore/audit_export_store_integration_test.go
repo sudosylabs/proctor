@@ -12,6 +12,7 @@ package sqlstore
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -33,6 +34,15 @@ func TestAuditExportStore(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			resetTestStore(t, persistence)
 			storetest.TestAuditExportStore(t, test.decorate(t, persistence), storetest.AuditExportSQLProbe{
+				PrepareEvent: func(t *testing.T, ctx context.Context, event *model.AuditEvent, at time.Time) func() {
+					t.Helper()
+					tx, err := persistence.GetMaster().Begin(ctx)
+					require.NoError(t, err)
+					t.Cleanup(func() { _ = tx.Rollback() })
+					_, err = insertAuditEventAt(ctx, tx, event, at)
+					require.NoError(t, err)
+					return func() { require.NoError(t, tx.Commit()) }
+				},
 				SetPolicy: func(t *testing.T, ctx context.Context, days int) {
 					t.Helper()
 					_, err := persistence.GetMaster().Exec(ctx, `UPDATE retention_policies SET export_retention_days=?`, days)

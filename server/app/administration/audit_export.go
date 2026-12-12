@@ -425,6 +425,7 @@ func auditExportWriteUncertain(err error) bool {
 var auditExportStoreErrors = apperror.StoreTable{
 	Rules: apperror.Conflicts("audit_export", map[string]apperror.Code{
 		"policy_unconfigured": "audit.export.policy_unconfigured",
+		"limit":               "audit.export.limit",
 		"topology_changed":    "authorization.denied",
 		"expired":             "audit.export.expired",
 	}),

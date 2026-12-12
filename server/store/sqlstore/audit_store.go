@@ -376,6 +376,13 @@ func filterAuditList(query sq.SelectBuilder, options store.AuditListOptions) (sq
 		}
 	}
 
+	if !options.FrozenExportID.IsZero() {
+		if !options.FrozenExportID.IsValid() {
+			return query, store.NewErrInvalidInput("audit_event", "export_id", nil)
+		}
+		query = query.Where(`EXISTS (SELECT 1 FROM audit_export_members m WHERE m.export_id=? AND m.event_id=audit_events.id)`, options.FrozenExportID.String())
+	}
+
 	if !options.Visibility.InstitutionWide {
 		if len(options.Visibility.AllowedActions) == 0 {
 			query = query.Where("FALSE")

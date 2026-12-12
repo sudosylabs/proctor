@@ -435,8 +435,15 @@ func filterAuditList(query sq.SelectBuilder, options store.AuditListOptions) (sq
 		}
 	}
 
-	// Visibility still applies to every page. All selection filters,
-	// including the mutable status, ran when these identities were frozen.
+	if !options.Since.IsZero() {
+		query = query.Where(sq.GtOrEq{"audit_events.created_at": model.TimeUTC(options.Since)})
+	}
+	if !options.Until.IsZero() {
+		query = query.Where(sq.Lt{"audit_events.created_at": model.TimeUTC(options.Until)})
+	}
+
+	// Keep the immutable creation window and live visibility on every
+	// page. Membership already captures filters such as mutable status.
 	if !options.FrozenExportID.IsZero() {
 		return query, nil
 	}
@@ -468,13 +475,6 @@ func filterAuditList(query sq.SelectBuilder, options store.AuditListOptions) (sq
 			"audit_events.resource_type": options.Resource.Type,
 			"audit_events.resource_id":   options.Resource.ID,
 		})
-	}
-
-	if !options.Since.IsZero() {
-		query = query.Where(sq.GtOrEq{"audit_events.created_at": model.TimeUTC(options.Since)})
-	}
-	if !options.Until.IsZero() {
-		query = query.Where(sq.Lt{"audit_events.created_at": model.TimeUTC(options.Until)})
 	}
 
 	return query, nil

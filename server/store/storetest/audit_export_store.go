@@ -132,6 +132,20 @@ func TestAuditExportStore(t *testing.T, ss store.Store, probe AuditExportSQLProb
 	require.NoError(t, err)
 	require.Len(t, second, 1)
 	require.Equal(t, until.Add(-time.Second), second[0].CreatedAt)
+	bounded := page
+	bounded.Until = second[0].CreatedAt
+	outside, err := ss.Audit().List(ctx, bounded)
+	require.NoError(t, err)
+	require.Empty(t, outside, "the frozen page must respect the exclusive end even with a cursor")
+	bounded = page
+	bounded.Since = second[0].CreatedAt.Add(time.Microsecond)
+	outside, err = ss.Audit().List(ctx, bounded)
+	require.NoError(t, err)
+	require.Empty(t, outside, "the frozen page must respect the lower bound")
+	bounded.Since = second[0].CreatedAt
+	edge, err := ss.Audit().List(ctx, bounded)
+	require.NoError(t, err)
+	require.Equal(t, second, edge, "the lower bound is inclusive")
 	page.FrozenExportID = ""
 	live, err := ss.Audit().List(ctx, page)
 	require.NoError(t, err)

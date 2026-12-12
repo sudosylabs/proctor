@@ -9857,6 +9857,24 @@ export const searchEntries = [
     "searchText": "programme.invalid programme invalid 400 a programme field or reference is invalid; `fields` names the rejected input when known."
   },
   {
+    "id": "problem:recent_items.invalid",
+    "kind": "problem",
+    "group": "Error codes / Recent items",
+    "title": "recent_items.invalid",
+    "description": "The recent item is invalid; fields names the rejected type or id.",
+    "href": "/problems/recent_items.invalid",
+    "searchText": "recent_items.invalid recent items invalid 400 the recent item is invalid; `fields` names the rejected `type` or `id`."
+  },
+  {
+    "id": "problem:recent_items.unavailable",
+    "kind": "problem",
+    "group": "Error codes / Recent items",
+    "title": "recent_items.unavailable",
+    "description": "Recent items could not be read or saved; retry later.",
+    "href": "/problems/recent_items.unavailable",
+    "searchText": "recent_items.unavailable recent items unavailable 503 recent items could not be read or saved; retry later."
+  },
+  {
     "id": "problem:request.invalid",
     "kind": "problem",
     "group": "Error codes / Request",

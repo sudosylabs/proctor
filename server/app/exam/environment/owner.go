@@ -365,6 +365,13 @@ func (o *owner) step(ctx context.Context) (time.Duration, error) {
 	if o.watch != nil && o.watch.state() == GrantLost {
 		return 0, restartError{reason: "lost"}
 	}
+	// A successor has not read the projection yet, but an inherited running
+	// guest may already have writes. Restore it before settling or freezing.
+	if !o.ready && o.row.State == model.AttemptEnvironmentRunning && o.control == ControlRunning {
+		if err := o.prepare(ctx); err != nil {
+			return 0, err
+		}
+	}
 	if o.row.SettlePending() {
 		if err := o.completeSettle(ctx); err != nil {
 			return 0, err
@@ -476,6 +483,11 @@ func (o *owner) completeSettle(ctx context.Context) error {
 		if err := o.sync(ctx, true); err != nil && !errors.Is(err, errProjectionConflict) {
 			return err
 		}
+		if o.row.Desired == model.AttemptEnvironmentDesiredFrozen {
+			if err := o.setControl(ctx, ControlFrozen); err != nil {
+				return err
+			}
+		}
 	}
 	completed := o.row.SettleCompleted
 	o.row.SettleCompleted = o.row.SettleRequested
@@ -534,7 +546,8 @@ func (o *owner) establish(ctx context.Context) error {
 	// owner before it are refused from now on. A projection that never
 	// started needs a running machine.
 	state := ControlRunning
-	if o.row.Desired == model.AttemptEnvironmentDesiredFrozen && o.row.State != model.AttemptEnvironmentCreating {
+	if o.row.Desired == model.AttemptEnvironmentDesiredFrozen &&
+		(o.row.State == model.AttemptEnvironmentFrozen || o.row.State == model.AttemptEnvironmentSuspended) {
 		state = ControlFrozen
 	}
 	if err := o.setControl(ctx, state); err != nil {

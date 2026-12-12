@@ -190,6 +190,10 @@ func (s SQLAttemptEnvironmentStore) ApplyFact(
 			if attemptFact {
 				result.Environment = current.Environment
 			}
+			if fact.Kind == model.AttemptEnvironmentFactSittingClosing && len(current.Changed) == 0 &&
+				current.Environment != nil && current.Environment.SettlePending() {
+				result.PendingSettles = append(result.PendingSettles, attempt.ID)
+			}
 			result.Changed = append(result.Changed, current.Changed...)
 		}
 		return result, nil
@@ -571,22 +575,7 @@ func (s SQLAttemptEnvironmentStore) RecordSettleIncomplete(ctx context.Context, 
 		if environment.SettleCompleted >= input.Settle || attemptState == string(model.ExamAttemptSubmitted) {
 			return struct{}{}, nil
 		}
-		detail, err := json.Marshal(map[string]any{"gap": "settle_incomplete", "settle": input.Settle})
-		if err != nil {
-			return struct{}{}, err
-		}
-		author := model.NewEnvironmentWorkspaceAuthor(environment.Incarnation, "settle")
-		if _, err = appendAttemptEvidence(ctx, tx, input.AttemptID, input.EvidenceID, model.AttemptEvidenceGap, author,
-			input.Settle, detail, input.ObservedAt, false); err != nil {
-			return struct{}{}, err
-		}
-		// The environment row is already locked for settle completion.
-		if _, err = tx.Exec(ctx, `UPDATE exam_attempt_environments
-			SET settle_completed = ?, revision = revision + 1, updated_at = GREATEST(updated_at, `+sqlClockNow+`)
-			WHERE exam_attempt_id = ?`, input.Settle, tx.clock().offsetMicroseconds(), input.AttemptID.String()); err != nil {
-			return struct{}{}, fmt.Errorf("complete attempt environment settle: %w", err)
-		}
-		return struct{}{}, nil
+		return struct{}{}, recordSettleGap(ctx, tx, environment, input)
 	})
 	return err
 }

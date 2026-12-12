@@ -16,6 +16,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/store/storetest"
 )
@@ -23,6 +24,19 @@ import (
 func TestAttemptEnvironmentStore(t *testing.T) {
 	t.Parallel()
 	StoreTest(t, storetest.TestAttemptEnvironmentStore)
+}
+
+func TestAutomaticSealRecordsGapBeforeClosingFact(t *testing.T) {
+	t.Parallel()
+	db := openTestStore(t)
+	resetTestStore(t, db)
+	id := storetest.SealBeforeClosingFact(t, db)
+	var canonical []byte
+	require.NoError(t, db.GetMaster().Get(t.Context(), &canonical,
+		`SELECT canonical FROM exam_attempt_evidence WHERE exam_attempt_id = ? AND kind = 'execution.gap'`, id.String()))
+	gap, err := model.DecodeAttemptEvidence(canonical)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"gap":"settle_incomplete","settle":1}`, string(gap.Detail))
 }
 
 func TestWorkspaceOwnerRechecksTimeAfterEnvironmentLock(t *testing.T) {

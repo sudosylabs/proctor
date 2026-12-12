@@ -63,6 +63,9 @@ func (f *Facts) HandleEvent(ctx context.Context, event model.DomainEvent) error 
 		for _, attemptID := range result.Changed {
 			f.waker.Wake(attemptID)
 		}
+		for _, attemptID := range result.PendingSettles {
+			f.waker.Wake(attemptID)
+		}
 	}
 	return nil
 }

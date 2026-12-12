@@ -78,10 +78,12 @@ type AttemptRuntimeLeaseStore interface {
 // AttemptEnvironmentFactResult is the environment a fact left, and whether
 // the fact changed it. Environment is nil when the fact named an attempt
 // whose exam revision does not enable execution. Changed lists every
-// environment a sitting fact changed.
+// environment a sitting fact changed. PendingSettles lists unchanged
+// environments still waiting for the wake after a closing transaction.
 type AttemptEnvironmentFactResult struct {
-	Environment *model.AttemptEnvironment
-	Changed     []model.ExamAttemptID
+	Environment    *model.AttemptEnvironment
+	Changed        []model.ExamAttemptID
+	PendingSettles []model.ExamAttemptID
 }
 
 // AttemptEnvironmentOwnerSave is what an owner writes back: the whole owner

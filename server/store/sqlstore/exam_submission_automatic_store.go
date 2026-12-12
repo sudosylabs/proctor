@@ -287,6 +287,9 @@ func sealAutomaticExamSubmission(
 	}
 
 	databaseNow = model.TimeUTC(databaseNow)
+	if err = finishClosingSettle(ctx, tx, target.AttemptID, databaseNow); err != nil {
+		return nil, err
+	}
 	browserUnresolved, browserActivity, err := settleAutomaticBrowserActivity(ctx, tx, target.AttemptID, databaseNow)
 	if err != nil {
 		return nil, err

@@ -423,10 +423,14 @@ func (s SQLExamSittingStore) Extend(
 			}
 
 			previousState := current.State
+			previousEnd := current.ScheduledEndAt
 			if err = current.ExtendEnd(input.ScheduledEndAt, decisionAt); err != nil {
 				return nil, store.NewErrConflict("exam_sitting", "exam_sitting_extension_not_later", nil)
 			}
 			if err = persistExamSittingLifecycle(ctx, tx, current, previousState, input.ExpectedRevision); err != nil {
+				return nil, err
+			}
+			if err = restoreCappedParticipationLeases(ctx, tx, current, previousEnd); err != nil {
 				return nil, err
 			}
 			if err = insertExamSittingLifecycleJob(ctx, tx, input.DeadlineJob); err != nil {

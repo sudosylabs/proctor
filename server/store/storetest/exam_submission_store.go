@@ -351,6 +351,9 @@ func TestExamSubmissionStore(t *testing.T, ss store.Store, submissions store.Exa
 
 	if len(probes) != 0 {
 		probe := probes[0]
+		if probe.SetSittingDeadline != nil {
+			testSittingExtensionLeases(t, ctx, ss, probe)
+		}
 		if probe.ConcurrentPeer != nil {
 			testIndependentExamSubmissionReplay(t, ctx, ss, submissions, probe.ConcurrentPeer)
 			testConcurrentExamSubmission(t, ctx, ss, submissions, probe.ConcurrentPeer)

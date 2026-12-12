@@ -249,6 +249,29 @@ func applyParticipationRenewal(
 	return participation, nil
 }
 
+// The sitting lock serializes extension with admission and renewal. For
+// active generations updated_at is the original grant time. Moving the cap
+// must neither count as a renewal nor revive an independently expired lease.
+func restoreCappedParticipationLeases(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	sitting *model.ExamSitting,
+	previousEnd time.Time,
+) error {
+	_, err := tx.Exec(ctx, `UPDATE exam_attempt_participations p
+		SET lease_expires_at = LEAST(?::timestamptz, p.updated_at + ? * interval '1 microsecond')
+		FROM exam_attempts a
+		WHERE a.id = p.exam_attempt_id AND a.exam_sitting_id = ?
+			AND a.state = 'active' AND p.state = 'active'
+			AND p.lease_expires_at = ? AND p.updated_at > ?`,
+		sitting.ScheduledEndAt, model.AttemptParticipationInitialLease.Microseconds(), sitting.ID.String(),
+		previousEnd, previousEnd.Add(-model.AttemptParticipationInitialLease))
+	if err != nil {
+		return fmt.Errorf("restore participation leases capped by the previous sitting end: %w", err)
+	}
+	return nil
+}
+
 type participationExpiryDueRow struct {
 	ExamID          string    `db:"exam_id"`
 	SittingID       string    `db:"exam_sitting_id"`

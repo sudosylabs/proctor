@@ -49,7 +49,8 @@ must earn its own admission.
 
 For a manager or the closing Job, read `exam_submission_manager_store.go`
 and `exam_submission_automatic_store.go` together. The locked
-`resolveSealEpisode` decision preserves an earlier interruption. Follow the
+`terminalSubmissionDecision.episode` method in `exam_submission_terminal.go`
+preserves an earlier interruption. Follow the
 settlement evidence into the Submission before reviewing notifications.
 Check `TestExamSubmissionStore`, `TestExamSubmissionSealWritesOneDomainEvent`
 and `TestDesktopExamAttemptNativeFlow` for the Store, outbox and client views.

@@ -136,15 +136,7 @@ func (h *Hub) ServeBinary(
 	}
 
 	refusedStatus := 0
-	upgrader := gorilla.Upgrader{
-		ReadBufferSize:  int(min(maxMessageBytes, MaxMessageBytes)),
-		WriteBufferSize: int(min(maxMessageBytes, MaxMessageBytes)),
-		// The origin decision was made above, aware of the credential.
-		CheckOrigin: func(*http.Request) bool { return true },
-		Error: func(_ http.ResponseWriter, _ *http.Request, status int, _ error) {
-			refusedStatus = status
-		},
-	}
+	upgrader := h.upgrader(&refusedStatus)
 	conn, err := upgrader.Upgrade(writer, request, nil)
 	if err != nil {
 		h.logger.WarnContext(request.Context(), "binary WebSocket upgrade failed", logging.Err(err))

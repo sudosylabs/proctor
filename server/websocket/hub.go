@@ -37,6 +37,9 @@ import (
 )
 
 const (
+	// A frame may span many reads. Reserve a small buffer on each open
+	// socket and borrow the write buffer only while sending.
+	socketBufferSize    = 4 << 10
 	sendQueueSize       = 256
 	replayQueueSize     = 128
 	writeWait           = 30 * time.Second
@@ -86,13 +89,14 @@ type Hub struct {
 	// subscription value, payload or close reason. Nil records nothing.
 	recorder *metrics.Module
 
-	mu        sync.RWMutex
-	state     hubState
-	shards    []*shard
-	stop      chan struct{}
-	done      chan struct{}
-	closeOnce sync.Once
-	closeErr  error
+	writeBuffers sync.Pool
+	mu           sync.RWMutex
+	state        hubState
+	shards       []*shard
+	stop         chan struct{}
+	done         chan struct{}
+	closeOnce    sync.Once
+	closeErr     error
 }
 
 // AttachRecorder installs the optional metrics module while the hub is still
@@ -202,6 +206,20 @@ func (h *Hub) OriginAllowed(origin string, allowMissingOrigin bool) bool {
 	return ok && serialized == h.publicOrigin
 }
 
+// upgrader is used only after the credential-aware origin check. Handshake
+// refusals leave the response available for HTTP Problem Details.
+func (h *Hub) upgrader(refusedStatus *int) websocket.Upgrader {
+	return websocket.Upgrader{
+		ReadBufferSize:  socketBufferSize,
+		WriteBufferSize: socketBufferSize,
+		WriteBufferPool: &h.writeBuffers,
+		CheckOrigin:     func(*http.Request) bool { return true },
+		Error: func(_ http.ResponseWriter, _ *http.Request, status int, _ error) {
+			*refusedStatus = status
+		},
+	}
+}
+
 // Accept upgrades a request the caller has already authenticated with a
 // session. It refuses until Start has succeeded.
 func (h *Hub) Accept(
@@ -227,21 +245,8 @@ func (h *Hub) Accept(
 		return apperror.New("websocket.origin.invalid")
 	}
 
-	// A handshake refused before the connection is hijacked leaves the
-	// response uncommitted, so the HTTP transport answers it with Problem
-	// Details instead of the upgrader's plain-text error.
 	refusedStatus := 0
-	upgrader := websocket.Upgrader{
-		ReadBufferSize:  MaxMessageBytes,
-		WriteBufferSize: MaxMessageBytes,
-		CheckOrigin: func(*http.Request) bool {
-			// Credential-aware origin decision was made immediately above.
-			return true
-		},
-		Error: func(_ http.ResponseWriter, _ *http.Request, status int, _ error) {
-			refusedStatus = status
-		},
-	}
+	upgrader := h.upgrader(&refusedStatus)
 	socket, err := upgrader.Upgrade(writer, request, nil)
 	if err != nil {
 		if h.recorder != nil {

@@ -201,17 +201,15 @@ func (s *Service) UploadOnboardingImport(
 				value.RoleID = command.RoleID
 			}
 
-			created, createErr := s.imports.CreateOnboardingImport(ctx, &store.OnboardingImportCreation{
+			// A lost commit acknowledgement can leave a live parse job.
+			// Only the ownership-aware maintenance sweep may remove this
+			// file once creation has been attempted.
+			return s.imports.CreateOnboardingImport(ctx, &store.OnboardingImportCreation{
 				Import:       value,
 				ParseJob:     job,
 				AuditEventID: reference.ID,
 				AuditAt:      reference.MutationAt,
 			})
-			if createErr != nil {
-				_ = s.content.RemoveOnboardingImport(ctx, id)
-			}
-
-			return created, createErr
 		},
 		onboardingImportStoreErrors.Translate,
 	)

@@ -428,6 +428,9 @@ type OnboardingImportStore interface {
 	FinishOnboardingImport(context.Context, *OnboardingImportFinish) (*OnboardingImport, error)
 	CancelOnboardingImport(context.Context, *OnboardingImportCancellation) (*OnboardingImport, error)
 	FailOnboardingImport(context.Context, *OnboardingImportFailure) (*OnboardingImport, error)
+	// ReconcileFailedOnboardingImports fails a bounded page of unfinished
+	// imports whose current parse or execution job is terminally unsuccessful.
+	ReconcileFailedOnboardingImports(context.Context, int) (int, error)
 	ListExpiredOnboardingImports(context.Context, int, time.Time) ([]model.OnboardingImportID, error)
 	PurgeOnboardingImport(context.Context, *OnboardingImportPurge) (bool, error)
 }

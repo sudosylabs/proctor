@@ -35,6 +35,7 @@ type InvitationMaintenanceResult struct {
 	Expired          int `json:"expired"`
 	Purged           int `json:"purged"`
 	OnboardingPurged int `json:"onboarding_purged"`
+	OnboardingFailed int `json:"onboarding_failed"`
 }
 
 // OnboardingImportMaintenanceFiles lists stored onboarding import files a
@@ -74,6 +75,11 @@ func (h invitationMaintenanceHandler) Run(ctx context.Context, execution job.Exe
 
 		result.Expired += maintained.Expired
 		result.Purged += maintained.Purged
+		failed, err := h.imports.ReconcileFailedOnboardingImports(ctx, command.PageSize)
+		if err != nil {
+			return job.RetryableFailure("dependency.unavailable", err)
+		}
+		result.OnboardingFailed += failed
 		at := model.TimeUTC(h.now())
 		expiredImports, err := h.imports.ListExpiredOnboardingImports(ctx, command.PageSize, at)
 		if err != nil {
@@ -123,7 +129,7 @@ func (h invitationMaintenanceHandler) Run(ctx context.Context, execution job.Exe
 		}
 
 		fileCursor = nextCursor
-		if !maintained.More && len(expiredImports) < command.PageSize && fileCursor == "" {
+		if !maintained.More && failed < command.PageSize && len(expiredImports) < command.PageSize && fileCursor == "" {
 			break
 		}
 	}

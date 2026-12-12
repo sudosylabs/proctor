@@ -380,6 +380,7 @@ const (
 	methodReconcileCleanupAuditExpiry              methodName = "reconcile_cleanup_audit_expiry"
 	methodReconcileExpiry                          methodName = "reconcile_expiry"
 	methodReconcileFailedDeliveries                methodName = "reconcile_failed_deliveries"
+	methodReconcileFailedOnboardingImports         methodName = "reconcile_failed_onboarding_imports"
 	methodReconcileMail                            methodName = "reconcile_mail"
 	methodReconcileSittingAttention                methodName = "reconcile_sitting_attention"
 	methodReconcileSubmission                      methodName = "reconcile_submission"
@@ -4520,6 +4521,12 @@ func (s *timedOnboardingImportStore) CancelOnboardingImport(arg0 context.Context
 func (s *timedOnboardingImportStore) FailOnboardingImport(arg0 context.Context, arg1 *store.OnboardingImportFailure) (*store.OnboardingImport, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodFailOnboardingImport), func(callCtx context.Context) (*store.OnboardingImport, error) {
 		return s.next.FailOnboardingImport(callCtx, arg1)
+	})
+}
+
+func (s *timedOnboardingImportStore) ReconcileFailedOnboardingImports(arg0 context.Context, arg1 int) (int, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodReconcileFailedOnboardingImports), func(callCtx context.Context) (int, error) {
+		return s.next.ReconcileFailedOnboardingImports(callCtx, arg1)
 	})
 }
 

@@ -11,6 +11,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -680,9 +681,9 @@ func testOnboardingImportOpenCount(t *testing.T, ss store.Store) {
 	require.ErrorAs(t, err, &invalid, "a zero bound")
 }
 
-func createExecutingStudentOnboardingImport(t *testing.T, ctx context.Context, ss store.Store, actor *model.User, principal model.Principal,
-	class *model.Class, at time.Time, email string,
-) model.OnboardingImportID {
+func createParsingStudentOnboardingImport(t *testing.T, ctx context.Context, ss store.Store, actor *model.User, principal model.Principal,
+	class *model.Class, at time.Time,
+) *store.OnboardingImport {
 	t.Helper()
 	id := model.NewOnboardingImportID()
 	parseJob, err := model.NewJob(model.NewJobID(), model.JobTypeOnboardingImportParse, json.RawMessage(`{"import_id":"`+id.String()+`"}`), "parse:"+id.String(), at, at, 3)
@@ -692,10 +693,23 @@ func createExecutingStudentOnboardingImport(t *testing.T, ctx context.Context, s
 		Mode: model.OnboardingImportStudentClass, State: model.OnboardingImportParsing, ScopeType: model.RoleScopeClass, ScopeID: class.ID.String(), ActorUserID: actor.ID, Principal: principal, ParseJobID: parseJob.ID, CreatedAt: at, UpdatedAt: at, ExpiresAt: at.Add(7 * 24 * time.Hour), Revision: 1}, ParseJob: parseJob,
 		AuditEventID: creationAudit.ID, AuditAt: at})
 	require.NoError(t, err)
-	preview, err := ss.OnboardingImport().CompleteOnboardingImportPreview(ctx, &store.OnboardingImportPreviewCompletion{ID: id, ExpectedRevision: created.Revision,
-		Digest: strings.Repeat("c", sha256.Size*2), At: at.Add(time.Second), Rows: []store.OnboardingImportRow{{ImportID: id, RowNumber: 1, Reference: "row-1",
+	return created
+}
+
+func createExecutingStudentOnboardingImport(t *testing.T, ctx context.Context, ss store.Store, actor *model.User, principal model.Principal,
+	class *model.Class, at time.Time, emails ...string,
+) model.OnboardingImportID {
+	t.Helper()
+	created := createParsingStudentOnboardingImport(t, ctx, ss, actor, principal, class, at)
+	id := created.ID
+	rows := make([]store.OnboardingImportRow, len(emails))
+	for i, email := range emails {
+		rows[i] = store.OnboardingImportRow{ImportID: id, RowNumber: i + 1, Reference: "row-" + strconv.Itoa(i+1),
 			Operation: "student_class.create", ScopeType: model.RoleScopeClass, ScopeID: class.ID.String(), TargetRevision: class.Revision, Email: email,
-			PreviewStatus: model.OnboardingImportRowValid, Status: model.OnboardingImportRowValid}}})
+			PreviewStatus: model.OnboardingImportRowValid, Status: model.OnboardingImportRowValid}
+	}
+	preview, err := ss.OnboardingImport().CompleteOnboardingImportPreview(ctx, &store.OnboardingImportPreviewCompletion{ID: id, ExpectedRevision: created.Revision,
+		Digest: strings.Repeat("c", sha256.Size*2), At: at.Add(time.Second), Rows: rows})
 	require.NoError(t, err)
 	executionJob, err := model.NewJob(model.NewJobID(), model.JobTypeOnboardingImportExecute, json.RawMessage(`{"import_id":"`+id.String()+`"}`), "execute:"+id.String(), at, at, 3)
 	require.NoError(t, err)

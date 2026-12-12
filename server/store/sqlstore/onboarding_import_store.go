@@ -1162,6 +1162,9 @@ func (s SQLInvitationStore) CompleteOnboardingImportRow(
 		}
 
 		if currentStatus == model.OnboardingImportRowPending {
+			if aggregateState != model.OnboardingImportExecuting {
+				return nil, store.NewErrConflict("onboarding_import", "state", nil)
+			}
 			if _, err := tx.Exec(
 				ctx,
 				`UPDATE onboarding_import_rows

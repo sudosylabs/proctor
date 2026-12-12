@@ -29,6 +29,10 @@ type invitationMaintenanceStoreFake struct {
 	state   model.OnboardingImportState
 }
 
+func (*invitationMaintenanceStoreFake) ReconcileFailedOnboardingImports(context.Context, int) (int, error) {
+	return 1, nil
+}
+
 func (f *invitationMaintenanceStoreFake) ListExpiredOnboardingImports(context.Context, int, time.Time) ([]model.OnboardingImportID, error) {
 	return nil, nil
 }
@@ -83,6 +87,7 @@ func TestInvitationMaintenanceJobConsumesBoundedPages(t *testing.T) {
 	require.NoError(t, json.Unmarshal(outcome.Result, &result), "result = %#v", result)
 	require.Equal(t, 27, result.Expired, "result = %#v", result)
 	require.Equal(t, 3, result.Purged, "result = %#v", result)
+	require.Equal(t, 2, result.OnboardingFailed)
 	descriptor := invitationMaintenanceDescriptor(handler)
 	require.Equal(t, 1, descriptor.Concurrency)
 	require.LessOrEqual(t, descriptor.Timeout, 5*time.Minute)

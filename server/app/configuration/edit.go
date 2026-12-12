@@ -318,6 +318,9 @@ func (s *Service) prepare(ctx context.Context, category config.Category, expecte
 		recentAuthenticationTTL: snapshot.Config.Authentication.RecentAuthenticationTTL.Duration,
 	}
 	draft.draftError = candidate.Validate()
+	if draft.draftError == nil && category == "Mail" && s.tests.PrepareReceipts != nil {
+		draft.draftError = s.tests.PrepareReceipts(candidate.Mail)
+	}
 	return draft, draft.draftError
 }
 

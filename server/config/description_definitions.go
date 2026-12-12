@@ -99,7 +99,7 @@ var settingDefinitions = map[string]settingDefinition{
 	"Log.Targets[].Compress":                                   {VisibleWhen: whenSetting("Log.Targets[].Type", "file")},
 	"Server.MaxHeaderBytes":                                    {Limits: settingRange(1024, 16777216)},
 	"Server.MaxBodyBytes":                                      {Limits: settingRange(1024, 104857600)},
-	"Mail.SMTP.MaxMessageBytes":                                {Limits: settingRange(1024, 104857600)},
+	"Mail.SMTP.MaxMessageBytes":                                {Limits: settingRange(MinimumMessageBytes, 104857600)},
 	"Authentication.Password.ArgonSaltBytes":                   {Limits: settingRange(16, 64)},
 	"Authentication.Password.ArgonKeyBytes":                    {Limits: settingRange(16, 64)},
 	"Authentication.Sessions.RetiredRetention":                 {Limits: SettingLimits{MinimumDuration: "1h", MaximumDuration: "8760h"}},

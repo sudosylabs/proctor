@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,7 +73,7 @@ func TestAccountMailerAdapterEmbedsFrozenLogoWithoutRewritingHTML(t *testing.T) 
 	require.NoError(t, err)
 	transport := &inlineRecordingMailer{}
 	adapter := NewMailSender(transport, assets)
-	outbound := appmail.Outbound{From: appmail.Address{Address: "from@example.test"}, To: appmail.Address{Address: "to@example.test"},
+	outbound := appmail.Outbound{From: appmail.Address{Address: "from@example.test"}, To: appmail.Address{Name: strings.Repeat("界", 100), Address: "to@example.test"},
 		EnvelopeFrom: "from@example.test", Subject: content.Subject, Text: content.Text, HTML: content.HTML,
 		MessageID: "<fixed@example.test>", Date: time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)}
 	for range 2 {
@@ -86,6 +87,8 @@ func TestAccountMailerAdapterEmbedsFrozenLogoWithoutRewritingHTML(t *testing.T) 
 	wantBytes, err := io.ReadAll(want)
 	require.NoError(t, err)
 	for _, message := range transport.messages {
+		require.Empty(t, message.To[0].Name)
+		require.Equal(t, "to@example.test", message.To[0].Address)
 		require.Equal(t, outbound.HTML, message.HTML, "adapter rewrote frozen content or omitted its inline image")
 		require.Equal(t, outbound.MessageID, message.MessageID, "adapter rewrote frozen content or omitted its inline image")
 		require.Len(t, message.Attachments, 1, "adapter rewrote frozen content or omitted its inline image")

@@ -116,7 +116,7 @@ type RelationshipTransitionPreparation struct {
 // NewComposer.
 type ComposerDependencies struct {
 	Renderer *TemplateRenderer
-	Sender   Sender
+	Sender   Origin
 	Sealer   *secretseal.Sealer
 	// Institution is optional; without it copy says "your institution".
 	Institution func() string

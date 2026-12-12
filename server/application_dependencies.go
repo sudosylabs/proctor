@@ -57,6 +57,9 @@ func applicationDependencies(
 		return app.Dependencies{}, errors.New("mail template renderer is nil")
 	}
 
+	if err := mailRenderer.CheckReceipts(cfg.Mail); err != nil {
+		return app.Dependencies{}, fmt.Errorf("prepare submission receipts: %w", err)
+	}
 	assetFiles, err := runtimeAssetDirectory("templates")
 	if err != nil {
 		return app.Dependencies{}, fmt.Errorf("open mail inline assets: %w", err)
@@ -68,15 +71,24 @@ func applicationDependencies(
 	}
 
 	transport := capabilities.mailer
+	origin := func() mail.Address {
+		from := capabilities.mailer.From()
+		return mail.Address{Name: from.Name, Address: from.Address, MessageIDDomain: cfg.Mail.SMTP.MessageIDDomain}
+	}
 	var currentSupportAddress func() string
 	if capabilities.configuration != nil {
 		live := bindMailSettings(capabilities, cfg.Mail, mailRenderer, mailSecretSealer)
 		transport = live
+		origin = func() mail.Address {
+			snapshot := live.current.Load()
+			from := snapshot.transport.From()
+			return mail.Address{Name: from.Name, Address: from.Address, MessageIDDomain: snapshot.messageIDDomain}
+		}
 		mailRenderer = mailRenderer.LiveRenderer(func() *mail.TemplateRenderer { return live.current.Load().renderer })
 		mailSecretSealer = secretseal.Live(func() *secretseal.Sealer { return live.current.Load().sealer })
 		currentSupportAddress = func() string { return live.current.Load().supportAddress }
 	}
-	mailer := platform.NewMailSender(transport, mailAssets)
+	mailer := platform.NewMailSender(transport, mailAssets).WithOrigin(origin)
 	mailDeliveryRecorder, mailMetricsReader := metrics.NewMailTelemetry(log)
 	desktopBuilds, err := desktoprelease.VerifiedCatalog()
 	if err != nil {

@@ -9,11 +9,13 @@ package mail
 
 import (
 	"context"
+	"encoding/base64"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 )
 
@@ -73,4 +75,46 @@ func TestSubmissionReceiptMailPreparerSuppressesInactiveRecipient(t *testing.T) 
 	require.Equal(t, model.MailDeliverySuppressed, prepared.Delivery.State, "suppressed=%#v", prepared.Delivery)
 	require.Equal(t, model.MailDeliveryRecipientIneligibleCode, prepared.Delivery.PublicFailureCode, "suppressed=%#v", prepared.Delivery)
 	require.Empty(t, prepared.Delivery.EncryptedPayload, "a suppressed receipt renders and seals nothing")
+}
+
+func TestSubmissionReceiptFreezesConfiguredDomainAndMasksStar(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 8, 21, 9, 30, 0, 0, time.UTC)
+	user := &model.User{Username: "candidate", Email: "*abc@example.edu", DisplayName: "Candidate"}
+	user.PrepareCreate(model.NewUserID(), at.Add(-time.Hour))
+	for _, enabled := range []bool{false, true} {
+		sender := &mailSenderFake{enabled: enabled, from: Address{Address: "no-reply@[192.0.2.1]", MessageIDDomain: "mailer.example.edu"}}
+		composer, err := newDirectMailPreparer(mailTestRenderer(t), sender, mailTestSealer(t), nil)
+		require.NoError(t, err)
+		for _, key := range []model.MailTemplateKey{model.MailTemplateExamSubmissionReceived, model.MailTemplateExamSubmissionAutomaticallySealed, model.MailTemplateExamSubmissionManagerEnded} {
+			id := model.NewSubmissionID()
+			result, err := composer.PrepareSubmissionReceiptMail(SubmissionReceiptPreparation{
+				Recipient: user, OccurrenceID: model.MailOccurrenceID(id.String()), TemplateKey: key,
+				Details: SubmissionReceiptDetails{ExamTitle: "Algorithms", SittingID: model.NewExamSittingID(), SubmissionID: id,
+					ReceiptCode: model.NewSubmissionReceiptCode(), SealedAt: at}, ActionAt: at,
+			})
+			require.NoError(t, err)
+			require.Equal(t, "***@example.edu", result.Delivery.MaskedRecipient)
+			if enabled {
+				require.Equal(t, "<mail."+result.Delivery.ID.String()+"@mailer.example.edu>", openedMail(t, result.Delivery).MessageID)
+			} else {
+				require.Equal(t, model.MailDeliverySuppressed, result.Delivery.State)
+			}
+		}
+	}
+}
+
+func TestReceiptSettingsUseCandidatePresentation(t *testing.T) {
+	t.Parallel()
+	cfg := config.Default().Mail
+	cfg.Enabled = true
+	cfg.SecretSealing.EncryptionKey = base64.StdEncoding.EncodeToString(bytesRepeat(7, 32))
+	cfg.FromAddress = "no-reply@[192.0.2.1]"
+	cfg.SMTP.MessageIDDomain = "mailer.example.test"
+	renderer := mailTestRenderer(t).LiveRenderer(func() *TemplateRenderer { t.Fatal("draft used live settings"); return nil })
+	require.NoError(t, renderer.CheckReceipts(cfg))
+	cfg.SMTP.MessageIDDomain = "[192.0.2.1]"
+	require.Error(t, renderer.CheckReceipts(cfg))
+	cfg.Enabled = false
+	require.NoError(t, renderer.CheckReceipts(cfg))
 }

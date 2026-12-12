@@ -15,6 +15,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/packages/mail"
+	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 )
 
@@ -42,6 +44,8 @@ func TestRunWritesDeterministicRepresentativePreview(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, bytes.Equal(image, wantImage))
 	}
+	composer, err := mail.NewComposer(mail.ComposerConfig{MessageIDDomain: "example.test", MaxMessageBytes: config.MinimumMessageBytes})
+	require.NoError(t, err)
 	keys := model.AllMailTemplateKeys()
 	require.NotEmpty(t, keys, "preview catalog keys")
 	for _, catalogKey := range keys {
@@ -50,7 +54,13 @@ func TestRunWritesDeterministicRepresentativePreview(t *testing.T) {
 		require.NoError(t, err, "%s HTML preview", key)
 		require.Contains(t, string(body), `src="proctor-lockup-25d-v1.png"`, "%s preview image does not resolve locally", key)
 		require.NotContains(t, string(body), `src="cid:`, "%s preview image does not resolve locally", key)
-		_, err = os.Stat(filepath.Join(first, key+".txt"))
+		plain, err := os.ReadFile(filepath.Join(first, key+".txt"))
+		require.NoError(t, err)
+		_, err = composer.Compose(mail.Message{
+			From: mail.Address{Address: "sender@[192.0.2.1]"}, To: []mail.Address{{Address: "*test@example.test", Name: "Élodie 王"}},
+			Subject: key, HTML: string(body), Text: string(plain),
+			Attachments: []mail.Attachment{{ContentID: "logo@example.test", Inline: true, ContentType: "image/png", Filename: "logo.png", Data: wantImage}},
+		})
 		require.NoError(t, err, "%s text preview", key)
 		require.Equal(t, 1, bytes.Count(firstIndex, []byte(key+".html")), "%s preview links are incomplete or duplicated", key)
 		require.Equal(t, 1, bytes.Count(firstIndex, []byte(key+".txt")), "%s preview links are incomplete or duplicated", key)

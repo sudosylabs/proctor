@@ -30,8 +30,8 @@ Mail changes apply to new deliveries. File processing can grow or shrink its con
 | `Mail.SMTP.Password`<br />Default: empty | The SMTP password. It is a secret, so set it through a protected environment override if you can. It must be empty when authentication is `none`. |
 | `Mail.SMTP.Authentication`<br />Default: `none` | How Proctor signs in to the SMTP server: `none`, `auto`, `plain` or `login`. Any value other than `none` needs a username and an encrypted connection. |
 | `Mail.SMTP.Timeout`<br />Default: `10s` | The deadline for SMTP network operations. Must be greater than zero. |
-| `Mail.SMTP.MessageIDDomain`<br />Default: `localhost` | The domain Proctor puts in the `Message-ID` values it generates. Must not be empty, and can't contain whitespace, `@` or control characters. Use a stable domain your installation controls. |
-| `Mail.SMTP.MaxMessageBytes`<br />Default: `26214400` (25 MiB) | The largest message Proctor sends, once encoded. Must be between `1024` and `104857600` bytes. This is a safety limit. It doesn't mean your SMTP service accepts messages that large. |
+| `Mail.SMTP.MessageIDDomain`<br />Default: `localhost` | The domain Proctor puts in the `Message-ID` values it generates. Use ASCII letters, numbers and internal hyphens in dot-separated labels of 1–63 characters, up to 253 characters in total. Draft validation prepares all three submission receipts locally before testing SMTP. Each delivery keeps the domain it was prepared with. Use a stable domain your installation controls. |
+| `Mail.SMTP.MaxMessageBytes`<br />Default: `26214400` (25 MiB) | The largest message Proctor sends, once encoded. Must be between `4194304` (4 MiB) and `104857600` bytes to accommodate encoded templates and inline images. This is a safety limit. It doesn't mean your SMTP service accepts messages that large. |
 | `Mail.SMTP.MaxRecipients`<br />Default: `100` | The most recipients in one send. Must be between `1` and `1000`. |
 
 Turning mail on doesn't mean mail gets delivered. Before production, test with

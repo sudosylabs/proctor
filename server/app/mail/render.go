@@ -123,6 +123,7 @@ func NewRendererWithPolicy(files fs.FS, localizer *localization.Localizer, polic
 // WithPresentation reuses compiled templates and applies the new footer and display time zone.
 func (r *TemplateRenderer) WithPresentation(address, zone string) (*TemplateRenderer, error) {
 	next := *r
+	next.current = nil
 	next.supportAddress = ""
 	err := next.applyPolicy(RendererPolicy{
 		SupportAddress: address, DisplayTimezone: zone,

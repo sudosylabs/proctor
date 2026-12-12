@@ -85,7 +85,7 @@ func freezeDeliveryPayload(
 	return frozenDeliveryPayload{
 		encrypted:      encrypted,
 		templateDigest: Digest(content.Subject, content.Text, content.HTML),
-		messageID:      StableMessageID(deliveryID, from.Address),
+		messageID:      StableMessageID(deliveryID, from.MessageIDDomain),
 	}, nil
 }
 

@@ -21,6 +21,7 @@ import (
 type MailSender struct {
 	mailer Mailer
 	assets *appmail.InlineAssets
+	origin func() appmail.Address
 }
 
 // NewMailSender sends through mailer, embedding images from assets.
@@ -34,7 +35,16 @@ func (a MailSender) Enabled() bool {
 	return a.mailer.Enabled()
 }
 
+// WithOrigin freezes the sender and Message-ID domain from one settings revision.
+func (a MailSender) WithOrigin(origin func() appmail.Address) MailSender {
+	a.origin = origin
+	return a
+}
+
 func (a MailSender) From() appmail.Address {
+	if a.origin != nil {
+		return a.origin()
+	}
 	from := a.mailer.From()
 	return appmail.Address{Name: from.Name, Address: from.Address}
 }
@@ -56,10 +66,16 @@ func (a MailSender) Send(ctx context.Context, message appmail.Outbound) (appmail
 		})
 	}
 
+	to := mailpkg.Address{Name: message.To.Name, Address: message.To.Address}
+	// A user's display name may exceed the SMTP adapter's byte bound.
+	// Dropping the optional label leaves the validated envelope unchanged.
+	if to.Validate() != nil {
+		to.Name = ""
+	}
 	_, err = a.mailer.Send(ctx, mailpkg.Message{
 		From:         mailpkg.Address{Name: message.From.Name, Address: message.From.Address},
 		EnvelopeFrom: message.EnvelopeFrom,
-		To:           []mailpkg.Address{{Name: message.To.Name, Address: message.To.Address}},
+		To:           []mailpkg.Address{to},
 		Subject:      message.Subject,
 		Text:         message.Text,
 		HTML:         message.HTML,

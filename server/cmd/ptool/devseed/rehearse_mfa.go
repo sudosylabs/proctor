@@ -205,10 +205,10 @@ func (r *runner) rehearseRekey(token string, record *rotationRecord) error {
 	}
 }
 
-func (record rotationRecord) proven(result object) bool {
+func (rec rotationRecord) proven(result object) bool {
 	proof := nested(result, "proof")
-	return str(result, "job_id") == record.Job && str(result, "primary_key_id") == record.Primary &&
-		str(result, "retiring_key_id") == record.Retiring && result["resealed"] == float64(3) &&
+	return str(result, "job_id") == rec.Job && str(result, "primary_key_id") == rec.Primary &&
+		str(result, "retiring_key_id") == rec.Retiring && result["resealed"] == float64(3) &&
 		proof["retirement_safe"] == true && proof["retiring_references"] == float64(0) && proof["non_primary_references"] == float64(0)
 }
 

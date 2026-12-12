@@ -72,13 +72,13 @@ func (f *uncertainImportCreation) CreateOnboardingImport(_ context.Context, inpu
 	return nil, errors.New("commit acknowledgement lost")
 }
 
-func (fixture *uncertainImportCreation) upload(t *testing.T) (OnboardingImportView, error) {
+func (f *uncertainImportCreation) upload(t *testing.T) (OnboardingImportView, error) {
 	t.Helper()
 	caller := sessionCaller(model.NewUserID(), time.Now())
 	classID, periodID := model.NewClassID(), model.NewAcademicPeriodID()
 	auth := classAccess(t, classID, grantAll(caller.Principal().UserID)...)
 
-	service := &Service{imports: fixture, identity: fixture, content: fixture, now: time.Now,
+	service := &Service{imports: f, identity: f, content: f, now: time.Now,
 		authorizer: auth.Authorizer, auditor: auth.Auditor.MutationAudit(),
 		classes: testClassStore{classes: map[model.ClassID]*model.Class{classID: {ID: classID, AcademicPeriodID: periodID}}},
 		periods: testPeriodStore{period: &model.AcademicPeriod{ID: periodID}}}

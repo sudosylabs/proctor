@@ -235,7 +235,7 @@ func TestSettingsDataKeyFinishWaitsForOldLiveNodesUsingDatabaseClock(t *testing.
 			continue
 		}
 		saved, saveErr := persistence.Save(ctx, &store.SettingsSave{
-			Category: row.Category, ExpectedRevision: row.Revision, ExpectedRevisions: expected, Value: value, ChangedPaths: paths, Author: author,
+			Ring: ring, Category: row.Category, ExpectedRevision: row.Revision, ExpectedRevisions: expected, Value: value, ChangedPaths: paths, Author: author,
 		})
 		require.NoError(t, saveErr)
 		expected[row.Category] = saved.Revision

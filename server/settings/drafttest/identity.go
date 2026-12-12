@@ -21,6 +21,7 @@ import (
 	"github.com/sudosylabs/proctor/server/platform/externalauth/cas"
 	"github.com/sudosylabs/proctor/server/platform/externalauth/oidc"
 	"github.com/sudosylabs/proctor/server/secretseal"
+	"github.com/sudosylabs/proctor/server/store"
 )
 
 // dialChecked preserves the HTTP hostname for TLS while connecting only to approved numeric addresses.
@@ -39,13 +40,22 @@ func dialChecked(ctx context.Context, network, address string) (net.Conn, error)
 	return nil, errors.New("connection failed")
 }
 
-func Authentication(ctx context.Context, cfg config.Config) []Check {
-	transport := &http.Transport{DialContext: dialChecked}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	checks := testIdentityProviders(ctx, client, cfg)
-	_, err := secretseal.NewMFASealer(cfg.Authentication.MFA)
-	return append(checks, Check{Code: "settings.check.mfa_keys", Passed: err == nil})
+// Authentication tests identity providers and compares the MFA key ring
+// with current durable usage. Save repeats the key check under the write lock.
+func Authentication(inspect func(context.Context) (*store.MFAKeyState, error)) Tester {
+	return func(ctx context.Context, cfg config.Config) []Check {
+		transport := &http.Transport{DialContext: dialChecked}
+		defer transport.CloseIdleConnections()
+		client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		checks := testIdentityProviders(ctx, client, cfg)
+		keys, err := secretseal.NewMFASealer(cfg.Authentication.MFA)
+		check := Check{Code: "settings.check.mfa_keys"}
+		if err == nil && inspect != nil {
+			state, inspectErr := inspect(ctx)
+			check.Passed = inspectErr == nil && state.CoveredBy(keys.HasKey)
+		}
+		return append(checks, check)
+	}
 }
 
 func testIdentityProviders(ctx context.Context, client *http.Client, cfg config.Config) []Check {

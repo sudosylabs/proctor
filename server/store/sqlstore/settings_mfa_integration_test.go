@@ -1,0 +1,113 @@
+//go:build integration
+
+// ---------------------------------------------------------------------------------------------
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// Licensed under the GNU Affero General Public License, version 3 only.
+// See LICENSE in the server module root for license information.
+// SPDX-License-Identifier: AGPL-3.0-only
+// ---------------------------------------------------------------------------------------------
+
+package sqlstore
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/secretseal"
+	"github.com/sudosylabs/proctor/server/settings"
+	"github.com/sudosylabs/proctor/server/settings/runtime"
+	"github.com/sudosylabs/proctor/server/store"
+)
+
+func TestSettingsRefuseToRetireAKeyNeededByNewEnrollment(t *testing.T) {
+	t.Parallel()
+	raceMFASettingsAndEnrollment(t, false)
+}
+
+func TestSettingsRejectStaleEnrollmentAfterKeyRetirement(t *testing.T) {
+	t.Parallel()
+	raceMFASettingsAndEnrollment(t, true)
+}
+
+func raceMFASettingsAndEnrollment(t *testing.T, saveFirst bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	db := openTestStore(t)
+	resetTestStore(t, db)
+	user := saveIntegrationUser(t, ctx, db, &model.User{Username: "mfa-race", Email: "mfa-race@example.edu"})
+	seed := newSettingsSeed(t)
+	_, err := db.Settings().Seed(ctx, seed)
+	require.NoError(t, err)
+	copies, err := db.Settings().ListKeys(ctx)
+	require.NoError(t, err)
+	ring, err := store.OpenSettingsKeyRing(copies, seed.WrappingKey)
+	require.NoError(t, err)
+	before, err := runtime.Load(ctx, db.Settings(), ring)
+	require.NoError(t, err)
+	old, err := secretseal.NewMFASealer(before.Config.Authentication.MFA)
+	require.NoError(t, err)
+	candidate := before.Config.Clone()
+	candidate.Authentication.MFA.EncryptionKey, err = settings.GenerateSettingsSecret()
+	require.NoError(t, err)
+	value, err := ring.SealCategory("Authentication", candidate)
+	require.NoError(t, err)
+	input := &store.SettingsSave{
+		Category: "Authentication", Ring: ring, Value: value,
+		Author:           store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: seed.OSUser},
+		ExpectedRevision: 1, ExpectedRevisions: before.Current, ChangedPaths: []string{"Authentication.MFA.EncryptionKey"},
+	}
+
+	// Queue the two real writes at the common fence, then release them in
+	// each order. Exactly one of this incompatible pair may commit.
+	gate, err := db.GetMaster().Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = gate.Rollback() }()
+	var blockerPID int
+	require.NoError(t, gate.Get(ctx, &blockerPID, "SELECT pg_backend_pid() FROM mfa_key_state WHERE singleton FOR UPDATE"))
+	saved, enrolled := make(chan error, 1), make(chan error, 1)
+	save := func() {
+		_, saveErr := db.Settings().Save(ctx, input)
+		saved <- saveErr
+	}
+	enroll := func() {
+		_, enrollErr := db.SeedPendingMFA(ctx, &model.MFACredential{
+			UserID: user.ID, State: model.MFAStatePending, EncryptedSecret: "pending-secret", EncryptionKeyID: old.PrimaryKeyID(),
+			CreatedAt: model.NowUTC(), PendingExpiresAt: model.OptionalTimeFrom(model.NowUTC().Add(time.Minute)),
+		})
+		enrolled <- enrollErr
+	}
+	first, second := enroll, save
+	if saveFirst {
+		first, second = save, enroll
+	}
+	go first()
+	firstPID := waitForBlockedQuery(t, ctx, db, blockerPID, "FROM mfa_key_state")
+	go second()
+	waitForBlockedQuery(t, ctx, db, firstPID, "FROM mfa_key_state")
+	require.NoError(t, gate.Commit())
+	saveErr, enrollErr := <-saved, <-enrolled
+	if saveFirst {
+		require.NoError(t, saveErr)
+		var conflict *store.ErrConflict
+		require.ErrorAs(t, enrollErr, &conflict)
+		require.Equal(t, "stale_primary_key", conflict.Constraint)
+	} else {
+		require.NoError(t, enrollErr)
+		require.True(t, store.IsSettingsMFAKeyConflict(saveErr), "%v", saveErr)
+	}
+
+	after, err := runtime.Load(ctx, db.Settings(), ring)
+	require.NoError(t, err)
+	require.Equal(t, after.Current["Authentication"], after.Applied["Authentication"])
+	persisted, err := secretseal.NewMFASealer(after.Config.Authentication.MFA)
+	require.NoError(t, err)
+	state, err := db.MFA().InspectKeyState(ctx)
+	require.NoError(t, err)
+	require.True(t, state.CoveredBy(persisted.HasKey))
+	require.Equal(t, !saveFirst, persisted.HasKey(old.PrimaryKeyID()))
+}

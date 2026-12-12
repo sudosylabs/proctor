@@ -59,6 +59,9 @@ type SettingsRevision struct {
 }
 
 type SettingsSave struct {
+	// Ring opens the submitted Authentication document for the transactional
+	// MFA key usage check. It is never persisted with the change.
+	Ring              *settings.SettingsSealer `json:"-"`
 	PendingID         string
 	Category          string
 	ExpectedRevision  int64
@@ -201,6 +204,12 @@ type SettingsStore interface {
 func IsSettingsDataKeyConflict(err error) bool {
 	conflict, ok := errors.AsType[*ErrConflict](err)
 	return ok && conflict.Resource == "settings" && conflict.Constraint == "data key"
+}
+
+// IsSettingsMFAKeyConflict identifies a ring that cannot cover durable MFA state.
+func IsSettingsMFAKeyConflict(err error) bool {
+	conflict, ok := errors.AsType[*ErrConflict](err)
+	return ok && conflict.Resource == "settings" && conflict.Constraint == "MFA key in use"
 }
 
 // IsSettingsStorageMoveConflict reports that a move would leave stored files behind.

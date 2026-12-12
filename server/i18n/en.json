@@ -4935,7 +4935,7 @@
   },
   {
     "id": "settings.check.mfa_keys.failed",
-    "translation": "An encryption key isn’t valid."
+    "translation": "Check the MFA keys and keep all keys required by current credentials and rekey operations."
   },
   {
     "id": "settings.check.mfa_keys.passed",

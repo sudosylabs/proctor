@@ -117,7 +117,7 @@ func New(deps Dependencies) (*App, error) {
 			Node: configuration.TestNode{ID: deps.NodeID, Hostname: deps.Hostname},
 			Registry: drafttest.Registry{
 				"Assistant":      drafttest.Assistant,
-				"Authentication": drafttest.Authentication,
+				"Authentication": drafttest.Authentication(deps.Store.MFA().InspectKeyState),
 				"Mail":           drafttest.Mail,
 				"Log":            drafttest.Log,
 				"Metrics":        drafttest.Metrics(deps.MetricsServingAddress),

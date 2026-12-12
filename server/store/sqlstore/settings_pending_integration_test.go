@@ -51,7 +51,8 @@ func TestDeferredSettingsLifecycle(t *testing.T) {
 			Resource: model.Resource{Type: model.ResourceInstitution, ID: institution.String()}, ScopeType: model.RoleScopeInstitution, ScopeID: institution.String(),
 			Status: model.AuditStatusAttempt, NodeID: "settings-test"})
 		require.NoError(t, err)
-		input := &store.SettingsSave{Category: string(category), ExpectedRevision: revisions[string(category)], ExpectedRevisions: revisions, Value: value,
+		input := &store.SettingsSave{Ring: ring, Category: string(category),
+			ExpectedRevision: revisions[string(category)], ExpectedRevisions: revisions, Value: value,
 			Author: store.SettingsAuthor{Kind: store.SettingsAuthorUser, UserID: actor}, ChangedPaths: []string{"Authentication.Bootstrap.Secret"}, AuditID: attempt.ID}
 		jobID := model.NewJobID()
 		command, err := json.Marshal(map[string]string{"id": jobID.String()})

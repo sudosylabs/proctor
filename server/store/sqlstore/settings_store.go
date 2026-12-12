@@ -164,6 +164,11 @@ func (s SQLSettingsStore) Save(ctx context.Context, input *store.SettingsSave) (
 		if err != nil {
 			return store.SettingsCategory{}, err
 		}
+		if input.Category == "Authentication" {
+			if guardErr := guardMFASettings(ctx, tx, input.Ring, input.Value, at); guardErr != nil {
+				return store.SettingsCategory{}, guardErr
+			}
+		}
 		var row settingsCategoryRow
 		if err := tx.Get(ctx, &row, `UPDATE category_settings SET revision = revision + 1,
 			value = ?::jsonb, updated_at = GREATEST(updated_at, ?) WHERE category = ?
@@ -383,6 +388,11 @@ func seedSettingsCategory(ctx context.Context, tx *sqlxTxWrapper, category confi
 	}
 	if err != nil {
 		return err
+	}
+	if !newCategory && category == "Authentication" {
+		if guardErr := guardMFASettings(ctx, tx, sealer, value, at); guardErr != nil {
+			return guardErr
+		}
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO category_settings (category, revision, value, updated_at)
 		VALUES (?, 1, ?::jsonb, ?)`, string(category), string(value), at); err != nil {

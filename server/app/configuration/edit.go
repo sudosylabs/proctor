@@ -215,6 +215,12 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 			PendingID: pending.ID, Warnings: warnings}, scheduleErr
 	}
 	saved, err := s.saveWithCurrentDataKey(ctx, prepared.candidate, input)
+	if store.IsSettingsMFAKeyConflict(err) {
+		if inv.OSUser() != "" {
+			return ChangeResult{}, errors.New("MFA keys still in use must remain configured until rekey succeeds")
+		}
+		return ChangeResult{}, apperror.New("settings.test.failed").WithField("settings.check.mfa_keys", "failed")
+	}
 	if err == nil {
 		if s.changed != nil {
 			s.changed(ctx, saved)
@@ -233,6 +239,9 @@ func (s *Service) saveWithCurrentDataKey(ctx context.Context, candidate config.C
 			return store.SettingsCategory{}, err
 		}
 		input.Value = document
+		if input.Category == "Authentication" {
+			input.Ring = s.sealer
+		}
 		return s.persistence.Save(ctx, input)
 	}
 	saved, err := sealAndSave()

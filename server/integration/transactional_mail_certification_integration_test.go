@@ -171,7 +171,11 @@ func TestTransactionalMailPhaseCertification(t *testing.T) {
 		model.MailTemplateExamSittingScheduled:    candidate.Email,
 	}
 	deliveries := waitForAcceptedCertificationMail(t, ctx, persistence, expected)
-	messages := waitForMailpitMessages(t, mailpitURL, len(expected))
+	recipients := make(map[string]bool, len(expected))
+	for _, recipient := range expected {
+		recipients[recipient] = true
+	}
+	messages := waitForMailpitMessages(t, mailpitURL, recipients, len(expected))
 	require.Len(t, messages, len(expected), "Mailpit messages")
 	byMessageID := make(map[string]certifiedMailDelivery, len(deliveries))
 	for _, delivery := range deliveries {
@@ -187,6 +191,9 @@ func TestTransactionalMailPhaseCertification(t *testing.T) {
 
 type mailpitMessageSummary struct {
 	ID string `json:"ID"`
+	To []struct {
+		Address string `json:"Address"`
+	} `json:"To"`
 }
 
 type certifiedMailDelivery struct {
@@ -237,12 +244,15 @@ func waitForAcceptedCertificationMail(t *testing.T, ctx context.Context, persist
 	}
 }
 
-func waitForMailpitMessages(t *testing.T, baseURL string, count int) []mailpitMessageSummary {
+// waitForMailpitMessages returns the messages addressed to recipients. Other
+// integration packages run in parallel and send their own mail to the same
+// Mailpit, so the inbox as a whole is not this test's to count.
+func waitForMailpitMessages(t *testing.T, baseURL string, recipients map[string]bool, count int) []mailpitMessageSummary {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, //nolint:gosec // G704: request goes to the test Mailpit URL from PROCTOR_TEST_MAILPIT_HTTP_URL
-			fmt.Sprintf("%s/api/v1/messages?limit=%d", baseURL, count+5), nil)
+			baseURL+"/api/v1/messages?limit=100", nil)
 		require.NoError(t, err)
 		response, err := mailpitHTTPClient.Do(request) //nolint:gosec // G704: request goes to the test Mailpit URL from PROCTOR_TEST_MAILPIT_HTTP_URL
 		require.NoError(t, err)
@@ -253,10 +263,19 @@ func waitForMailpitMessages(t *testing.T, baseURL string, count int) []mailpitMe
 		response.Body.Close()
 		require.Equal(t, http.StatusOK, response.StatusCode, "list Mailpit messages status")
 		require.NoError(t, decodeErr, "list Mailpit messages status")
-		if len(page.Messages) >= count {
-			return page.Messages
+		var ours []mailpitMessageSummary
+		for _, message := range page.Messages {
+			for _, to := range message.To {
+				if recipients[to.Address] {
+					ours = append(ours, message)
+					break
+				}
+			}
 		}
-		require.False(t, time.Now().After(deadline), "Mailpit messages = %d, want %d", len(page.Messages), count)
+		if len(ours) >= count {
+			return ours
+		}
+		require.False(t, time.Now().After(deadline), "Mailpit messages = %d, want %d", len(ours), count)
 		time.Sleep(20 * time.Millisecond)
 	}
 }

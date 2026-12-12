@@ -1210,8 +1210,8 @@ func (s SQLInvitationStore) CompleteOnboardingImportRow(
 }
 
 // Each caller holds the import lock and has changed one pending row in
-// this transaction. Replays never enter here. The last row closes the import
-// and publishes its terminal event without rescanning the entire upload.
+// this transaction. Replays never enter here. Only the last row needs
+// to reconcile the counters against the complete set of outcomes.
 func recordOnboardingImportProgress(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -1220,27 +1220,56 @@ func recordOnboardingImportProgress(
 	at time.Time,
 ) (*store.OnboardingImport, error) {
 	var updated onboardingImportRow
-	if err := tx.Get(ctx, &updated, `UPDATE onboarding_imports
+	err := tx.Get(ctx, &updated, `UPDATE onboarding_imports
 		SET processed_rows=processed_rows+1,
 			succeeded_rows=succeeded_rows+CASE WHEN ? THEN 1 ELSE 0 END,
 			no_op_rows=no_op_rows+CASE WHEN ? THEN 1 ELSE 0 END,
 			failed_rows=failed_rows+CASE WHEN ? THEN 1 ELSE 0 END,
-			state=CASE WHEN processed_rows+1 < to_process_rows THEN state
-				WHEN failed_rows>0 OR ? THEN 'completed_with_errors' ELSE 'completed' END,
-			finished_at=CASE WHEN processed_rows+1=to_process_rows THEN GREATEST(updated_at, ?) END,
 			updated_at=GREATEST(updated_at, ?), revision=revision+1
-		WHERE id=? AND state='executing' AND processed_rows<to_process_rows
+		WHERE id=? AND state='executing' AND processed_rows+1<to_process_rows
 		RETURNING `+onboardingImportColumns,
 		status == model.OnboardingImportRowSucceeded, status == model.OnboardingImportRowNoOp,
-		status == model.OnboardingImportRowFailed, status == model.OnboardingImportRowFailed,
-		at, at, id.String()); err != nil {
+		status == model.OnboardingImportRowFailed, at, id.String())
+	if errors.Is(err, sql.ErrNoRows) {
+		return finishOnboardingImportRows(ctx, tx, id, at)
+	}
+	if err != nil {
 		return nil, translateError("onboarding_import", id.String(), err)
 	}
-	result, err := updated.value()
-	if err != nil || result.State == model.OnboardingImportExecuting {
-		return result, err
+	return updated.value()
+}
+
+// The final count includes no-op filter rows that were never admitted to
+// execution. Only valid preview rows count toward processed_rows.
+func finishOnboardingImportRows(ctx context.Context, tx *sqlxTxWrapper, id model.OnboardingImportID, at time.Time) (*store.OnboardingImport, error) {
+	var updated onboardingImportRow
+	err := tx.Get(ctx, &updated, `WITH outcomes AS (
+			SELECT count(*) FILTER (WHERE status='succeeded') AS succeeded,
+				count(*) FILTER (WHERE status='failed') AS failed,
+				count(*) FILTER (WHERE status='no_op') AS no_op,
+				count(*) FILTER (WHERE status='skipped') AS skipped,
+				count(*) FILTER (WHERE preview_status='valid' AND status IN ('succeeded','failed','no_op')) AS processed
+			FROM onboarding_import_rows WHERE import_id=?
+		)
+		UPDATE onboarding_imports
+		SET state=CASE WHEN failed>0 THEN 'completed_with_errors' ELSE 'completed' END,
+			processed_rows=processed, succeeded_rows=succeeded, failed_rows=failed, no_op_rows=no_op, skipped_rows=skipped,
+			finished_at=GREATEST(updated_at, ?), updated_at=GREATEST(updated_at, ?), revision=revision+1
+		FROM outcomes
+		WHERE id=? AND state='executing' AND processed=to_process_rows
+			AND succeeded+failed+no_op+skipped=total_rows
+		RETURNING `+onboardingImportColumns, id.String(), at, at, id.String())
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, store.NewErrConflict("onboarding_import", "rows_pending", nil)
 	}
-	return result, insertOnboardingImportFinishedEvent(ctx, tx, result, result.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	value, err := updated.value()
+	if err != nil {
+		return nil, err
+	}
+	return value, insertOnboardingImportFinishedEvent(ctx, tx, value, value.UpdatedAt)
 }
 
 // FinishOnboardingImport marks an executing onboarding import finished at the input instant.
@@ -1279,28 +1308,9 @@ func (s SQLInvitationStore) FinishOnboardingImport(
 			return nil, store.NewErrConflict("onboarding_import", "state", nil)
 		}
 
-		// Usually the last row already finished the import. Empty admitted
-		// sets have no row to do so. Never finish over a pending row.
-		if current.ProcessedRows != current.ToProcessRows {
-			return nil, store.NewErrConflict("onboarding_import", "rows_pending", nil)
-		}
-		var updated onboardingImportRow
-		err := tx.Get(ctx, &updated, `UPDATE onboarding_imports
-			SET state=CASE WHEN failed_rows>0 THEN 'completed_with_errors' ELSE 'completed' END,
-				finished_at=GREATEST(updated_at, ?), updated_at=GREATEST(updated_at, ?), revision=revision+1
-			WHERE id=? AND NOT EXISTS (SELECT 1 FROM onboarding_import_rows WHERE import_id=? AND status='pending')
-			RETURNING `+onboardingImportColumns, at, at, id.String(), id.String())
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, store.NewErrConflict("onboarding_import", "rows_pending", nil)
-		}
-		if err != nil {
-			return nil, err
-		}
-		value, err := updated.value()
-		if err != nil {
-			return nil, err
-		}
-		return value, insertOnboardingImportFinishedEvent(ctx, tx, value, value.UpdatedAt)
+		// Usually the last row finished the import. Empty admitted sets
+		// have no row to do so and recoveries can resume from saved outcomes.
+		return finishOnboardingImportRows(ctx, tx, id, at)
 	})
 }
 

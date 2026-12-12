@@ -2323,7 +2323,8 @@ func testInvitationLifetimePolicy(t *testing.T, ss store.Store, probe Invitation
 	}
 }
 
-func testOnboardingImportCounters(t *testing.T, ss store.Store) {
+// PrepareImportCounterFixture admits three pending rows for progress and reconciliation tests.
+func PrepareImportCounterFixture(t *testing.T, ss store.Store) (model.OnboardingImportID, time.Time) {
 	t.Helper()
 	ctx := t.Context()
 	_, class, actor, _ := invitationAdministrationFixture(t, ctx, ss, "import-counters")
@@ -2333,9 +2334,16 @@ func testOnboardingImportCounters(t *testing.T, ss store.Store) {
 		ClientType: session.ClientType, AuthenticatedAt: session.AuthenticatedAt}
 	at := DatabaseNow(t, ss)
 	id := createExecutingStudentOnboardingImport(t, ctx, ss, actor, principal, class, at, "one@example.edu", "two@example.edu", "three@example.edu")
+	return id, at.Add(3 * time.Second)
+}
+
+func testOnboardingImportCounters(t *testing.T, ss store.Store) {
+	t.Helper()
+	ctx := t.Context()
+	id, at := PrepareImportCounterFixture(t, ss)
 	complete := func(input store.OnboardingImportRowCompletion) *store.OnboardingImport {
 		t.Helper()
-		input.ID, input.At = id, at.Add(3*time.Second)
+		input.ID, input.At = id, at
 		value, err := ss.OnboardingImport().CompleteOnboardingImportRow(ctx, &input)
 		require.NoError(t, err)
 		repeated, err := ss.OnboardingImport().CompleteOnboardingImportRow(ctx, &input)

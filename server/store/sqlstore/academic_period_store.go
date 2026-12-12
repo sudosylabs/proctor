@@ -266,7 +266,6 @@ func (s SQLAcademicPeriodStore) ListVisible(
 		(byName && !options.AfterStartAt.IsZero()) ||
 		(!options.AfterID.IsZero() && !options.AfterID.IsValid()) ||
 		!validAcademicPeriodOwnerFilter(options.OwnerType, options.OwnerID) ||
-		len(visibility.AcademicUnitRootIDs) > 256 ||
 		!validVisibilityIDs(visibility.AcademicUnitRootIDs) {
 		return nil, store.NewErrInvalidInput("academic_period", "visibility", visibility)
 	}

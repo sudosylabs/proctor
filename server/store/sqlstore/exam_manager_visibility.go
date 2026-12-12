@@ -79,13 +79,11 @@ func newExamManagerVisibility(prefix string, visibility store.ExamListVisibility
 }
 
 // validExamManagerVisibility checks a visibility the way the exam catalogue
-// does: an actor, a membership instant for an ordinary grant, and at most 256
-// valid roots.
+// does: an actor, a membership instant for an ordinary grant and valid roots.
 func validExamManagerVisibility(visibility store.ExamListVisibility) bool {
 	hasOrdinary := visibility.OrdinaryInstitutionWide || len(visibility.OrdinaryAcademicUnitRootIDs) > 0
 	return visibility.ActorUserID.IsValid() &&
 		(!hasOrdinary || !visibility.OrdinaryMembershipAt.IsZero()) &&
-		len(visibility.OrdinaryAcademicUnitRootIDs)+len(visibility.OverrideAcademicUnitRootIDs) <= 256 &&
 		validVisibilityIDs(visibility.OrdinaryAcademicUnitRootIDs) &&
 		validVisibilityIDs(visibility.OverrideAcademicUnitRootIDs)
 }

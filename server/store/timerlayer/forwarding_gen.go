@@ -269,6 +269,7 @@ const (
 	methodListCorrections                          methodName = "list_corrections"
 	methodListCreationScope                        methodName = "list_creation_scope"
 	methodListCurrentByRoles                       methodName = "list_current_by_roles"
+	methodListCurrentGrants                        methodName = "list_current_grants"
 	methodListDeliveries                           methodName = "list_deliveries"
 	methodListDirectorySummaries                   methodName = "list_directory_summaries"
 	methodListDiscrepancies                        methodName = "list_discrepancies"
@@ -5073,6 +5074,12 @@ func (s *timedRoleBindingStore) CountCurrentByRoles(arg0 context.Context, arg1 s
 func (s *timedRoleBindingStore) CountHoldersByRoles(arg0 context.Context, arg1 store.RoleHolderCountOptions) ([]store.RoleHolderCount, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateRoleBinding, methodCountHoldersByRoles), func(callCtx context.Context) ([]store.RoleHolderCount, error) {
 		return s.next.CountHoldersByRoles(callCtx, arg1)
+	})
+}
+
+func (s *timedRoleBindingStore) ListCurrentGrants(arg0 context.Context, arg1 model.UserID, arg2 store.RoleGrantQuery) ([]*model.RoleBinding, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateRoleBinding, methodListCurrentGrants), func(callCtx context.Context) ([]*model.RoleBinding, error) {
+		return s.next.ListCurrentGrants(callCtx, arg1, arg2)
 	})
 }
 

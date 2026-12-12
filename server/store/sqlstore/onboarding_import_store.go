@@ -457,9 +457,7 @@ func onboardingImportScopeCondition(visibility store.OnboardingImportVisibilityS
 // validOnboardingImportVisibility reports whether a scope is bounded, well
 // formed and not empty.
 func validOnboardingImportVisibility(visibility store.OnboardingImportVisibilityScope) bool {
-	return len(visibility.AcademicUnitRootIDs) <= 256 &&
-		len(visibility.ClassIDs) <= 256 &&
-		(visibility.InstitutionWide || len(visibility.AcademicUnitRootIDs) > 0 || len(visibility.ClassIDs) > 0) &&
+	return (visibility.InstitutionWide || len(visibility.AcademicUnitRootIDs) > 0 || len(visibility.ClassIDs) > 0) &&
 		validVisibilityIDs(visibility.AcademicUnitRootIDs) &&
 		validVisibilityIDs(visibility.ClassIDs)
 }
@@ -473,8 +471,6 @@ func (s SQLInvitationStore) CountOpenOnboardingImports(
 	maximum int,
 ) (int, error) {
 	if !store.ValidCountMaximum(maximum) ||
-		len(visibility.AcademicUnitRootIDs) > 256 ||
-		len(visibility.ClassIDs) > 256 ||
 		!validVisibilityIDs(visibility.AcademicUnitRootIDs) ||
 		!validVisibilityIDs(visibility.ClassIDs) {
 		return 0, store.NewErrInvalidInput("onboarding_import", "count", nil)

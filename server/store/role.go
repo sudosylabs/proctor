@@ -84,8 +84,11 @@ type RoleBindingCreation struct {
 
 // RoleBindingEnd ends a binding and completes its recorded audit attempt.
 type RoleBindingEnd struct {
-	ID    model.RoleBindingID
-	EndAt time.Time
+	ID model.RoleBindingID
+	// Immediate uses database time under the binding lock. EndAt then
+	// dates the prepared notice only. Otherwise EndAt is an explicit end.
+	Immediate bool
+	EndAt     time.Time
 	// ActorUserID is who ended it; the bound user hears of it unless it was
 	// them.
 	ActorUserID model.UserID
@@ -226,6 +229,17 @@ type RoleBindingExpiryPage struct {
 	Items     []RoleBindingExpiry
 }
 
+// RoleGrantPageSize bounds both grant selection and the role lookup that
+// follows it. A user may have more than one page.
+const RoleGrantPageSize = 256
+
+// RoleGrantQuery selects live grants for the actions a decision considers.
+// AfterID continues in ascending binding identity order.
+type RoleGrantQuery struct {
+	Actions []string
+	AfterID model.RoleBindingID
+}
+
 type RoleBindingStore interface {
 	// ListExpiries reads crossed end_at deadlines in chronological order,
 	// using the database clock. The zero cursor starts at the recent past.
@@ -247,8 +261,10 @@ type RoleBindingStore interface {
 	CountCurrentByRoles(context.Context, RoleBindingRoleListOptions, int) (int, error)
 	// CountHoldersByRoles omits a role with no visible current holder.
 	CountHoldersByRoles(context.Context, RoleHolderCountOptions) ([]RoleHolderCount, error)
-	// ListActiveByUser compares at UTC microsecond precision over [start, end)
-	// and excludes archived bindings.
+	// ListCurrentGrants uses database time for authorization, one page per read.
+	ListCurrentGrants(context.Context, model.UserID, RoleGrantQuery) ([]*model.RoleBinding, error)
+	// ListActiveByUser is for explicit historical or scheduled checks. It
+	// compares at UTC microsecond precision over [start, end) and excludes archived bindings.
 	ListActiveByUser(context.Context, model.UserID, time.Time) ([]*model.RoleBinding, error)
 	End(context.Context, *RoleBindingEnd) (*model.RoleBinding, error)
 	// ListAcademicUnitAdministrators omits a unit with no administrator.

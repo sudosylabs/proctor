@@ -147,15 +147,9 @@ func (s *accessRoleStoreFake) GetByIDs(context.Context, []model.RoleID) ([]*mode
 type accessRoleBindingStoreFake struct {
 	store.RoleBindingStore
 	bindings []*model.RoleBinding
-	activeAt []time.Time
-	lookup   func(time.Time) ([]*model.RoleBinding, error)
 }
 
-func (s *accessRoleBindingStoreFake) ListActiveByUser(_ context.Context, _ model.UserID, at time.Time) ([]*model.RoleBinding, error) {
-	s.activeAt = append(s.activeAt, at)
-	if s.lookup != nil {
-		return s.lookup(at)
-	}
+func (s *accessRoleBindingStoreFake) ListCurrentGrants(context.Context, model.UserID, store.RoleGrantQuery) ([]*model.RoleBinding, error) {
 	return s.bindings, nil
 }
 

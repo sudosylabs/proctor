@@ -217,7 +217,6 @@ func (s SQLClassStore) SearchVisible(ctx context.Context, options store.ClassSea
 	visibility := options.Visibility
 	if options.Limit < 1 ||
 		options.Limit > maximumAcademicPageProbe ||
-		len(visibility.AcademicUnitRootIDs)+len(visibility.ClassIDs) > 256 ||
 		!validVisibilityIDs(visibility.AcademicUnitRootIDs) ||
 		!validVisibilityIDs(visibility.ClassIDs) {
 		return nil, store.NewErrInvalidInput("class", "search_options", nil)

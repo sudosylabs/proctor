@@ -156,7 +156,6 @@ func (s *Authorizer) PersonalAccessTokenDelegation(
 	principal model.Principal,
 ) (PersonalAccessTokenDelegation, error) {
 	var result PersonalAccessTokenDelegation
-	at := s.now()
 	var active *activeRoleBindings
 	type evaluated struct {
 		definition model.ActionDefinition
@@ -175,7 +174,7 @@ func (s *Authorizer) PersonalAccessTokenDelegation(
 		}
 
 		if active == nil {
-			loaded, loadErr := s.loadActiveRoleBindings(ctx, principal, at)
+			loaded, loadErr := s.loadActiveRoleBindings(ctx, principal.UserID, model.PersonalAccessTokenActions())
 			if loadErr != nil {
 				return result, loadErr
 			}

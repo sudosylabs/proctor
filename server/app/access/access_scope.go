@@ -11,7 +11,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"time"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/invocation"
@@ -344,12 +343,12 @@ func (s *Authorizer) ExamManagerScopes(
 		return store.ExamListVisibility{}, errors.New("exam manager list actions are not declared")
 	}
 	decisionAt := model.TimeUTC(s.now())
-	ordinary, err := s.GrantedScopesAt(ctx, principal, ordinaryAction, ordinaryDefinition.ResourceType, decisionAt)
+	ordinary, err := s.GrantedScopes(ctx, principal, ordinaryAction, ordinaryDefinition.ResourceType)
 	if err != nil {
 		return store.ExamListVisibility{}, err
 	}
 
-	override, err := s.GrantedScopesAt(ctx, principal, overrideAction, overrideDefinition.ResourceType, decisionAt)
+	override, err := s.GrantedScopes(ctx, principal, overrideAction, overrideDefinition.ResourceType)
 	if err != nil {
 		return store.ExamListVisibility{}, err
 	}
@@ -376,11 +375,11 @@ func (s *Authorizer) userVisibilityScope(
 	principal model.Principal,
 ) (store.UserVisibilityScope, error) {
 	decisionAt := model.TimeUTC(s.now())
-	userScope, err := s.GrantedScopesAt(ctx, principal, model.ActionUserView, model.ResourceUser, decisionAt)
+	userScope, err := s.GrantedScopes(ctx, principal, model.ActionUserView, model.ResourceUser)
 	if err != nil {
 		return store.UserVisibilityScope{}, err
 	}
-	classScope, err := s.GrantedScopesAt(ctx, principal, model.ActionClassMembersView, model.ResourceClass, decisionAt)
+	classScope, err := s.GrantedScopes(ctx, principal, model.ActionClassMembersView, model.ResourceClass)
 	if err != nil {
 		return store.UserVisibilityScope{}, err
 	}
@@ -402,22 +401,11 @@ func (s *Authorizer) GrantedScopes(
 	action model.Action,
 	resourceType model.ResourceType,
 ) (AuthorizedScopeConstraint, error) {
-	return s.GrantedScopesAt(ctx, principal, action, resourceType, s.now())
-}
-
-// GrantedScopesAt is GrantedScopes at a given decision time.
-func (s *Authorizer) GrantedScopesAt(
-	ctx context.Context,
-	principal model.Principal,
-	action model.Action,
-	resourceType model.ResourceType,
-	at time.Time,
-) (AuthorizedScopeConstraint, error) {
 	definition, exercisable, err := authorizedScopeDefinition(principal, action, resourceType)
 	if err != nil || !exercisable {
 		return AuthorizedScopeConstraint{}, err
 	}
-	active, err := s.loadActiveRoleBindings(ctx, principal, at)
+	active, err := s.loadActiveRoleBindings(ctx, principal.UserID, []string{string(action)})
 	if err != nil {
 		return AuthorizedScopeConstraint{}, err
 	}
@@ -465,10 +453,20 @@ func (s *Authorizer) scopeConstraintFromBindings(
 	var constraint AuthorizedScopeConstraint
 	unitRoots := map[model.AcademicUnitID]struct{}{}
 	classIDs := map[model.ClassID]struct{}{}
+	type scope struct {
+		kind model.RoleScopeType
+		id   string
+	}
+	seen := map[scope]bool{}
 	for _, binding := range active.bindings {
 		if !active.grants(binding, definition.Action) {
 			continue
 		}
+		key := scope{binding.ScopeType, binding.ScopeID}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
 		if err := s.accumulateBindingScope(ctx, principal, definition, binding, &constraint, unitRoots, classIDs); err != nil {
 			return constraint, err
 		}
@@ -484,35 +482,49 @@ func (s *Authorizer) scopeConstraintFromBindings(
 	return constraint, nil
 }
 
+// Filter in PostgreSQL before paging. A page is a bound on each read,
+// never a limit on the number of grants a principal may exercise.
 func (s *Authorizer) loadActiveRoleBindings(
 	ctx context.Context,
-	principal model.Principal,
-	at time.Time,
+	userID model.UserID,
+	actions []string,
 ) (activeRoleBindings, error) {
-	bindings, err := s.deps.Bindings.ListActiveByUser(ctx, principal.UserID, model.TimeUTC(at))
-	if err != nil {
-		return activeRoleBindings{}, UnavailableError(err)
-	}
-	if len(bindings) > 256 {
-		return activeRoleBindings{}, UnavailableError(errors.New("active binding bound exceeded"))
-	}
-	roleIDs := make([]model.RoleID, 0, len(bindings))
-	seenRoles := map[model.RoleID]struct{}{}
-	for _, binding := range bindings {
-		if _, exists := seenRoles[binding.RoleID]; !exists {
-			seenRoles[binding.RoleID] = struct{}{}
-			roleIDs = append(roleIDs, binding.RoleID)
+	active := activeRoleBindings{permissions: make(map[model.RoleID][]string)}
+	query := store.RoleGrantQuery{Actions: actions}
+	for {
+		page, err := s.deps.Bindings.ListCurrentGrants(ctx, userID, query)
+		if err != nil {
+			return activeRoleBindings{}, UnavailableError(err)
 		}
+		if len(page) > store.RoleGrantPageSize {
+			return activeRoleBindings{}, UnavailableError(errors.New("invalid role grant page"))
+		}
+		roleIDs := make([]model.RoleID, 0, len(page))
+		for _, binding := range page {
+			if _, seen := active.permissions[binding.RoleID]; !seen {
+				active.permissions[binding.RoleID] = nil
+				roleIDs = append(roleIDs, binding.RoleID)
+			}
+		}
+		if len(roleIDs) != 0 {
+			roles, readErr := s.deps.Roles.GetByIDs(ctx, roleIDs)
+			if readErr != nil {
+				return activeRoleBindings{}, UnavailableError(readErr)
+			}
+			for _, role := range roles {
+				active.permissions[role.ID] = role.Permissions
+			}
+		}
+		active.bindings = append(active.bindings, page...)
+		if len(page) < store.RoleGrantPageSize {
+			return active, nil
+		}
+		last := page[len(page)-1].ID
+		if !last.IsValid() || last <= query.AfterID {
+			return activeRoleBindings{}, UnavailableError(errors.New("role grant cursor did not advance"))
+		}
+		query.AfterID = last
 	}
-	roles, err := s.deps.Roles.GetByIDs(ctx, roleIDs)
-	if err != nil {
-		return activeRoleBindings{}, UnavailableError(err)
-	}
-	permissions := make(map[model.RoleID][]string, len(roles))
-	for _, role := range roles {
-		permissions[role.ID] = role.Permissions
-	}
-	return activeRoleBindings{bindings: bindings, permissions: permissions}, nil
 }
 
 // accumulateBindingScope drops a binding outside the principal's academic

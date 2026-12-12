@@ -82,6 +82,7 @@ func TestMissedAuthorizationInvalidationStillUsesCurrentStoreState(t *testing.T)
 	institution := &model.Institution{ID: model.InstitutionID(institutionID), Name: "Recovery University"}
 
 	root := &recoveryAuthorizationStore{
+		decisionAt:  now,
 		institution: institution,
 		roles:       map[string]*model.Role{roleID: role},
 		bindings:    map[string]*model.RoleBinding{bindingID: binding},
@@ -161,6 +162,7 @@ func TestDuplicateRealtimePeerPublicationDoesNotRebroadcast(t *testing.T) {
 // recoveryAuthorizationStore is a minimal root store for authorization
 // recovery proofs. Only Institution, Role, and RoleBinding are exercised.
 type recoveryAuthorizationStore struct {
+	decisionAt  time.Time
 	institution *model.Institution
 	roles       map[string]*model.Role
 	bindings    map[string]*model.RoleBinding
@@ -277,6 +279,10 @@ type recoveryRoleBindingStore struct{ root *recoveryAuthorizationStore }
 
 func (recoveryRoleBindingStore) ListExpiries(context.Context, store.RoleBindingExpiryCursor, int) (store.RoleBindingExpiryPage, error) {
 	return store.RoleBindingExpiryPage{CheckedAt: model.NowUTC()}, nil
+}
+
+func (s recoveryRoleBindingStore) ListCurrentGrants(ctx context.Context, userID model.UserID, _ store.RoleGrantQuery) ([]*model.RoleBinding, error) {
+	return s.ListActiveByUser(ctx, userID, s.root.decisionAt)
 }
 
 func (s recoveryRoleBindingStore) ListActiveByUser(_ context.Context, userID model.UserID, at time.Time) ([]*model.RoleBinding, error) {

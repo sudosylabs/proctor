@@ -362,8 +362,7 @@ func (s SQLAuditStore) Count(ctx context.Context, options store.AuditListOptions
 // limited to the allowed actions), actor, action, kind, resource, and creation
 // range. List and Count share it so a total always counts the listed rows.
 func filterAuditList(query sq.SelectBuilder, options store.AuditListOptions) (sq.SelectBuilder, error) {
-	if len(options.Visibility.AcademicUnitRootIDs) > 256 ||
-		len(options.Visibility.AllowedActions) > 256 ||
+	if len(options.Visibility.AllowedActions) > 256 ||
 		!validVisibilityIDs(options.Visibility.AcademicUnitRootIDs) ||
 		(options.Visibility.InstitutionWide && options.Visibility.AcademicInstitutionWide) ||
 		(options.Visibility.AcademicInstitutionWide && len(options.Visibility.AcademicUnitRootIDs) > 0) {

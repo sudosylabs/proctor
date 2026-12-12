@@ -159,48 +159,15 @@ func (s *Authorizer) CurrentGrant(ctx context.Context, userID model.UserID, acti
 
 func (s *Authorizer) currentRoleGrant(ctx context.Context, userID model.UserID, action model.Action, resource model.Resource,
 	definition model.ActionDefinition, resolved resolvedAuthorizationResource) (bool, error) {
-	bindings, err := s.deps.Bindings.ListActiveByUser(
-		ctx,
-		userID,
-		model.TimeUTC(s.now()),
-	)
+	active, err := s.loadActiveRoleBindings(ctx, userID, []string{string(action)})
 	if err != nil {
-		return false, UnavailableError(err)
+		return false, err
 	}
-
-	roleIDs := make([]model.RoleID, 0, len(bindings))
-	seen := make(map[model.RoleID]struct{}, len(bindings))
-	for _, binding := range bindings {
-		if _, exists := seen[binding.RoleID]; !exists {
-			seen[binding.RoleID] = struct{}{}
-			roleIDs = append(roleIDs, binding.RoleID)
-		}
-	}
-
-	roles, err := s.deps.Roles.GetByIDs(ctx, roleIDs)
-	if err != nil {
-		return false, UnavailableError(err)
-	}
-
-	permissionByRole := make(map[string]map[string]struct{}, len(roles))
-	for _, role := range roles {
-		permissions := make(map[string]struct{}, len(role.Permissions))
-		for _, permission := range role.Permissions {
-			permissions[permission] = struct{}{}
-		}
-
-		permissionByRole[role.ID.String()] = permissions
-	}
-
-	for _, binding := range bindings {
-		if !roleBindingApplies(binding, definition, resource, resolved) {
-			continue
-		}
-		if _, grants := permissionByRole[binding.RoleID.String()][string(action)]; grants {
+	for _, binding := range active.bindings {
+		if active.grants(binding, action) && roleBindingApplies(binding, definition, resource, resolved) {
 			return true, nil
 		}
 	}
-
 	return false, nil
 }
 
@@ -701,12 +668,11 @@ func (s *Authorizer) RoleBindingViewScope(
 	inv invocation.Invocation,
 	at time.Time,
 ) (store.UserVisibilityScope, error) {
-	constraint, err := s.GrantedScopesAt(
+	constraint, err := s.GrantedScopes(
 		ctx,
 		inv.Principal(),
 		model.ActionRoleBindingView,
 		model.ResourceInstitution,
-		model.TimeUTC(at),
 	)
 	if err != nil {
 		return store.UserVisibilityScope{}, err

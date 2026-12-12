@@ -213,6 +213,7 @@ RoleBindingStore.ListTeachersByClasses                     always
 RoleBindingStore.ListCurrentByRoles                        always
 RoleBindingStore.CountCurrentByRoles                       always
 RoleBindingStore.CountHoldersByRoles                       always
+RoleBindingStore.ListCurrentGrants                         always
 RoleBindingStore.ListActiveByUser                          always
 
 AuditStore.Get                                             always

@@ -35,7 +35,6 @@ func (s SQLClassStore) Tally(ctx context.Context, options store.ClassTallyOption
 	if !known ||
 		len(options.ContainerIDs) > store.MaximumAcademicUnitCountUnits ||
 		!store.ValidCountMaximum(options.Maximum) ||
-		len(visibility.AcademicUnitRootIDs)+len(visibility.ClassIDs) > 256 ||
 		!validVisibilityIDs(visibility.AcademicUnitRootIDs) ||
 		!validVisibilityIDs(visibility.ClassIDs) {
 		return nil, store.NewErrInvalidInput("class", "tally", nil)

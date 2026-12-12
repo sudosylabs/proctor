@@ -2510,6 +2510,12 @@ func (s *roleBindingStore) CountHoldersByRoles(ctx context.Context, arg1 store.R
 	})
 }
 
+func (s *roleBindingStore) ListCurrentGrants(ctx context.Context, arg1 model.UserID, arg2 store.RoleGrantQuery) ([]*model.RoleBinding, error) {
+	return retryCall1(ctx, s.layer, func() ([]*model.RoleBinding, error) {
+		return s.RoleBindingStore.ListCurrentGrants(ctx, arg1, arg2)
+	})
+}
+
 func (s *roleBindingStore) ListActiveByUser(ctx context.Context, arg1 model.UserID, arg2 time.Time) ([]*model.RoleBinding, error) {
 	return retryCall1(ctx, s.layer, func() ([]*model.RoleBinding, error) {
 		return s.RoleBindingStore.ListActiveByUser(ctx, arg1, arg2)

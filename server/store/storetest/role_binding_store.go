@@ -26,6 +26,8 @@ import (
 )
 
 func TestRoleBindingStore(t *testing.T, ss store.Store) {
+	t.Run("CurrentGrantsUseDatabaseTime", func(t *testing.T) { testCurrentGrantsAtDatabaseTime(t, ss) })
+	t.Run("CurrentGrantsPageByAction", func(t *testing.T) { testCurrentGrantsPageByAction(t, ss) })
 	t.Run("CancelBeforeStart", func(t *testing.T) { testRoleBindingCancelBeforeStart(t, ss) })
 	t.Run("ExpiryDeadlines", func(t *testing.T) { testRoleBindingExpiryDeadlines(t, ss) })
 	t.Run("ActiveIntervalPrecision", func(t *testing.T) { testRoleBindingActiveIntervalPrecision(t, ss) })
@@ -610,4 +612,91 @@ func testRoleBindingCancelBeforeStart(t *testing.T, ss store.Store) {
 	replacement, err := SaveRoleBinding(ctx, ss, &proposed)
 	require.NoError(t, err)
 	require.NotEqual(t, saved.ID, replacement.ID)
+}
+
+func testCurrentGrantsAtDatabaseTime(t *testing.T, ss store.Store) {
+	t.Helper()
+	ctx := t.Context()
+	inst := saveInstitution(t, ctx, ss)
+	user := saveUser(t, ctx, ss)
+	role, err := SaveRole(ctx, ss, &model.Role{Name: "time-reader", DisplayName: "Reader",
+		Permissions: []string{string(model.ActionClassView)}})
+	require.NoError(t, err)
+	now := DatabaseNow(t, ss)
+	binding, err := SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: user.ID, RoleID: role.ID, ScopeType: model.RoleScopeInstitution,
+		ScopeID: inst.ID.String(), StartsAt: now.Add(-time.Hour), EndsAt: model.OptionalTimeFrom(now.Add(time.Hour))})
+	require.NoError(t, err)
+	query := store.RoleGrantQuery{Actions: []string{string(model.ActionClassView)}}
+	before, err := ss.RoleBinding().ListCurrentGrants(ctx, user.ID, query)
+	require.NoError(t, err)
+	require.Len(t, before, 1)
+	auditID, auditAt, err := beginFixtureAudit(ctx, ss)
+	require.NoError(t, err)
+	ended, err := ss.RoleBinding().End(ctx, &store.RoleBindingEnd{
+		ID: binding.ID, Immediate: true, EndAt: now.Add(2 * time.Hour), AuditEventID: auditID, AuditAt: auditAt,
+	})
+	require.NoError(t, err)
+	require.False(t, ended.EndsAt.Time.Before(now))
+	require.False(t, ended.EndsAt.Time.After(DatabaseNow(t, ss)))
+	// An explicit historical lookup on a slow node can still see the
+	// grant. Authorization uses the current query, independent of that node.
+	history, err := ss.RoleBinding().ListActiveByUser(ctx, user.ID, now.Add(-time.Minute))
+	require.NoError(t, err)
+	require.Len(t, history, 1)
+	after, err := ss.RoleBinding().ListCurrentGrants(ctx, user.ID, query)
+	require.NoError(t, err)
+	require.Empty(t, after)
+}
+
+func testCurrentGrantsPageByAction(t *testing.T, ss store.Store) {
+	t.Helper()
+	ctx := t.Context()
+	inst := saveInstitution(t, ctx, ss)
+	user := saveUser(t, ctx, ss)
+	role, err := SaveRole(ctx, ss, &model.Role{Name: "scope-reader", DisplayName: "Reader", Permissions: []string{string(model.ActionClassView)}})
+	require.NoError(t, err)
+	other, err := SaveRole(ctx, ss, &model.Role{Name: "other-reader", DisplayName: "Other", Permissions: []string{string(model.ActionUserView)}})
+	require.NoError(t, err)
+	at := DatabaseNow(t, ss).Add(-time.Hour)
+	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: user.ID, RoleID: other.ID, ScopeType: model.RoleScopeInstitution,
+		ScopeID: inst.ID.String(), StartsAt: at})
+	require.NoError(t, err)
+	var roots []model.AcademicUnitID
+	for i := 1; i <= 257; i++ {
+		unit := saveAcademicUnit(t, ctx, ss, inst.ID.String(), "", fmt.Sprintf("scope-%d", i))
+		roots = append(roots, unit.ID)
+		_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: user.ID, RoleID: role.ID, ScopeType: model.RoleScopeAcademicUnit,
+			ScopeID: unit.ID.String(), StartsAt: at})
+		require.NoError(t, err)
+		if i < 255 {
+			continue
+		}
+		query := store.RoleGrantQuery{Actions: []string{string(model.ActionClassView)}}
+		seen := map[string]bool{}
+		for {
+			page, listErr := ss.RoleBinding().ListCurrentGrants(ctx, user.ID, query)
+			require.NoError(t, listErr)
+			require.LessOrEqual(t, len(page), store.RoleGrantPageSize)
+			for _, grant := range page {
+				require.Equal(t, role.ID, grant.RoleID)
+				require.False(t, seen[grant.ScopeID])
+				seen[grant.ScopeID] = true
+			}
+			if len(page) < store.RoleGrantPageSize {
+				break
+			}
+			query.AfterID = page[len(page)-1].ID
+		}
+		require.Len(t, seen, i)
+	}
+	programme := saveProgramme(t, ctx, ss, roots[len(roots)-1].String(), "last-root")
+	level := saveProgrammeLevel(t, ctx, ss, programme.ID.String(), "year")
+	period := saveAcademicPeriod(t, ctx, ss, inst.ID.String(), "visible-period", model.MillisFromTime(at))
+	last := saveClass(t, ctx, ss, level.ID.String(), period.ID.String(), "visible-class")
+	visible, err := ss.Class().SearchVisible(ctx, store.ClassSearchOptions{
+		Visibility: store.ClassVisibilityScope{AcademicUnitRootIDs: roots}, Term: last.Name, Limit: 5,
+	})
+	require.NoError(t, err)
+	require.Len(t, visible, 1)
+	require.Equal(t, last.ID, visible[0].ID)
 }

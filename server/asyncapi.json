@@ -4663,7 +4663,7 @@
         "title": "Student Result released, for the candidate"
       },
       "hello": {
-        "description": "Identifies the connection. A client keeps connection_id and the sequence of the last event it processed, and offers both as the handshake's connection_id and sequence_number when it reconnects.",
+        "description": "A fresh connection starts with hello at sequence 1. Keep connection_id and the last processed event sequence. Offer them as connection_id and sequence_number when reconnecting. On successful resume, process any missed events in sequence order before the new hello with resumed true. That hello uses the same connection_id and the next sequence. If resume fails, hello starts a new connection and resync_required follows.",
         "examples": [
           {
             "name": "new connection",
@@ -4714,7 +4714,7 @@
             }
           ]
         },
-        "summary": "The first event on every connection.",
+        "summary": "Identifies the connection after any replayed events.",
         "tags": [
           {
             "name": "protocol"
@@ -10341,6 +10341,8 @@
         "websocket.request.invalid",
         "websocket.rate_limited",
         "exam.attempt.already_connected",
+        "exam.attempt.configuration_stale",
+        "exam.attempt.configuration_unsupported",
         "exam.attempt.unavailable",
         "exam.attempt.sitting_not_open",
         "exam.attempt.join_closed",

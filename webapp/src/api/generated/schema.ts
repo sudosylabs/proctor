@@ -679,7 +679,7 @@ export interface paths {
         put?: never;
         /**
          * Export the audit history to a file
-         * @description Queues a CSV or JSON Lines file of the audit Events the audit listing would show you for the same filters. Your audit visibility is frozen when you ask: with Institution-wide `audit.view` the file has every matching Event, and an Academic Unit auditor's file has the same redacted Events their listing shows. Events written after the request aren't included. The file has the listing's fields under the listing's names, except `summary`, `actor` and `repeat`. Both formats flatten `resource` into `resource_type` and `resource_id`. It never has raw request parameters, earlier state or results. At most 100,000 Events fit in one export, and a larger selection is refused, so narrow the filters. The policy's export lifetime must be set to 1 to 7 days, and the expiry counts from the request. The request is audited. Poll the export to see when it is ready. Job viewers can also observe `job.changed` for `job_id`.
+         * @description Queues a CSV or JSON Lines file of the audit Events the audit listing would show you for the same filters. Your audit visibility is frozen when you ask: with Institution-wide `audit.view` the file has every matching Event, and an Academic Unit auditor's file has the same redacted Events their listing shows. The request fixes Event identities in one database snapshot. Events committed later are excluded even when their timestamps precede the request. Retention can still remove a selected Event before the file is built. The file has the listing's fields under the listing's names, except `summary`, `actor` and `repeat`. Both formats flatten `resource` into `resource_type` and `resource_id`. It never has raw request parameters, earlier state or results. At most 100,000 Events fit in one export, and a larger selection is refused, so narrow the filters. The policy's export lifetime must be set to 1 to 7 days, and the expiry counts from the request. The request is audited. Poll the export to see when it is ready. Job viewers can also observe `job.changed` for `job_id`.
          */
         post: operations["createAuditExport"];
         delete?: never;
@@ -1404,7 +1404,7 @@ export interface paths {
         };
         /**
          * Complete external authentication
-         * @description Checks the provider's callback and uses up the one-time sign-in state. It then creates or updates only the account link that this sign-in was started for, and redirects to the checked return path. A single-factor provider sign-in for a User with active Proctor two-step verification instead sets a separate HttpOnly binding and redirects the browser to the verification page. The original return path is used after the code succeeds.
+         * @description Checks the provider's callback and uses up the one-time sign-in state. It then creates or updates only the account link that this sign-in was started for, and redirects to the checked return path. A single-factor provider sign-in for a User with active Proctor two-step verification instead sets a separate HttpOnly binding and redirects the browser to the verification page. The original return path is used after the code succeeds. If the provider rejects a web sign-in after the server verifies and consumes the browser-bound state, the browser returns to `/login#external_login=failed` without provider details or a new session.
          */
         get: operations["completeExternalAuthentication"];
         put?: never;
@@ -1697,8 +1697,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Archive a Class with no active members or role bindings
-         * @description Archives one Class, but only when it has no active members or Role Bindings. Past enrollment and audit records are kept. Archiving never ends a membership or Role Binding for you.
+         * Archive a Class with no current or scheduled dependencies
+         * @description Archives one Class when it has no active or scheduled memberships or Role Bindings and every Sitting is Closed or Canceled. Past enrollment and audit records are kept. Archiving never ends a membership or Role Binding for you.
          */
         delete: operations["archiveClass"];
         options?: never;
@@ -2007,7 +2007,7 @@ export interface paths {
         put?: never;
         /**
          * Stop an assistant session
-         * @description Stops the candidate’s assistant session and returns its recorded outcome, even if its environment is stopped or frozen. Repeating the request returns the same session.
+         * @description Records a stop request and returns the confirmed session outcome. If the machine is frozen or unavailable, the request remains pending and the environment owner retries when control resumes. The session keeps its reservation until exit is confirmed or submission seals the transcript. Repeating the request after confirmation returns the recorded outcome.
          */
         post: operations["stopCandidateAssistantSession"];
         delete?: never;
@@ -4573,7 +4573,7 @@ export interface paths {
         put?: never;
         /**
          * Create a Sitting export
-         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. An integrity export also needs current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Choose work, integrity or both explicitly. The whole selected scope is captured at once, so a Sitting archive is never partial. The limits are 200 Submissions, 50,000 workspace entries, 50,000 structured records, 8 GiB of original files and 64 MiB of structured JSON. A request over any limit is rejected. The policy's export lifetime must be set to 1 to 7 days. While it is 0, exports can't be created until someone changes it. The expiry counts from when the request is made, and the archive must be built within 24 hours. The audit record, the build Job and the protection of the selected source records are saved together. A retry returns the same export and never extends its expiry. The archive holds the original workspace files, structured records, a manifest and SHA-256 hashes. Archives can't be imported back.
+         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. Integrity and Browser Activity exports also need current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Choose work, integrity, both or Browser Activity alone. The whole selected scope is captured at once, so a Sitting archive is never partial. The limits are 200 Submissions, 50,000 workspace entries, 50,000 structured records, 8 GiB of original files and 64 MiB of structured JSON. A request over any limit is rejected. The policy's export lifetime must be set to 1 to 7 days. While it is 0, exports can't be created until someone changes it. The expiry counts from when the request is made, and the archive must be built within 24 hours. The audit record, the build Job and the protection of the selected source records are saved together. A retry returns the same export and never extends its expiry. The archive holds the original workspace files, structured records, a manifest and SHA-256 hashes. Archives can't be imported back.
          */
         post: operations["createSittingExport"];
         delete?: never;
@@ -4591,7 +4591,7 @@ export interface paths {
         };
         /**
          * Get a Sitting export
-         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. An integrity export also needs current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Only the User who requested the export can read it. Credentials, ordinary read access and the exact scope are checked again on every read. The state is `queued`, `ready`, `failed` or `expired`. An expired export never returns its content hash or anything that could fetch the archive. The expiry shown is fixed, even if the policy changes later. No storage keys or public download URLs are returned.
+         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. Integrity and Browser Activity exports also need current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Only the User who requested the export can read it. Credentials, ordinary read access and the exact scope are checked again on every read. The state is `queued`, `ready`, `failed` or `expired`. An expired export never returns its content hash or anything that could fetch the archive. The expiry shown is fixed, even if the policy changes later. No storage keys or public download URLs are returned.
          */
         get: operations["getSittingExport"];
         put?: never;
@@ -4611,7 +4611,7 @@ export interface paths {
         };
         /**
          * Download a Sitting export
-         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. An integrity export also needs current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Only the User who requested the export can download it, while it is ready and unexpired, with current credentials and ordinary read access. The response is an `application/zip` attachment with private, no-store caching and a safe file name. No presigned or public URL is issued. The `ETag` header and the `archive_sha256` field give the SHA-256 of the whole ZIP, and `manifest.json` lists the size and SHA-256 of each data file. Hashes detect changes but aren't a signature. Expiry blocks new downloads but doesn't cut off a download already in progress. Cleanup later checks that the archive is gone from current storage. It can't certify secure erasure of the storage media, or removal from backups, earlier object versions or replicas that operators manage.
+         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. Integrity and Browser Activity exports also need current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Only the User who requested the export can download it, while it is ready and unexpired, with current credentials and ordinary read access. The response is an `application/zip` attachment with private, no-store caching and a safe file name. No presigned or public URL is issued. The `ETag` header and the `archive_sha256` field give the SHA-256 of the whole ZIP, and `manifest.json` lists the size and SHA-256 of each data file. Hashes detect changes but aren't a signature. Expiry blocks new downloads but doesn't cut off a download already in progress. Cleanup later checks that the archive is gone from current storage. It can't certify secure erasure of the storage media, or removal from backups, earlier object versions or replicas that operators manage.
          */
         get: operations["downloadSittingExport"];
         put?: never;
@@ -4807,7 +4807,7 @@ export interface paths {
         put?: never;
         /**
          * Create a Submission export
-         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. An integrity export also needs current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Choose work, integrity or both explicitly. The whole selected scope is captured at once, so a Sitting archive is never partial. The limits are 200 Submissions, 50,000 workspace entries, 50,000 structured records, 8 GiB of original files and 64 MiB of structured JSON. A request over any limit is rejected. The policy's export lifetime must be set to 1 to 7 days. While it is 0, exports can't be created until someone changes it. The expiry counts from when the request is made, and the archive must be built within 24 hours. The audit record, the build Job and the protection of the selected source records are saved together. A retry returns the same export and never extends its expiry. The archive holds the original workspace files, structured records, a manifest and SHA-256 hashes. Archives can't be imported back.
+         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. Integrity and Browser Activity exports also need current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Choose work, integrity, both or Browser Activity alone. The whole selected scope is captured at once, so a Sitting archive is never partial. The limits are 200 Submissions, 50,000 workspace entries, 50,000 structured records, 8 GiB of original files and 64 MiB of structured JSON. A request over any limit is rejected. The policy's export lifetime must be set to 1 to 7 days. While it is 0, exports can't be created until someone changes it. The expiry counts from when the request is made, and the archive must be built within 24 hours. The audit record, the build Job and the protection of the selected source records are saved together. A retry returns the same export and never extends its expiry. The archive holds the original workspace files, structured records, a manifest and SHA-256 hashes. Archives can't be imported back.
          */
         post: operations["createSubmissionExport"];
         delete?: never;
@@ -4825,7 +4825,7 @@ export interface paths {
         };
         /**
          * Get a Submission export
-         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. An integrity export also needs current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Only the User who requested the export can read it. Credentials, ordinary read access and the exact scope are checked again on every read. The state is `queued`, `ready`, `failed` or `expired`. An expired export never returns its content hash or anything that could fetch the archive. The expiry shown is fixed, even if the policy changes later. No storage keys or public download URLs are returned.
+         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. Integrity and Browser Activity exports also need current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Only the User who requested the export can read it. Credentials, ordinary read access and the exact scope are checked again on every read. The state is `queued`, `ready`, `failed` or `expired`. An expired export never returns its content hash or anything that could fetch the archive. The expiry shown is fixed, even if the policy changes later. No storage keys or public download URLs are returned.
          */
         get: operations["getSubmissionExport"];
         put?: never;
@@ -4845,7 +4845,7 @@ export interface paths {
         };
         /**
          * Download a Submission export
-         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. An integrity export also needs current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Only the User who requested the export can download it, while it is ready and unexpired, with current credentials and ordinary read access. The response is an `application/zip` attachment with private, no-store caching and a safe file name. No presigned or public URL is issued. The `ETag` header and the `archive_sha256` field give the SHA-256 of the whole ZIP, and `manifest.json` lists the size and SHA-256 of each data file. Hashes detect changes but aren't a signature. Expiry blocks new downloads but doesn't cut off a download already in progress. Cleanup later checks that the archive is gone from current storage. It can't certify secure erasure of the storage media, or removal from backups, earlier object versions or replicas that operators manage.
+         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. Integrity and Browser Activity exports also need current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Only the User who requested the export can download it, while it is ready and unexpired, with current credentials and ordinary read access. The response is an `application/zip` attachment with private, no-store caching and a safe file name. No presigned or public URL is issued. The `ETag` header and the `archive_sha256` field give the SHA-256 of the whole ZIP, and `manifest.json` lists the size and SHA-256 of each data file. Hashes detect changes but aren't a signature. Expiry blocks new downloads but doesn't cut off a download already in progress. Cleanup later checks that the archive is gone from current storage. It can't certify secure erasure of the storage media, or removal from backups, earlier object versions or replicas that operators manage.
          */
         get: operations["downloadSubmissionExport"];
         put?: never;
@@ -7900,7 +7900,7 @@ export interface paths {
         };
         /**
          * Upgrade to the WebSocket protocol
-         * @description Opens a Proctor WebSocket connection for a signed-in Session. The first `hello` message gives the connection's ID and its starting sequence number, which goes up with every message. To reconnect, send the old `connection_id` and the last `sequence_number` you processed. If the same server node still has the missed messages, it sends them again. Otherwise it sends `resync_required`, and the client should reload its state.
+         * @description Opens a Proctor WebSocket connection for a signed-in Session. A fresh connection starts with `hello` at sequence 1. To reconnect, send the old `connection_id` and the last `sequence_number` you processed. On successful resume the server replays missed events in order, then sends a new `hello` with `resumed: true` at the next sequence. If it cannot resume, it sends `hello` on a new connection followed by `resync_required`. Refetch the current state over HTTP before processing further events.
          */
         get: operations["connectWebSocket"];
         put?: never;
@@ -11205,7 +11205,7 @@ export interface components {
         };
         /** @description Categories to include in a new export. */
         CreateExamExportRequest: {
-            /** @description What to export: work, integrity, or both, or Browser Activity on its own. Browser Activity needs current Exam Manager status on this exact Exam and the dedicated history permission. Other exports never contain browsing URLs. */
+            /** @description What to export: work, integrity, or both, or Browser Activity on its own. Integrity and Browser Activity both need current Exam Manager status on this exact Exam and the dedicated history permission. Other exports never contain browsing URLs. */
             categories: ("work" | "integrity" | "browser_activity")[];
         };
         CreateExamRequest: {
@@ -12631,7 +12631,7 @@ export interface components {
              * @description Size of the finished ZIP, in bytes. Present only while the export is ready.
              */
             archive_size_bytes?: number;
-            /** @description What to export: work, integrity, or both, or Browser Activity on its own. Browser Activity needs current Exam Manager status on this exact Exam and the dedicated history permission. Other exports never contain browsing URLs. */
+            /** @description What to export: work, integrity, or both, or Browser Activity on its own. Integrity and Browser Activity both need current Exam Manager status on this exact Exam and the dedicated history permission. Other exports never contain browsing URLs. */
             categories: ("work" | "integrity" | "browser_activity")[];
             /**
              * Format: date-time
@@ -15196,6 +15196,8 @@ export interface components {
             recovery_codes_total: number;
             /** @description Whether this server currently offers authenticator app setup and two-step verification. */
             service_enabled: boolean;
+            /** @description The signed-in User whose status this is. Match this ID before displaying a separately loaded profile. */
+            user_id: components["schemas"]["ID"];
         };
         /** @description One page of mail deliveries. */
         MailDeliveryListResponse: {
@@ -25340,7 +25342,8 @@ export interface components {
                  *       "recovery_codes_generated_at": "2026-03-14T10:22:00Z",
                  *       "recovery_codes_remaining": 8,
                  *       "recovery_codes_total": 10,
-                 *       "service_enabled": true
+                 *       "service_enabled": true,
+                 *       "user_id": "wj3drgzdpnf54rxf5d8qd3dqne"
                  *     }
                  */
                 "application/json": components["schemas"]["MFAStatusResponse"];
@@ -27953,6 +27956,10 @@ export interface components {
         Unauthorized: {
             headers: {
                 "Cache-Control": components["headers"]["NoStore"];
+                /** @description The server nonce for a new DPoP proof when challenged with use_dpop_nonce. */
+                "DPoP-Nonce"?: string;
+                /** @description The available credential schemes or a challenge to renew a DPoP proof. */
+                "WWW-Authenticate": string;
                 [name: string]: unknown;
             };
             content: {
@@ -31732,6 +31739,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["ExternalSecondFactorContextOK"];
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             410: components["responses"]["Gone"];
             502: components["responses"]["BadGateway"];
@@ -32121,6 +32129,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["InstallationStatusOK"];
+            400: components["responses"]["BadRequest"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -32452,6 +32461,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["PublicAccessDiscoveryOK"];
+            400: components["responses"]["BadRequest"];
             409: components["responses"]["Conflict"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -40165,6 +40175,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["BuildInfoOK"];
+            400: components["responses"]["BadRequest"];
         };
     };
     searchUsers: {
@@ -41433,6 +41444,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["HealthOK"];
+            400: components["responses"]["BadRequest"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };
@@ -41446,6 +41458,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["HealthOK"];
+            400: components["responses"]["BadRequest"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };

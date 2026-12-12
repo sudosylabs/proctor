@@ -22,7 +22,7 @@ import (
 // guardMailSettings serializes a settings save with every payload insert and
 // rekey. An earlier insert is visible to the coverage check. A later one
 // must use the new primary, even on a node still awaiting reload.
-func guardMailSettings(ctx context.Context, tx *sqlxTxWrapper, ring *settings.SettingsSealer, value json.RawMessage, at time.Time) error {
+func guardMailSettings(ctx context.Context, tx *sqlxTxWrapper, ring *settings.SettingsSealer, value json.RawMessage, at time.Time, restoring bool) error {
 	cfg := config.Default()
 	if ring == nil || ring.OpenCategory("Mail", value, &cfg) != nil {
 		return store.NewErrInvalidInput("settings", "sealed mail", nil)
@@ -31,9 +31,15 @@ func guardMailSettings(ctx context.Context, tx *sqlxTxWrapper, ring *settings.Se
 	if err != nil || (cfg.Mail.Enabled && keys == nil) {
 		return store.NewErrInvalidInput("settings", "mail keys", nil)
 	}
-	var singleton bool
-	if err = tx.Get(ctx, &singleton, `SELECT singleton FROM mail_key_state WHERE singleton FOR UPDATE`); err != nil {
+	var current string
+	if err = tx.Get(ctx, &current, `SELECT COALESCE(NULLIF(settings_primary_key_id, ''), required_primary_key_id, '')
+		FROM mail_key_state WHERE singleton FOR UPDATE`); err != nil {
 		return fmt.Errorf("lock mail settings fence: %w", err)
+	}
+	// A zero-reference proof permits an explicit promotion. Restoring the
+	// seed must still preserve the current key even when no mail is queued.
+	if restoring && current != "" && !keys.HasKey(current) {
+		return store.NewErrConflict("settings", "mail key in use", nil)
 	}
 	state, err := inspectMailKeyState(ctx, tx)
 	if err != nil {

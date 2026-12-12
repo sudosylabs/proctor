@@ -172,8 +172,19 @@ func raceMailSettingsAndDelivery(t *testing.T, saveFirst, disable bool) {
 	}
 }
 
-func TestMailSettingsMovePrimaryOnlyAfterRekeyProof(t *testing.T) {
-	t.Parallel()
+type mailRotation struct {
+	db           *SQLStore
+	seed         *store.SettingsSeed
+	user         *model.User
+	institution  *model.Institution
+	cfg          *config.Config
+	old, primary *secretseal.Sealer
+	save         func() error
+	promote      func() *secretseal.Sealer
+}
+
+func promoteMailKey(t *testing.T) mailRotation {
+	t.Helper()
 	ctx := t.Context()
 	db := openTestStore(t)
 	resetTestStore(t, db)
@@ -214,11 +225,20 @@ func TestMailSettingsMovePrimaryOnlyAfterRekeyProof(t *testing.T) {
 	}
 	primary := promote()
 	require.NoError(t, save())
-	start := clusteredMailRekeyStart(t, ctx, db, user, institution, primary.PrimaryKeyID(), old.PrimaryKeyID(), model.NowUTC())
-	_, err = db.Mail().StartRekey(ctx, start)
+	return mailRotation{db: db, seed: seed, user: user, institution: institution, cfg: &cfg,
+		old: old, primary: primary, save: save, promote: promote}
+}
+
+func (r mailRotation) startRekey(t *testing.T) {
+	t.Helper()
+	start := clusteredMailRekeyStart(t, t.Context(), r.db, r.user, r.institution, r.primary.PrimaryKeyID(), r.old.PrimaryKeyID(), model.NowUTC())
+	_, err := r.db.Mail().StartRekey(t.Context(), start)
 	require.NoError(t, err)
-	next := promote()
-	require.True(t, store.IsSettingsMailKeyConflict(save()), "a running rekey keeps its primary")
+}
+
+func (r mailRotation) completeRekey(t *testing.T) {
+	t.Helper()
+	ctx, db, primary, old := t.Context(), r.db, r.primary, r.old
 	token := clusteredMailRekeyClaimToken(t)
 	claim, err := db.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{model.JobTypeMailRekey}, NodeID: "mail-proof", ClaimToken: token, LeaseDuration: time.Minute})
 	require.NoError(t, err)
@@ -233,11 +253,39 @@ func TestMailSettingsMovePrimaryOnlyAfterRekeyProof(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Job().Complete(ctx, &store.JobCompletion{AttemptID: claim.Attempt.ID, ClaimToken: token, Kind: store.JobCompletionSucceeded, Result: result})
 	require.NoError(t, err)
-	require.NoError(t, save(), "verified completion permits the next promotion")
-	stale := clusteredMailRekeyStart(t, ctx, db, user, institution, primary.PrimaryKeyID(), old.PrimaryKeyID(), model.NowUTC())
-	_, err = db.Mail().StartRekey(ctx, stale)
+}
+
+func TestMailSettingsMovePrimaryOnlyAfterRekeyProof(t *testing.T) {
+	t.Parallel()
+	r := promoteMailKey(t)
+	r.startRekey(t)
+	next := r.promote()
+	require.True(t, store.IsSettingsMailKeyConflict(r.save()), "a running rekey keeps its primary")
+	r.completeRekey(t)
+	require.NoError(t, r.save(), "verified completion permits the next promotion")
+	ctx, db, user, institution := t.Context(), r.db, r.user, r.institution
+	stale := clusteredMailRekeyStart(t, ctx, db, user, institution, r.primary.PrimaryKeyID(), r.old.PrimaryKeyID(), model.NowUTC())
+	_, err := db.Mail().StartRekey(ctx, stale)
 	require.True(t, store.IsConflict(err), "a stale node must not restore the retired primary")
-	fresh := clusteredMailRekeyStart(t, ctx, db, user, institution, next.PrimaryKeyID(), primary.PrimaryKeyID(), model.NowUTC())
+	fresh := clusteredMailRekeyStart(t, ctx, db, user, institution, next.PrimaryKeyID(), r.primary.PrimaryKeyID(), model.NowUTC())
 	_, err = db.Mail().StartRekey(ctx, fresh)
 	require.NoError(t, err)
+}
+
+func TestMailSeedCannotRestoreRetiredKey(t *testing.T) {
+	t.Parallel()
+	r := promoteMailKey(t)
+	r.startRekey(t)
+	r.completeRekey(t)
+	r.cfg.Mail.SecretSealing.DecryptionKeys = nil
+	require.NoError(t, r.save())
+
+	ctx := t.Context()
+	_, err := r.db.GetMaster().Exec(ctx, "DELETE FROM category_settings WHERE category = 'Mail'")
+	require.NoError(t, err)
+	_, err = r.db.Settings().Seed(ctx, r.seed)
+	require.True(t, store.IsSettingsMailKeyConflict(err), "restoring a K1-only seed would lose K2: %v", err)
+	var count int
+	require.NoError(t, r.db.GetMaster().Get(ctx, &count, "SELECT count(*) FROM category_settings WHERE category = 'Mail'"))
+	require.Zero(t, count)
 }

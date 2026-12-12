@@ -45,6 +45,7 @@ paths:
           csrfToken: []
       requestBody:
         required: true
+        description: The items to answer for, at most 20, each named by type and identifier.
         content:
           application/json:
             schema:

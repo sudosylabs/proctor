@@ -30922,6 +30922,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The items to answer for, at most 20, each named by type and identifier. */
         requestBody: {
             content: {
                 /**

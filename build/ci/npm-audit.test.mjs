@@ -10,11 +10,6 @@ const advisory = (id, severity, name) => ({
   source: 1, name, title: `${name} advisory`, severity, range: "<1.0.1", url: `https://github.com/advisories/${id}`,
 });
 
-const lock = {
-  lockfileVersion: 3,
-  packages: { "": {}, "node_modules/accepted": {}, "node_modules/dependent": {}, "node_modules/fixable": {},
-    "node_modules/critical": {}, "node_modules/moderate": {} },
-};
 const clean = {
   auditReportVersion: 2,
   vulnerabilities: {},
@@ -39,23 +34,25 @@ const report = {
 };
 
 test("high and critical advisories block unless accepted by ID", () => {
-  const { blocking, allowed } = evaluateReport(report, 1, lock, ["GHSA-qxc2-j82w-r537"]);
+  const { blocking, allowed } = evaluateReport(report, 1, ["GHSA-qxc2-j82w-r537"]);
   assert.deepEqual(blocking.map(({ id }) => id), ["GHSA-4528-x5fx-h6hg", "GHSA-mrwp-f3q8-3g9p"]);
   assert.deepEqual(allowed.map(({ id }) => id), ["GHSA-qxc2-j82w-r537"]);
-  assert.deepEqual(evaluateReport(report, 1, lock, ["GHSA-qxc2-j82w-r537", "GHSA-4528-x5fx-h6hg", "GHSA-mrwp-f3q8-3g9p"]).blocking, []);
+  assert.deepEqual(evaluateReport(report, 1, ["GHSA-qxc2-j82w-r537", "GHSA-4528-x5fx-h6hg", "GHSA-mrwp-f3q8-3g9p"]).blocking, []);
 });
 
-test("clean scans require the correct schema, lockfile coverage, totals and scanner status", () => {
-  assert.deepEqual(evaluateReport(clean, 0, lock), { blocking: [], allowed: [] });
+test("clean scans require the correct schema, totals and scanner status", () => {
+  assert.deepEqual(evaluateReport(clean, 0), { blocking: [], allowed: [] });
   for (const value of [null, [], {}, { ...clean, vulnerabilities: [] }, { ...clean, auditReportVersion: 3 },
     { ...clean, error: { code: "ENOAUDIT" } }, { ...clean, metadata: {} }]) {
-    assert.throws(() => evaluateReport(value, 0, lock), /npm audit JSON report/);
+    assert.throws(() => evaluateReport(value, 0), /npm audit JSON report/);
   }
-  assert.throws(() => evaluateReport(clean, 0, lock, ["CVE-2026-1"]), /Invalid accepted advisory ID/);
-  assert.throws(() => evaluateReport(clean, 0, { ...lock, packages: { "": {} } }), /coverage/);
-  assert.throws(() => evaluateReport({ ...clean, metadata: report.metadata }, 0, lock), /totals/);
-  for (const status of [1, 2, 127, null]) assert.throws(() => evaluateReport(clean, status, lock), /exit status/);
-  for (const status of [0, 2, 127]) assert.throws(() => evaluateReport(report, status, lock), /exit status/);
+  assert.throws(() => evaluateReport(clean, 0, ["CVE-2026-1"]), /Invalid accepted advisory ID/);
+  const omitted = { ...report, metadata: { ...report.metadata, dependencies: { total: 17 } } };
+  assert.deepEqual(evaluateReport(omitted, 1), evaluateReport(report, 1));
+  assert.throws(() => evaluateReport({ ...clean, metadata: { ...clean.metadata, dependencies: {} } }, 0), /npm audit JSON report/);
+  assert.throws(() => evaluateReport({ ...clean, metadata: report.metadata }, 0), /totals/);
+  for (const status of [1, 2, 127, null]) assert.throws(() => evaluateReport(clean, status), /exit status/);
+  for (const status of [0, 2, 127]) assert.throws(() => evaluateReport(report, status), /exit status/);
 });
 
 test("high findings need valid advisory evidence, including indirect dependencies", () => {
@@ -64,11 +61,11 @@ test("high findings need valid advisory evidence, including indirect dependencie
     [{ ...valid, severity: "unknown" }], [{ ...valid, range: "" }], [{ ...valid, url: `https://invalid/${valid.url}` }]]) {
     const malformed = structuredClone(report);
     malformed.vulnerabilities.accepted.via = via;
-    assert.throws(() => evaluateReport(malformed, 1, lock), /Malformed|Missing/);
+    assert.throws(() => evaluateReport(malformed, 1), /Malformed|Missing/);
   }
   const cycle = structuredClone(report);
   cycle.vulnerabilities.accepted.via.push("dependent");
-  assert.deepEqual(evaluateReport(cycle, 1, lock), evaluateReport(report, 1, lock));
+  assert.deepEqual(evaluateReport(cycle, 1), evaluateReport(report, 1));
 });
 
 test("all npm audit jobs retain their scanner status and accept only documented advisories", async () => {

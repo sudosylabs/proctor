@@ -41,17 +41,17 @@ func TestSettingsStorageMoveRequiresEmptyInstallation(t *testing.T) {
 	require.NoError(t, err)
 	save := func(path string) error {
 		t.Helper()
-		doc, err := ring.SealCategory("VFS", cfg)
-		require.NoError(t, err)
-		audit, err := db.Audit().Save(ctx, &model.AuditEvent{ActorID: actor.ID, Action: string(model.ActionConfigurationChange),
+		doc, saveErr := ring.SealCategory("VFS", cfg)
+		require.NoError(t, saveErr)
+		audit, saveErr := db.Audit().Save(ctx, &model.AuditEvent{ActorID: actor.ID, Action: string(model.ActionConfigurationChange),
 			Resource:  model.Resource{Type: model.ResourceInstitution, ID: institution.ID.String()},
 			ScopeType: model.RoleScopeInstitution, ScopeID: institution.ID.String(),
 			Status: model.AuditStatusAttempt, NodeID: "settings-test"})
-		require.NoError(t, err)
+		require.NoError(t, saveErr)
 		revisions := readSettingsRevisions(t, persistence)
-		_, err = persistence.Save(ctx, &store.SettingsSave{Category: "VFS", ExpectedRevision: revisions["VFS"], ExpectedRevisions: revisions, AuditID: audit.ID,
+		_, saveErr = persistence.Save(ctx, &store.SettingsSave{Category: "VFS", ExpectedRevision: revisions["VFS"], ExpectedRevisions: revisions, AuditID: audit.ID,
 			Value: doc, Author: store.SettingsAuthor{Kind: store.SettingsAuthorUser, UserID: actor.ID}, ChangedPaths: []string{path}})
-		return err
+		return saveErr
 	}
 	csv := store.OnboardingUpload{ID: model.NewOnboardingImportID(), ParseJobID: model.NewJobID()}
 	require.NoError(t, db.OnboardingImport().ReserveOnboardingUpload(ctx, csv))

@@ -133,7 +133,7 @@ func interruptCapacitySeal(t *testing.T, db *SQLStore, input *store.ExamSubmissi
 	}))
 	binary, err := os.Executable()
 	require.NoError(t, err)
-	cmd := exec.CommandContext(ctx, binary, "-test.run=^TestExamCapacityWorker$", "-test.timeout=30s") //nolint:gosec // G204: only this test binary with a fixed test name.
+	cmd := exec.CommandContext(ctx, binary, "-test.run=^TestExamCapacityWorker$", "-test.timeout=30s")
 	cmd.Env = []string{"PROCTOR_CAPACITY_WORKER=1", "GOMAXPROCS=2"}
 	cmd.Stdin = &request
 	require.NoError(t, cmd.Start())

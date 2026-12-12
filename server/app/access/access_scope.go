@@ -329,9 +329,9 @@ func (s *Authorizer) AuthorizeExamManagerList(
 	return visibility, nil
 }
 
-// ExamManagerScopes reads an exam manager action pair's scopes at one
-// instant without recording a decision, so use it only to shape a list the
-// caller is already authorized to read, such as which rows show a review.
+// ExamManagerScopes shapes an already authorized list without recording a
+// decision. Each grant read uses database time. Ordinary membership uses the
+// application clock sampled before those reads.
 func (s *Authorizer) ExamManagerScopes(
 	ctx context.Context,
 	principal model.Principal,
@@ -364,7 +364,8 @@ func (s *Authorizer) ExamManagerScopes(
 }
 
 // GrantedUserVisibility reports the users the principal can see now, as the
-// directory computes it. It records no decision, so use it only to shape an
+// directory computes it. Grants use database time and membership uses the
+// application clock. It records no decision, so use it only to shape an
 // already authorized projection, such as naming people on an audit page.
 func (s *Authorizer) GrantedUserVisibility(ctx context.Context, principal model.Principal) (store.UserVisibilityScope, error) {
 	return s.userVisibilityScope(ctx, principal)
@@ -434,7 +435,7 @@ func authorizedScopeDefinition(
 	return definition, true, nil
 }
 
-// activeRoleBindings is loaded once per decision time.
+// activeRoleBindings holds the grants selected at database time on each page.
 type activeRoleBindings struct {
 	bindings    []*model.RoleBinding
 	permissions map[model.RoleID][]string

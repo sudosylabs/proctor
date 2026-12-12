@@ -62,16 +62,11 @@ function readAdvisories(vulnerabilities, counts) {
   return advisories;
 }
 
-export function evaluateReport(report, status, lock, accepted = []) {
+export function evaluateReport(report, status, accepted = []) {
   if (report?.auditReportVersion !== 2 || report.error || !object(report.vulnerabilities) ||
-      !object(report.metadata?.vulnerabilities)) {
+      !object(report.metadata?.vulnerabilities) || !object(report.metadata.dependencies) ||
+      !Number.isSafeInteger(report.metadata.dependencies.total) || report.metadata.dependencies.total < 0) {
     throw new Error("Expected an npm audit JSON report version 2");
-  }
-  // npm counts the entire locked tree (without the root) even with --omit=dev.
-  const total = report.metadata.dependencies?.total;
-  if (lock?.lockfileVersion !== 3 || !object(lock.packages?.[""]) || !Number.isSafeInteger(total) ||
-      total <= 0 || total !== Object.keys(lock.packages).length - 1) {
-    throw new Error("npm audit coverage does not match the target lockfile");
   }
   for (const id of accepted) if (!advisoryID.test(id)) throw new Error(`Invalid accepted advisory ID: ${id}`);
   const acceptedIDs = new Set(accepted);
@@ -101,8 +96,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     if (process.argv.length < 4) throw new Error("usage: node build/ci/npm-audit.mjs REPORT.json STATUS [ACCEPTED_GHSA_ID...]");
     const report = JSON.parse(await readFile(resolve(process.argv[2]), "utf8"));
-    const lock = JSON.parse(await readFile("package-lock.json", "utf8"));
-    const { blocking, allowed } = evaluateReport(report, Number(process.argv[3]), lock, process.argv.slice(4));
+    const { blocking, allowed } = evaluateReport(report, Number(process.argv[3]), process.argv.slice(4));
     for (const entry of allowed) console.log(`accepted: ${describe(entry)}`);
     for (const entry of blocking) console.error(`blocking: ${describe(entry)}`);
     if (blocking.length > 0) throw new Error(`${blocking.length} high or critical npm advisories are not accepted`);

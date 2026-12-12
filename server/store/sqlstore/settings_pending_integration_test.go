@@ -44,25 +44,25 @@ func TestDeferredSettingsLifecycle(t *testing.T) {
 	category := config.Category("Authentication")
 	pending := func() (*store.SettingsSave, string) {
 		t.Helper()
-		value, err := ring.SealCategory(category, cfg)
-		require.NoError(t, err)
+		value, prepareErr := ring.SealCategory(category, cfg)
+		require.NoError(t, prepareErr)
 		revisions := readSettingsRevisions(t, persistence)
-		attempt, err := db.Audit().Save(ctx, &model.AuditEvent{ActorID: actor, Action: string(model.ActionConfigurationChange),
+		attempt, prepareErr := db.Audit().Save(ctx, &model.AuditEvent{ActorID: actor, Action: string(model.ActionConfigurationChange),
 			Resource: model.Resource{Type: model.ResourceInstitution, ID: institution.String()}, ScopeType: model.RoleScopeInstitution, ScopeID: institution.String(),
 			Status: model.AuditStatusAttempt, NodeID: "settings-test"})
-		require.NoError(t, err)
+		require.NoError(t, prepareErr)
 		input := &store.SettingsSave{Ring: ring, Category: string(category),
 			ExpectedRevision: revisions[string(category)], ExpectedRevisions: revisions, Value: value,
 			Author: store.SettingsAuthor{Kind: store.SettingsAuthorUser, UserID: actor}, ChangedPaths: []string{"Authentication.Bootstrap.Secret"}, AuditID: attempt.ID}
 		jobID := model.NewJobID()
-		command, err := json.Marshal(map[string]string{"id": jobID.String()})
-		require.NoError(t, err)
-		task, err := model.NewJob(jobID, model.JobTypeSettingsApply, command, "defer:"+jobID.String(), time.Now(), time.Now(), 8)
-		require.NoError(t, err)
-		scheduled, err := persistence.ScheduleSettings(ctx, input, true, task)
-		require.NoError(t, err)
-		_, err = persistence.ScheduleSettings(ctx, input, true, task)
-		require.ErrorAs(t, err, new(*store.ErrConflict))
+		command, prepareErr := json.Marshal(map[string]string{"id": jobID.String()})
+		require.NoError(t, prepareErr)
+		task, prepareErr := model.NewJob(jobID, model.JobTypeSettingsApply, command, "defer:"+jobID.String(), time.Now(), time.Now(), 8)
+		require.NoError(t, prepareErr)
+		scheduled, prepareErr := persistence.ScheduleSettings(ctx, input, true, task)
+		require.NoError(t, prepareErr)
+		_, prepareErr = persistence.ScheduleSettings(ctx, input, true, task)
+		require.ErrorAs(t, prepareErr, new(*store.ErrConflict))
 		input.PendingID = scheduled.ID
 		input.AuditID = ""
 		return input, scheduled.ID

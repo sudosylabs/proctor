@@ -19,6 +19,10 @@ import (
 )
 
 const (
+	// ListenersPerNode counts the dedicated Job and settings connections
+	// outside the application and control pools.
+	ListenersPerNode = 2
+
 	// PoolListener names both dedicated connections in pg_stat_activity.
 	PoolListener             = "proctor-listener"
 	listenerMinimumReconnect = 500 * time.Millisecond

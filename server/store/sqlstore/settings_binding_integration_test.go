@@ -88,8 +88,8 @@ func TestDatabaseCapacityIncludesBothDedicatedListeners(t *testing.T) {
 	err := held[0].QueryRowContext(ctx, `SELECT count(*), count(*) FILTER (WHERE application_name = $1)
 		FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend'`, PoolListener).Scan(&total, &listeners)
 	require.NoError(t, err)
-	require.Equal(t, 2, listeners)
-	require.Equal(t, db.settings.MaxOpenConnections+db.settings.ControlConnections+2, total)
+	require.Equal(t, ListenersPerNode, listeners)
+	require.Equal(t, db.settings.MaxOpenConnections+db.settings.ControlConnections+ListenersPerNode, total)
 	cancel()
 	for range 2 {
 		require.NoError(t, <-done)

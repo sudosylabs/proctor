@@ -148,12 +148,15 @@ func (w *hostWatcher) Run(ctx context.Context) error {
 		if host.Reachable {
 			wasDown := w.reported[name]
 			delete(w.down, name)
-			delete(w.reported, name)
 			if first || wasDown {
 				if err := w.service.resolve(ctx, hostGroup(name)); err != nil {
+					// Even a first sighting can be resolving a prior
+					// node's alert. Keep it due until the write succeeds.
+					w.reported[name] = true
 					return err
 				}
 			}
+			delete(w.reported, name)
 			continue
 		}
 		since, known := w.down[name]

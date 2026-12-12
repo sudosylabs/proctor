@@ -395,13 +395,17 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 	require.True(t, apperror.Is(begin(second.id), "exam.attempt.screen_clip_too_large"), "failed upload still occupies storage until retirement")
 
 	// Submission ends the Attempt; the manager's clip, never taken, fails.
-	_, err = helper.App.AttemptSubmission.SubmitExamAttempt(ctx, desktop.inv, submission.SubmitCommand{
+	submit := submission.SubmitCommand{
 		Access: participation.WorkspaceMutationAccess{CandidateAccess: access, ParticipationID: security.ParticipationID,
 			Generation: security.Generation},
 		ExpectedCurrentRevisionID: published.ID, ExpectedWorkspaceCursor: connected.Workspace.Cursor,
 		IdempotencyKey: "native-flow-submit",
-	})
+	}
+	receipt, err := helper.App.AttemptSubmission.SubmitExamAttempt(ctx, desktop.inv, submit)
 	require.NoError(t, err)
+	replay, err := helper.App.AttemptSubmission.SubmitExamAttempt(ctx, desktop.inv, submit)
+	require.NoError(t, err)
+	require.Equal(t, receipt, replay, "the same selector must return the original, complete receipt after submission")
 	_, err = helper.App.AttemptParticipation.RecheckCandidateConnection(ctx, connected.Access)
 	require.Error(t, err, "submission ends authority for the bound subscription")
 	clips, err := helper.App.AttemptIntegrity.ListScreenClips(ctx, managerInv, examID, sittingID, access.AttemptID)

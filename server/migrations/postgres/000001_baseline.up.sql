@@ -473,7 +473,9 @@ CREATE TABLE user_settings_documents (
 -- The store keeps the newest 20 per person; a daily job removes rows older
 -- than 90 days.
 CREATE TABLE user_recent_items (
-    user_id varchar(26) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id varchar(26) NOT NULL REFERENCES users(id) ON DELETE CASCADE
+        CONSTRAINT user_recent_items_user_id_canonical_check
+        CHECK (user_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
     item_type varchar(32) NOT NULL
         CONSTRAINT user_recent_items_item_type_check
         CHECK (item_type IN (

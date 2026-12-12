@@ -465,6 +465,7 @@ function LocalLoginForm({
             autoComplete="username"
             spellCheck={false}
             value={loginID}
+            readOnly={pending}
             errorMessage={fieldErrors.login_id}
             required
             onChange={(event) => {
@@ -486,6 +487,7 @@ function LocalLoginForm({
             }
             autoComplete="current-password"
             value={password}
+            readOnly={pending}
             errorMessage={fieldErrors.password}
             hidePasswordLabel={message("webapp.form.password_hide")}
             showPasswordLabel={message("webapp.form.password_show")}

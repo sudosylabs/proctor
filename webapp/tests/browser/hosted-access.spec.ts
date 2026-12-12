@@ -609,6 +609,52 @@ test("local validation focuses the first invalid field", { tag: "@cross-browser"
   await expect(page.getByText("Enter your password.")).toBeVisible();
 });
 
+for (const flow of [
+  {
+    name: "login",
+    url: "/login",
+    endpoint: "**/api/v1/auth/login",
+    fields: [["#login-id", "student@example.edu"], ["#password", "private-password"]],
+    button: "Sign in",
+  },
+  {
+    name: "password reset",
+    url: "/account/reset-password#token=private-reset-token",
+    endpoint: "**/api/v1/auth/password-reset/complete",
+    fields: [["#new-password", "new-private-password"], ["#confirm-new-password", "new-private-password"]],
+    button: "Save password",
+  },
+] as const) {
+  test(`${flow.name} keeps submitted credentials unchanged until the response arrives`, { tag: "@cross-browser" }, async ({ page }) => {
+    await mockDiscovery(page, { ...defaultDiscovery, providers: [] });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route(flow.endpoint, async (route) => {
+      await held;
+      await route.fulfill({ status: 500 });
+    });
+    await page.goto(flow.url);
+    for (const [selector, value] of flow.fields) {
+      await page.locator(selector).fill(value);
+    }
+    await page.getByRole("button", { name: flow.button }).click();
+    try {
+      for (const [selector, value] of flow.fields) {
+        const field = page.locator(selector);
+        await expect(field).not.toBeEditable();
+        await field.focus();
+        await page.keyboard.type("B");
+        await expect(field).toHaveValue(value);
+      }
+    } finally {
+      release();
+    }
+    for (const [selector] of flow.fields) {
+      await expect(page.locator(selector)).toBeEditable();
+    }
+  });
+}
+
 test("login failure stays beside the action without moving the credentials", { tag: "@cross-browser" }, async ({
   page,
 }) => {

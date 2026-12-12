@@ -178,6 +178,7 @@ export function ResetPasswordContent({
             : message("webapp.reset_password.form.password_help", { Count: formatPasswordLength(minimumPasswordLength) })}
             autoComplete="new-password"
             value={password}
+            readOnly={pending}
             errorMessage={passwordError}
             hidePasswordLabel={message("webapp.form.password_hide")}
             showPasswordLabel={message("webapp.form.password_show")}
@@ -196,6 +197,7 @@ export function ResetPasswordContent({
             label={message("webapp.reset_password.form.confirmation")}
             autoComplete="new-password"
             value={confirmation}
+            readOnly={pending}
             errorMessage={confirmationError}
             hidePasswordLabel={message("webapp.form.password_hide")}
             showPasswordLabel={message("webapp.form.password_show")}

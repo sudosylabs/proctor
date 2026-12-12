@@ -322,6 +322,7 @@ func (s *Service) SubmitExamAttempt(
 	}
 
 	sealAccess := store.ExamSubmissionSealAccess{
+		KeyDigest:                 commandIdempotency.KeyDigest,
 		CandidateAttemptProof:     store.CandidateAttemptProof(workspaceAccess),
 		ExpectedCurrentRevisionID: command.ExpectedCurrentRevisionID,
 		ExpectedWorkspaceCursor:   command.ExpectedWorkspaceCursor,

@@ -8,7 +8,9 @@
 package sqlstore
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -35,6 +37,7 @@ type examSubmissionSealAccessRow struct {
 	RetainedProvenance     sql.NullString `db:"retained_provenance"`
 	SittingEndAt           time.Time      `db:"sitting_end_at"`
 	SubmitAdmittedAt       sql.NullTime   `db:"submit_admitted_at"`
+	SubmitAdmissionDigest  []byte         `db:"submit_admission_digest"`
 	AttemptCreatedAt       time.Time      `db:"attempt_created_at"`
 	AttemptUpdatedAt       time.Time      `db:"attempt_updated_at"`
 	AttemptSubmittedAt     sql.NullTime   `db:"attempt_submitted_at"`
@@ -54,7 +57,7 @@ type examSubmissionSealAccessRow struct {
 const candidateAttemptSubmissionSelect = `SELECT ` + candidateAttemptColumns + candidateAttemptAcademicColumns + `,
 			retained.exam_revision_id AS retained_revision_id, retained.provenance AS retained_provenance,
 			retained.work_retired_at, ` + effectiveSittingEnd + ` AS sitting_end_at,
-			a.submit_admitted_at,
+			a.submit_admitted_at, a.submit_admission_digest,
 			a.created_at AS attempt_created_at, a.updated_at AS attempt_updated_at,
 			a.submitted_at AS attempt_submitted_at, a.revision AS attempt_revision,
 			w.id AS workspace_id, w.cursor AS workspace_cursor, p.renewal_sequence,
@@ -118,13 +121,15 @@ func (s *SQLExamSubmissionStore) ResolveSealTarget(
 		}
 		// Past the cutoff only the admission earned before it can seal.
 		if !row.openBeforeEnd(databaseNow) {
-			target.SealAt = row.currentSubmitAdmission()
+			target.SealAt = row.currentSubmitAdmission(access)
 			return target, nil
 		}
-		// A resolve that never sealed must not lend its instant to a later
-		// submit, so every submit before the cutoff refreshes the admission.
-		if _, err = tx.Exec(ctx, `UPDATE exam_attempts SET submit_admitted_at = ? WHERE id = ?`,
-			target.SealAt, access.AttemptID.String()); err != nil {
+		if access.KeyDigest == ([sha256.Size]byte{}) {
+			return target, nil
+		}
+		digest := submitAdmissionDigest(access)
+		if _, err = tx.Exec(ctx, `UPDATE exam_attempts SET submit_admitted_at = ?, submit_admission_digest = ? WHERE id = ?`,
+			target.SealAt, digest[:], access.AttemptID.String()); err != nil {
 			return nil, fmt.Errorf("record Exam Submission admission: %w", err)
 		}
 		return target, nil
@@ -291,11 +296,22 @@ func (row examSubmissionSealAccessRow) openBeforeEnd(databaseNow time.Time) bool
 	return row.SittingState == string(model.ExamSittingOpen) && databaseNow.Before(row.SittingEndAt)
 }
 
-// currentSubmitAdmission keeps the last admission local to the episode that
-// earned it. A later participation or connection cannot inherit its cutoff.
-func (row examSubmissionSealAccessRow) currentSubmitAdmission() time.Time {
+// Both phases derive this from the actual selector. Only validated IDs,
+// integers and the key digest enter the fixed, versioned encoding. The
+// environment may advance the stored workspace cursor during settlement.
+func submitAdmissionDigest(access store.ExamSubmissionSealAccess) [sha256.Size]byte {
+	return sha256.Sum256([]byte(fmt.Sprintf("submit/v1/%x/%s/%s/%s/%s/%d/%s/%s/%d/%d",
+		access.KeyDigest, access.CandidateUserID.String(), access.SessionID.String(),
+		access.AttemptID.String(), access.ParticipationID.String(), access.Generation,
+		access.ConnectionID.String(), access.ExpectedCurrentRevisionID.String(),
+		access.ExpectedWorkspaceCursor, access.FinalFocusLossSequence)))
+}
+
+func (row examSubmissionSealAccessRow) currentSubmitAdmission(access store.ExamSubmissionSealAccess) time.Time {
+	digest := submitAdmissionDigest(access)
 	at := model.TimeUTC(row.SubmitAdmittedAt.Time)
-	if !row.SubmitAdmittedAt.Valid || at.Before(actionMillis(row.ParticipationStartedAt)) ||
+	if !row.SubmitAdmittedAt.Valid || !bytes.Equal(row.SubmitAdmissionDigest, digest[:]) ||
+		at.Before(actionMillis(row.ParticipationStartedAt)) ||
 		at.Before(actionMillis(row.ConnectionOpenedAt)) || !at.Before(row.SittingEndAt) {
 		return time.Time{}
 	}
@@ -318,7 +334,7 @@ func verifyActiveExamSubmissionSealAccess(
 	// Past the cutoff, an admitted submit is judged at its admission instant.
 	leaseAt := databaseNow
 	if !row.openBeforeEnd(databaseNow) {
-		admission := row.currentSubmitAdmission()
+		admission := row.currentSubmitAdmission(access)
 		if admission.IsZero() || (row.SittingState != string(model.ExamSittingOpen) && row.SittingState != string(model.ExamSittingClosing)) {
 			return store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
 		}
@@ -510,6 +526,8 @@ func (s *SQLExamSubmissionStore) Seal(
 	}
 
 	prepared := *input
+	// Never rely on the caller's copy of the key when consuming admission.
+	prepared.Access.KeyDigest = command.KeyDigest
 	result, err := runIdempotentMutation(ctx, s.SQLStore, "seal voluntary Exam Submission", idempotentMutation[examSubmissionSealOutcome]{
 		command:      command,
 		auditEventID: prepared.AuditEventID,
@@ -613,7 +631,7 @@ func sealExamSubmission(ctx context.Context, tx *sqlxTxWrapper, input *store.Exa
 	// only a seal past the cutoff must carry the admission it was earned at.
 	var admittedAt time.Time
 	if !row.openBeforeEnd(databaseNow) {
-		admittedAt = row.currentSubmitAdmission()
+		admittedAt = row.currentSubmitAdmission(input.Access)
 	}
 	sealAt, payloadKeyID, err := checkExamSubmissionSealPreconditions(ctx, tx, input, recipient, admittedAt, databaseNow)
 	if err != nil {

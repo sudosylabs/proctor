@@ -9,6 +9,7 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
@@ -33,6 +34,9 @@ const (
 // the submission's cursor may be later than the expected one.
 type ExamSubmissionSealAccess struct {
 	CandidateAttemptProof
+	// KeyDigest identifies the command before settlement. An unkeyed lookup
+	// cannot reserve or consume a pre-cutoff admission.
+	KeyDigest                 [sha256.Size]byte
 	ExpectedCurrentRevisionID model.ExamRevisionID
 	ExpectedWorkspaceCursor   int64
 	FinalFocusLossSequence    int64
@@ -389,9 +393,9 @@ type ExamSubmissionFileSelector struct {
 // ExamSubmissionStore seals attempts and lets managers inspect the result.
 //
 // ResolveSealTarget reserves a millisecond PostgreSQL action time. Before the
-// sitting's cutoff it records that time as the attempt's submit admission;
-// past the cutoff it returns the admission instead, so a submit admitted
-// before the cutoff still seals. A submitted attempt's retained selector is
+// sitting's cutoff it records the time with the command key digest, episode,
+// revision, workspace cursor and focus sequence. Past the cutoff only the
+// identical submit may reuse that time. A submitted attempt's retained selector is
 // resolved for audit replays.
 //
 // Seal locks the receipt user first (checking the expected recipient revision

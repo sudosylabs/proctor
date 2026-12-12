@@ -58,7 +58,7 @@ deployment sizes and PostgreSQL capacity assumptions are established. */}
 | `Cache.Memory.MaxCounters`<br />Default: `100000` | The most sign-in rate limit counters the `memory` cache keeps live, counted separately from the entry and byte limits. Proctor never evicts a counter to make room, so a flood of new usernames can't wipe out another account's limit. While every slot holds an open window, Proctor refuses new sign-in and recovery attempts as temporarily unavailable until windows close. Must be between `1` and `1000000`. |
 | `Cache.Redis.Addresses[]`<br />Default: `127.0.0.1:6379` | One or more Redis addresses for the `redis` cache. Each entry must be `host:port`. You need at least one. |
 | `Cache.Redis.Username`<br />Default: empty | The Redis ACL username. If you use one, treat it as a credential. |
-| `Cache.Redis.Password`<br />Default: empty | The Redis password. It is a secret, so set it through a protected environment override if you can. |
+| `Cache.Redis.Password`<br />Default: empty | The Redis password. Pass it to `proctor config set Cache.Redis.Password` on standard input. Keep it out of command arguments and shell history. |
 | `Cache.Redis.Database`<br />Default: `0` | The Redis database number. Must be zero or greater. Rely on the namespace, not this number, to keep installations apart. |
 | `Cache.Redis.TLS`<br />Default: `false` | Turns on TLS for Redis connections. |
 | `Cache.Redis.ConnectTimeout`<br />Default: `5s` | The longest Proctor waits to connect to Redis. Must be greater than zero. |

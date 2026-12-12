@@ -6896,6 +6896,15 @@ export const searchEntries = [
     "searchText": "affiliation.student_has_active_enrollment affiliation student has active enrollment 409 a student affiliation cannot end while the student has an open class enrollment."
   },
   {
+    "id": "problem:allowed_actions.invalid",
+    "kind": "problem",
+    "group": "Error codes / Allowed actions",
+    "title": "allowed_actions.invalid",
+    "description": "The allowed actions request is invalid; fields.items marks an empty or oversized list, or an item with an unknown type or malformed ID.",
+    "href": "/problems/allowed_actions.invalid",
+    "searchText": "allowed_actions.invalid allowed actions invalid 400 the allowed actions request is invalid; `fields.items` marks an empty or oversized list, or an item with an unknown type or malformed id."
+  },
+  {
     "id": "problem:assistant_profile.invalid",
     "kind": "problem",
     "group": "Error codes / Assistant profile",
@@ -10035,6 +10044,15 @@ export const searchEntries = [
     "description": "A search parameter is invalid; fields names the rejected q, types, or limit.",
     "href": "/problems/search.query.invalid",
     "searchText": "search.query.invalid search query invalid 400 a search parameter is invalid; `fields` names the rejected `q`, `types`, or `limit`."
+  },
+  {
+    "id": "problem:search.rate_limited",
+    "kind": "problem",
+    "group": "Error codes / Search",
+    "title": "search.rate_limited",
+    "description": "The caller searched too often; retry after the Retry-After interval.",
+    "href": "/problems/search.rate_limited",
+    "searchText": "search.rate_limited search rate limited 429 the caller searched too often; retry after the `retry-after` interval."
   },
   {
     "id": "problem:server.internal",

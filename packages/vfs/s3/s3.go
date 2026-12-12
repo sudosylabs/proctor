@@ -210,6 +210,11 @@ func exactUploadBody(body io.Reader, size int64) (io.Reader, error) {
 		if end-start != size {
 			return nil, fmt.Errorf("size mismatch: expected %d bytes, received %d", size, end-start)
 		}
+		// Multipart uploads issue ReadAt calls relative to the object.
+		// Rebase the offset without buffering or exposing the skipped prefix.
+		if at, ok := body.(io.ReaderAt); ok && start != 0 {
+			return io.NewSectionReader(at, start, size), nil
+		}
 		return body, nil
 	}
 	if size == 0 {

@@ -400,6 +400,24 @@ func TestRetentionStore(t *testing.T, ss store.Store, probe RetentionSQLProbe) {
 		}
 	}
 	require.Equal(t, 2, protected)
+	// The same scope protects retirement receipts until the review ends.
+	// The receipt-expiry suite continues from this fixture after release.
+	for _, item := range page.Items {
+		if item.Record.Category == model.RetentionCategoryIntegrity {
+			require.NotNil(t, item.Retirement)
+			receipt := expiryRecord(t, ctx, ss, model.RetentionExpiryReceipt, item.Retirement.ID.String())
+			require.Equal(t, model.RetentionExpiryHeld, receipt.Blocker)
+		}
+	}
+	endReview := &store.ExamRecordsHoldRelease{
+		ExamRecordsMutation: recordsMutation(t, ctx, ss, f.unitID, scope, principal, model.ActionRetentionHoldRelease),
+		HoldID:              remaining.Hold.ID, ExpectedRevision: remaining.Hold.Revision,
+		ReasonCode: "case_closed", PrivateReason: "The remaining activity review is complete.",
+		RecentAuthenticationTTL: 10 * time.Minute,
+	}
+	_, err = ss.ExamRecords().ReleaseHold(ctx, endReview, examCommand(f.manager.ID, store.ExamRecordsReleaseHoldOperation,
+		"release-after-retirement", "release-after-retirement"))
+	require.NoError(t, err)
 }
 
 func newRetentionFixture(t *testing.T, ctx context.Context, ss store.Store) (examAttemptFixture, model.SubmissionID, model.AttemptWorkspaceObjectID, *store.ExamSubmissionSeal, *store.CommandIdempotency) {

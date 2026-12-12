@@ -8,6 +8,7 @@
 package devseed
 
 import (
+	"encoding/base32"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -77,7 +78,9 @@ func TestRekeyRehearsalExposesRetiringIDOnlyAfterProof(t *testing.T) {
 
 func TestRekeyRehearsalUsesFreshAuthenticatorsAfterRestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		const secret = "JBSWY3DPEHPK3PXP"
+		authenticator := func(name string) string {
+			return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString([]byte("test-" + name))
+		}
 		primary := strings.Repeat("b", 32)
 		initial := time.Now().Unix() / 30
 		var logins []string
@@ -88,10 +91,10 @@ func TestRekeyRehearsalUsesFreshAuthenticatorsAfterRestart(t *testing.T) {
 				require.Greater(t, time.Now().Unix()/30, initial)
 				var request object
 				require.NoError(t, json.NewDecoder(req.Body).Decode(&request))
-				want, err := totp(secret, time.Now())
+				name := str(request, "login_id")
+				want, err := totp(authenticator(name), time.Now())
 				require.NoError(t, err)
 				require.Equal(t, want, str(request, "mfa_code"))
-				name := str(request, "login_id")
 				logins = append(logins, name)
 				return response(200, fmt.Sprintf(`{"session":{"user_id":"%s","authentication_strength":"multi_factor"},"tokens":{"access_token":"%s-new"}}`, name, name)), nil
 			case "GET /api/v1/mfa/keys":
@@ -104,7 +107,7 @@ func TestRekeyRehearsalUsesFreshAuthenticatorsAfterRestart(t *testing.T) {
 		})
 		users := []string{"candidate-001", "academic-reader", "administrator"}
 		for _, name := range users {
-			r.state.Accounts[name] = &account{UserID: name, Username: name, MFASecret: secret, Token: "cached-session"}
+			r.state.Accounts[name] = &account{UserID: name, Username: name, MFASecret: authenticator(name), Token: "cached-session"}
 		}
 		require.NoError(t, r.verifyRehearsal(rotationRecord{Retiring: strings.Repeat("a", 32), Primary: primary}))
 		require.Equal(t, users, logins)

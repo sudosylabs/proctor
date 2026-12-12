@@ -45,7 +45,9 @@ rg -n '/api/v1/exams|operationId: createExam' server/openapi/fragments
 2. Add the complete OpenAPI path item. Every operation has exactly one tag from
    `base.yaml`, a summary, a substantive behavioral `description`, explicit
    `security`, `x-proctor-auth`, `x-proctor-error-codes`, and
-   `x-proctor-idempotency`.
+   `x-proctor-idempotency`. For `none`, the compiler adds the kernel error
+   `idempotency.not_supported` and supplies the shared 400 response if the
+   operation has no more specific one.
 3. Describe every parameter and the purpose of every request body. Every
    mutation needs a schema-valid synthetic media example or a reviewed
    executable-style `x-codeSamples` example; bodyless and multipart mutations

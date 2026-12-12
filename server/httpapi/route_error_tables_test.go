@@ -80,7 +80,7 @@ func routeOperationName(definition route.Endpoint) string {
 // the route's requirement implies, and the transport's own problem codes
 // (health, say), which no application code mints; a table may name them.
 func routeImpliedErrorCodes(definition route.Endpoint) []string {
-	implied := route.KernelErrorCodes(definition.Auth, definition.Method)
+	implied := definition.KernelErrorCodes()
 	for code := range route.ProblemStatuses() {
 		implied = append(implied, code)
 	}

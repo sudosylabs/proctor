@@ -43,6 +43,9 @@ const validFragment = `paths:
               schema:
                 $ref: "#/components/schemas/HealthResponse"
 components:
+  responses:
+    BadRequest:
+      description: Invalid request
   schemas:
     HealthResponse:
       type: object
@@ -63,7 +66,7 @@ func TestCompileDiscoversMergesAndValidatesFragments(t *testing.T) {
 	})
 	require.NoError(t, err)
 	text := string(compiled)
-	for _, expected := range []string{`"/health/live"`, `"HealthResponse"`, `"getHealthLive"`} {
+	for _, expected := range []string{`"/health/live"`, `"HealthResponse"`, `"getHealthLive"`, `"idempotency.not_supported"`, `"400"`, `"#/components/responses/BadRequest"`} {
 		require.Contains(t, text, expected)
 	}
 	compiledAgain, err := Compile(fstest.MapFS{

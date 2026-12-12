@@ -10277,7 +10277,7 @@
                 "id": "wj3drgzdpnf54rxf5d8qd3dqne",
                 "name": "northbridge"
               },
-              "password_minimum_length": 12,
+              "password_minimum_length": 15,
               "policy_revision": 4,
               "providers": [
                 {
@@ -19630,7 +19630,7 @@
         "additionalProperties": false,
         "properties": {
           "password": {
-            "description": "The new local password. It must meet the password rules and must not contain the username, the part of the email address before the @, or the person's name. When the server keeps a password history, it must not match a recent password.",
+            "description": "The new local password. It must meet the password rules and must not match the username, email address, the part before the @, or the person's name. When the server keeps a password history, it must not match a recent password.",
             "type": "string"
           }
         },
@@ -23838,7 +23838,7 @@
         "additionalProperties": false,
         "properties": {
           "password": {
-            "description": "The local password to add. It must meet the password rules and must not contain the username, the part of the email address before the @, or the person's name.",
+            "description": "The local password to add. It must meet the password rules and must not match the username, email address, the part before the @, or the person's name.",
             "type": "string"
           }
         },
@@ -34700,7 +34700,7 @@
         "additionalProperties": false,
         "properties": {
           "password": {
-            "description": "The new local password. It must meet the password rules and must not contain the username, the part of the email address before the @, or the person's name. When the server keeps a password history, it must not match a recent password.",
+            "description": "The new local password. It must meet the password rules and must not match the username, email address, the part before the @, or the person's name. When the server keeps a password history, it must not match a recent password.",
             "type": "string"
           },
           "token": {
@@ -35853,7 +35853,7 @@
             "type": "string"
           },
           "password": {
-            "description": "The new local password. It must meet the password rules and must not contain the username, the part of the email address before the @, or the person's name.",
+            "description": "The new local password. It must meet the password rules and must not match the username, email address, the part before the @, or the person's name.",
             "type": "string"
           },
           "username": {
@@ -46826,7 +46826,7 @@
     },
     "/api/v1/audits/exports": {
       "post": {
-        "description": "Queues a CSV or JSON Lines file of the audit Events the audit listing would show you for the same filters. Your audit visibility is frozen when you ask: with Institution-wide `audit.view` the file has every matching Event, and an Academic Unit auditor's file has the same redacted Events their listing shows. The request fixes Event identities in one database snapshot. Events committed later are excluded even when their timestamps precede the request. Retention can still remove a selected Event before the file is built. The file has the listing's fields under the listing's names, except `summary`, `actor` and `repeat`. Both formats flatten `resource` into `resource_type` and `resource_id`. It never has raw request parameters, earlier state or results. At most 100,000 Events fit in one export, and a larger selection is refused, so narrow the filters. The policy's export lifetime must be set to 1 to 7 days, and the expiry counts from the request. The request is audited. Poll the export to see when it is ready. Job viewers can also observe `job.changed` for `job_id`.",
+        "description": "Queues a CSV or JSON Lines file of the audit Events the audit listing would show you for the same filters. Your audit visibility is frozen when you ask: with Institution-wide `audit.view` the file has every matching Event, and an Academic Unit auditor's file has the same redacted Events their listing shows. The request fixes Event identities in one database snapshot. Each selected Event shows its values when the builder reads it. An attempt completed after selection remains in the file with its updated status. Events committed later are excluded even when their timestamps precede the request. Retention can still remove a selected Event before the file is built. The file has the listing's fields under the listing's names, except `summary`, `actor` and `repeat`. Both formats flatten `resource` into `resource_type` and `resource_id`. It never has raw request parameters, earlier state or results. At most 100,000 Events fit in one export, and a larger selection is refused, so narrow the filters. The policy's export lifetime must be set to 1 to 7 days, and the expiry counts from the request. The request is audited. Poll the export to see when it is ready. Job viewers can also observe `job.changed` for `job_id`.",
         "operationId": "createAuditExport",
         "parameters": [
           {
@@ -49445,7 +49445,7 @@
     },
     "/api/v1/authentication-methods/password/change": {
       "post": {
-        "description": "Replaces the current User's local password. This works only when the Access Policy allows local sign-in and the interactive Session has passed two-step verification and has signed in or reauthenticated recently. The new password must meet the password rules. It must fit the configured length limits and must not be a common password or a simple pattern. It must not contain the username, the part of the email address before the @, or the person's name, and it must not match one of the account's recent passwords. The calling Session stays signed in. Every other Session of the User is revoked, outstanding password-reset links stop working, and the account's email address receives a password-changed notice.",
+        "description": "Replaces the current User's local password. This works only when the Access Policy allows local sign-in and the interactive Session has passed two-step verification and has signed in or reauthenticated recently. The new password must meet the password rules. It must fit the configured length limits and must not be a common password or a simple pattern. It must not match the username, email address, the part before the @, or the person's name, and it must not match one of the account's recent passwords. The calling Session stays signed in. Every other Session of the User is revoked, outstanding password-reset links stop working, and the account's email address receives a password-changed notice.",
         "operationId": "changePassword",
         "requestBody": {
           "$ref": "#/components/requestBodies/ChangePassword"

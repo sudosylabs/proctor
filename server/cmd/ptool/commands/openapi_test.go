@@ -44,6 +44,10 @@ tags:
       responses:
         "204":
           description: The process is live.
+components:
+  responses:
+    BadRequest:
+      description: Invalid request.
 `)
 	output := filepath.Join(directory, "openapi.json")
 	var commandOutput bytes.Buffer

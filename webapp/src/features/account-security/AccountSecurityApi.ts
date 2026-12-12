@@ -6,6 +6,8 @@ import { readProblemValue } from "../../api/problem";
 import { isWireTimestamp } from "../../api/timestamp";
 
 export interface SecurityContext {
+  /** Older servers omit this, so the shell cannot safely join a profile. */
+  userID?: string;
   enabled: boolean;
   pending: boolean;
   pendingExpiresAt?: string;
@@ -177,6 +179,7 @@ function recoveryCodesResult(data: unknown, error: unknown, status: number): Rec
 
 function readSecurityContext(value: unknown): SecurityContext | undefined {
   if (!isRecord(value) || typeof value.enabled !== "boolean" || typeof value.pending !== "boolean" ||
+    (value.user_id !== undefined && !boundedText(value.user_id, 128)) ||
     !nonnegativeInteger(value.recovery_codes_remaining) ||
     !nonnegativeInteger(value.recovery_codes_total) ||
     !positiveInteger(value.recent_authentication_minutes) ||
@@ -191,6 +194,7 @@ function readSecurityContext(value: unknown): SecurityContext | undefined {
     return undefined;
   }
   return {
+    ...(value.user_id === undefined ? {} : { userID: value.user_id as string }),
     enabled: value.enabled, pending: value.pending,
     recoveryCodesRemaining: value.recovery_codes_remaining,
     recoveryCodesTotal: value.recovery_codes_total,

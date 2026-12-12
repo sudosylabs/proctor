@@ -1,12 +1,13 @@
 // Copyright (c) 2026 Sudosy Labs. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import type {
   AuthenticatorSetup, SecurityActions, SecurityContext, SecurityContextResult, SecurityFailure,
 } from "../../features/account-security/AccountSecurityApi";
-import { formatMinutes, minutesUntil, useProviderName } from "../../features/account-security/presentation";
+import { formatMinutes, useMinutesUntil, useProviderName } from "../../features/account-security/presentation";
+import { useSecurityView } from "../../features/account-security/useSecurityView";
 import { formatDate } from "../../i18n/dateTime";
 import { message } from "../../i18n/messages";
 import { richMessage } from "../../i18n/richMessage";
@@ -44,25 +45,12 @@ export function AccountSecurityContent({ actions, loading, onRefresh, state }: {
   const [failure, setFailure] = useState<SecurityFailure>();
   const [focusHeading, setFocusHeading] = useState(false);
   const [announcement, setAnnouncement] = useState("");
-  const viewGeneration = useRef(0);
-  const providerName = useProviderName(state.kind === "ready" ? state.context.authenticationProviderID : undefined);
-
-  useEffect(() => {
-    function discardSensitiveView() {
-      viewGeneration.current += 1;
-      setTask({ kind: "status" }); setFailure(undefined); setPending(false);
-    }
-    function restore(event: PageTransitionEvent) {
-      if (event.persisted) { discardSensitiveView(); onRefresh(); }
-    }
-    window.addEventListener("pagehide", discardSensitiveView);
-    window.addEventListener("pageshow", restore);
-    return () => {
-      viewGeneration.current += 1;
-      window.removeEventListener("pagehide", discardSensitiveView);
-      window.removeEventListener("pageshow", restore);
-    };
-  }, [onRefresh]);
+  const status = state.kind === "ready" ? state.context : undefined;
+  const providerName = useProviderName(status?.authenticationProviderID);
+  const viewGeneration = useSecurityView(status?.userID, onRefresh, () => {
+    setTask({ kind: "status" }); setFailure(undefined); setPending(false); setAnnouncement("");
+  });
+  const minutes = useMinutesUntil(task.kind === "setup" ? task.setup.expiresAt : status?.pendingExpiresAt);
 
   function changeTask(next: Task) {
     setFailure(undefined);
@@ -157,7 +145,7 @@ export function AccountSecurityContent({ actions, loading, onRefresh, state }: {
     </>;
   }
 
-  const context = state.kind === "ready" ? state.context : undefined;
+  const context = status?.pending && minutes === 0 ? { ...status, pending: false } : status;
   const content = taskCopy(task);
   const feedback = <>
     <SecurityFeedback failure={failure} />
@@ -198,7 +186,7 @@ export function AccountSecurityContent({ actions, loading, onRefresh, state }: {
           <FormGroup as="section" number={2} headingID="authenticator-step-code"
             heading={message("webapp.security.setup.step.code")}>
             <SecurityCodeForm pending={pending} onSubmit={activate} enrollment cancel={cancel}
-              describedBy="authenticator-setup-expiry" deadline={setupDeadline(task.setup.expiresAt)} />
+              describedBy="authenticator-setup-expiry" deadline={setupDeadline(minutes ?? 0)} />
           </FormGroup>
         </div>
         {feedback}
@@ -256,8 +244,7 @@ export function AccountSecurityContent({ actions, loading, onRefresh, state }: {
   );
 }
 
-function setupDeadline(expiresAt: string): string {
-  const minutes = minutesUntil(expiresAt);
+function setupDeadline(minutes: number): string {
   return minutes === 0
     ? message("webapp.security.setup.expired")
     : message("webapp.security.setup.expires", { Duration: formatMinutes(minutes) });

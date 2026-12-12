@@ -19,9 +19,9 @@ const actions: SecurityActions = {
 
 export function AccountSecurityPage() {
   const resource = useAsyncResource<SecurityContextResult>(requestSecurityContext, { kind: "unavailable" });
-  const ordinarySession = resource.value.kind === "ready" &&
-    !resource.value.context.recoveryRequired && !resource.value.context.enrollmentRequired;
-  const name = useSignedInName(ordinarySession);
+  const context = !resource.loading && resource.value.kind === "ready" ? resource.value.context : undefined;
+  const ordinarySession = context && !context.recoveryRequired && !context.enrollmentRequired;
+  const name = useSignedInName(context);
   return (
     <AccessPageShell skipLabel={message("webapp.security.skip_to_main")}
       signedIn={ordinarySession ? { name, signOut: <SecuritySignOut signOut={actions.signOut} /> } : undefined}>

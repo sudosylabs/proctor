@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Sudosy Labs. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { sharedPublicAccessDiscovery } from "../../auth/PublicAccessDiscovery";
 
@@ -15,6 +15,29 @@ export function formatMinutes(minutes: number): string {
 /** Whole minutes left until `deadline`, rounded up; zero once it has passed. */
 export function minutesUntil(deadline: string, now = Date.now()): number {
   return Math.max(0, Math.ceil((Date.parse(deadline) - now) / 60_000));
+}
+
+/** Update exactly when the displayed minute changes, including expiration. */
+export function useMinutesUntil(deadline: string | undefined): number | undefined {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (deadline === undefined) return;
+    const expires = Date.parse(deadline);
+    let timer: number | undefined;
+    function tick() {
+      window.clearTimeout(timer);
+      setTick((tick) => tick + 1);
+      const remaining = expires - Date.now();
+      if (remaining > 0) timer = window.setTimeout(tick, remaining % 60_000 || 60_000);
+    }
+    tick();
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [deadline]);
+  return deadline === undefined ? undefined : minutesUntil(deadline);
 }
 
 /** Groups a base32 setup key in fours so it can be read and typed. */

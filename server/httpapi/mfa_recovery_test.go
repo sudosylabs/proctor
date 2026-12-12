@@ -156,6 +156,7 @@ func TestMFAStatusResponseMapsPasswordRecoveryAndRecentWindow(t *testing.T) {
 	body := read(local, map[model.UserID]*model.PasswordCredential{local.UserID: {
 		ID: model.NewPasswordCredentialID(), UserID: local.UserID, PasswordChangedAt: time.Date(2026, 7, 1, 9, 30, 0, 0, time.UTC),
 	}}, enrolled, 15*time.Minute+59*time.Second)
+	require.Contains(t, body, `"user_id":"`+local.UserID.String()+`"`)
 	require.Contains(t, body, `"enabled":true`)
 	require.Contains(t, body, `"can_raise_strength":false`)
 	require.Contains(t, body, `"recently_authenticated":true`)
@@ -173,6 +174,7 @@ func TestMFAStatusResponseMapsPasswordRecoveryAndRecentWindow(t *testing.T) {
 	// second factor, reports none of their details.
 	external := model.Principal{UserID: model.NewUserID(), SessionID: model.NewSessionID(), CredentialID: model.PrincipalCredentialID(model.NewID()), CredentialType: model.CredentialSessionAccess, AuthenticationMethod: "oidc", AuthenticationProviderID: "campus", ExternalIdentityID: model.NewExternalIdentityID(), AuthenticationStrength: model.AuthenticationSingleFactor, ClientType: model.SessionClientWeb, AuthenticatedAt: authenticatedAt.Add(-time.Hour)}
 	body = read(external, map[model.UserID]*model.PasswordCredential{}, newAccountMFA(newAccountSessions()), 30*time.Second)
+	require.Contains(t, body, `"user_id":"`+external.UserID.String()+`"`)
 	require.Contains(t, body, `"recently_authenticated":false`)
 	require.NotContains(t, body, "password_changed_at")
 	require.NotContains(t, body, "recently_authenticated_until")

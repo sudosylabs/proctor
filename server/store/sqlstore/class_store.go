@@ -436,6 +436,12 @@ func (s SQLClassStore) Archive(ctx context.Context, input *store.ClassArchive) (
 	)
 }
 
+// A relationship blocks archival while active or scheduled. For a valid
+// half-open interval this means its end is still ahead or absent. A
+// cancelled future grant has an empty interval and blocks nothing.
+const academicArchiveDependency = `archived_at IS NULL
+	AND (end_at IS NULL OR (end_at > start_at AND end_at > ?))`
+
 func (s SQLClassStore) archiveClass(
 	ctx context.Context,
 	id model.ClassID,
@@ -460,28 +466,34 @@ func (s SQLClassStore) archiveClass(
 
 		var row classRow
 		query := s.classesQuery.Where(sq.Eq{"classes.id": id, "classes.archived_at": nil})
-		if err := tx.GetBuilder(ctx, &row, query); err != nil {
+		if err := tx.GetBuilder(ctx, &row, query.Suffix("FOR UPDATE")); err != nil {
 			return nil, translateError("class", id.String(), err)
 		}
 		if err := requireAcademicRevision("class", expectedRevision, row.Revision); err != nil {
 			return nil, err
 		}
 
+		decisionAt, clockErr := databaseWallTime(ctx, tx)
+		if clockErr != nil {
+			return nil, fmt.Errorf("read academic archive decision time: %w", clockErr)
+		}
 		var dependent bool
 		if err := tx.Get(ctx, &dependent, `SELECT EXISTS (
 				SELECT 1
 				FROM class_members
 				WHERE class_id = ?
-					AND archived_at IS NULL
-					AND end_at IS NULL
+					AND `+academicArchiveDependency+`
 				UNION ALL
 				SELECT 1
 				FROM role_bindings
 				WHERE scope_type = 'class'
 					AND scope_id = ?
-					AND archived_at IS NULL
-					AND end_at IS NULL
-			)`, id, id); err != nil {
+					AND `+academicArchiveDependency+`
+				UNION ALL
+				SELECT 1
+				FROM exam_sittings
+				WHERE class_id = ? AND state IN ('scheduled', 'open', 'paused', 'closing')
+			)`, id, decisionAt, id, decisionAt, id); err != nil {
 			return nil, fmt.Errorf("check class archive dependencies: %w", err)
 		}
 

@@ -513,6 +513,10 @@ func (s SQLAcademicUnitStore) archiveAcademicUnit(
 			return nil, requireErr
 		}
 
+		decisionAt, clockErr := databaseWallTime(ctx, tx)
+		if clockErr != nil {
+			return nil, fmt.Errorf("read academic archive decision time: %w", clockErr)
+		}
 		var dependent bool
 		if getErr := tx.Get(ctx, &dependent, `
 			SELECT EXISTS (
@@ -529,16 +533,14 @@ func (s SQLAcademicUnitStore) archiveAcademicUnit(
 				SELECT 1
 				FROM academic_unit_members
 				WHERE academic_unit_id = ?
-					AND archived_at IS NULL
-					AND end_at IS NULL
+					AND `+academicArchiveDependency+`
 				UNION ALL
 				SELECT 1
 				FROM role_bindings
 				WHERE scope_type = 'academic_unit'
 					AND scope_id = ?
-					AND archived_at IS NULL
-					AND end_at IS NULL
-			)`, id, id, id, id); getErr != nil {
+					AND `+academicArchiveDependency+`
+			)`, id, id, id, decisionAt, id, decisionAt); getErr != nil {
 			return nil, fmt.Errorf("check academic unit archive dependencies: %w", getErr)
 		}
 

@@ -430,13 +430,17 @@ func (s SQLAcademicPeriodStore) archiveAcademicPeriod(
 
 		var row academicPeriodRow
 		query := s.academicPeriodsQuery.Where(sq.Eq{"academic_periods.id": id, "academic_periods.archived_at": nil})
-		if err := tx.GetBuilder(ctx, &row, query); err != nil {
+		if err := tx.GetBuilder(ctx, &row, query.Suffix("FOR UPDATE")); err != nil {
 			return nil, translateError("academic_period", id.String(), err)
 		}
 		if err := requireAcademicRevision("academic_period", expectedRevision, row.Revision); err != nil {
 			return nil, err
 		}
 
+		decisionAt, clockErr := databaseWallTime(ctx, tx)
+		if clockErr != nil {
+			return nil, fmt.Errorf("read academic archive decision time: %w", clockErr)
+		}
 		var dependent bool
 		if err := tx.Get(ctx, &dependent, `SELECT EXISTS (
 				SELECT 1
@@ -447,8 +451,8 @@ func (s SQLAcademicPeriodStore) archiveAcademicPeriod(
 				SELECT 1
 				FROM class_members
 				WHERE academic_period_id = ?
-					AND archived_at IS NULL
-			)`, id, id); err != nil {
+					AND `+academicArchiveDependency+`
+			)`, id, id, decisionAt); err != nil {
 			return nil, fmt.Errorf("check academic period archive dependencies: %w", err)
 		}
 

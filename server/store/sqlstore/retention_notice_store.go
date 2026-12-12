@@ -187,15 +187,15 @@ func (s *SQLRetentionStore) CompleteNotice(ctx context.Context, input *store.Ret
 				return false, store.NewErrInvalidInput("retention_notice", "mail", nil)
 			}
 
-			if err := validateRecoveryMail(p.Occurrence, p.Delivery, p.Job); err != nil {
+			if err = validateRecoveryMail(p.Occurrence, p.Delivery, p.Job); err != nil {
 				return false, err
 			}
 
-			keyID, err := mailPayloadKeyID(p.Delivery.EncryptedPayload)
-			if err != nil {
-				return false, err
+			keyID, keyErr := mailPayloadKeyID(p.Delivery.EncryptedPayload)
+			if keyErr != nil {
+				return false, keyErr
 			}
-			if err := insertRecoveryMail(ctx, tx, p.Occurrence, p.Delivery, p.Job, keyID); err != nil {
+			if err = insertRecoveryMail(ctx, tx, p.Occurrence, p.Delivery, p.Job, keyID); err != nil {
 				return false, err
 			}
 

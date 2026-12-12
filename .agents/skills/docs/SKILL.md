@@ -66,8 +66,11 @@ edited handbook: plain, specific and short.
   record.
 - **Screenshots:** they use seeded synthetic data, the light theme, reduced
   motion, `en`, `UTC` and 100% scale. Keep an unstable UI prose-only.
-- **Licence status:** an original asset stays `license.status: pending` until
-  the documentation licence is decided. Don't publish the site before then.
+- **Licence status:** original Proctor diagrams and screenshots follow the
+  AGPL-3.0-only documentation licence in `LICENSING.md`. Record the licence
+  for each asset. Leave uncertain rights pending and run
+  `npm run validate:publication` before publishing. Any pending asset blocks
+  publication.
 
 ## Commands
 

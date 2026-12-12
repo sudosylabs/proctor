@@ -33,12 +33,12 @@ func TestCheckNewPasswordRejectsEachPolicyViolationWithItsOwnCode(t *testing.T) 
 		{name: "keyboard row", password: "QWERTYUIOP", code: "authentication.password.pattern_invalid"},
 		{name: "reversed keyboard row", password: "lkjhgfdsa", code: "authentication.password.pattern_invalid"},
 		{name: "common password in any case", password: "BaseBall1234", code: "authentication.password.common_invalid"},
-		{name: "common password with digits and symbols", password: "sunshine2026!!", code: "authentication.password.common_invalid"},
+		{name: "common password with digits and symbols", password: "sunshine12345678!", code: "authentication.password.common_invalid"},
 		{name: "username", password: "ada.lovelace", code: "authentication.password.identity_invalid"},
-		{name: "username inside", password: "my-AdaLovelace-key", code: "authentication.password.identity_invalid"},
-		{name: "email local part", password: "Countess-of-numbers", code: "authentication.password.identity_invalid"},
-		{name: "display name", password: "adabyron-engine-1843", code: "authentication.password.identity_invalid"},
-		{name: "full name", password: "augusta king rules", code: "authentication.password.identity_invalid"},
+		{name: "username with separators", password: "Ada-Lovelace!", code: "authentication.password.identity_invalid"},
+		{name: "email local part", password: "Countess", code: "authentication.password.identity_invalid"},
+		{name: "display name", password: "ada byron", code: "authentication.password.identity_invalid"},
+		{name: "full name", password: "augusta king", code: "authentication.password.identity_invalid"},
 		{name: "invalid UTF-8", password: string([]byte{0xff, 0xfe, 0xfd}), code: "authentication.password.invalid"},
 	}
 	for _, tc := range cases {
@@ -65,6 +65,16 @@ func TestCheckNewPasswordAcceptsOrdinaryPassphrases(t *testing.T) {
 			require.NoError(t, CheckNewPassword(password, identity))
 		})
 	}
+}
+
+func TestPasswordChecksUseTheWholeCandidate(t *testing.T) {
+	identity := PasswordIdentity{Username: "ada.lovelace", Email: "countess+exams@example.edu", DisplayName: "Ada Byron", FirstName: "Augusta", LastName: "King"}
+	for _, candidate := range []string{"my-AdaLovelace-key", "countess-of-numbers", "adabyron-engine-1843", "augusta king rules",
+		"sunshine through the window", "sunshine-570362853-!!"} {
+		require.NoError(t, CheckNewPassword(candidate, identity))
+	}
+	err := CheckNewPassword("Countess+exams@example.edu", identity)
+	require.Equal(t, "authentication.password.identity_invalid", apperror.CodeOf(err, ""))
 }
 
 func TestPasswordIdentityOfProjectsTheAccountAttributes(t *testing.T) {

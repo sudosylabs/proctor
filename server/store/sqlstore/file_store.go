@@ -1114,7 +1114,7 @@ func publishProfilePictureRevision(
 
 	for index := range renditions {
 		r := &renditions[index]
-		if _, err := tx.Exec(
+		if _, err = tx.Exec(
 			ctx,
 			`INSERT INTO file_renditions (
 				id, file_revision_id, created_at, name, media_type, size_bytes, width, height,

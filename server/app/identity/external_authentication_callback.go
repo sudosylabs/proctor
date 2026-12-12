@@ -128,6 +128,12 @@ func (s *Service) completeExternalCallback(
 		Callback:    callback,
 	})
 	if err != nil {
+		// A browser-bound sign-in denial has already been audited. Send
+		// the user back to their sign-in options without provider details.
+		if state.Purpose == model.ExternalAuthenticationPurposeLogin &&
+			state.ClientType == model.SessionClientWeb && errors.Is(err, ErrExternalAuthorizationDenied) {
+			return &model.ExternalAuthenticationCompletion{ReturnTo: "/login#external_login=failed"}, nil
+		}
 		return nil, err
 	}
 	if state.Purpose == model.ExternalAuthenticationPurposeReauthenticate {

@@ -23,7 +23,7 @@ import (
 // requestScreenClipRequest asks for a range of the candidate's recorded
 // screen: from_session_start with an end, or a start and an end.
 type requestScreenClipRequest struct {
-	FromSessionStart bool   `json:"from_session_start"`
+	FromSessionStart *bool  `json:"from_session_start"`
 	Start            string `json:"start,omitempty"`
 	End              string `json:"end"`
 	Reason           string `json:"reason"`
@@ -125,9 +125,11 @@ func (b requestScreenClipRequest) screenClipRange() (model.ScreenClipRange, erro
 		return model.ScreenClipRange{}, errors.New("end must be an RFC 3339 instant")
 	}
 	switch {
-	case b.FromSessionStart && b.Start == "":
+	case b.FromSessionStart == nil:
+		return model.ScreenClipRange{}, errors.New("from_session_start is required")
+	case *b.FromSessionStart && b.Start == "":
 		return model.ScreenClipRange{FromSessionStart: true, End: end}, nil
-	case !b.FromSessionStart && b.Start != "":
+	case !*b.FromSessionStart && b.Start != "":
 		begin, parseErr := model.ParseRFC3339(b.Start)
 		if parseErr != nil {
 			return model.ScreenClipRange{}, errors.New("start must be an RFC 3339 instant")

@@ -24,7 +24,7 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// Lock order: the notification row, then the inbox advisory locks of every
+// Lock order: projection group when needed, notification row, then the inbox advisory locks of every
 // affected user in user ID order. A reader write takes only its own inbox
 // lock. Each inbox lock is held from the first change sequence value until
 // commit, so one user's change values commit in order and a client that
@@ -101,9 +101,29 @@ func (s *SQLNotificationStore) Publish(ctx context.Context, input *store.Notific
 }
 
 func publishNotification(ctx context.Context, tx *sqlxTxWrapper, input *store.NotificationPublication, onIncrease bool) (*store.NotificationChange, error) {
+	kind := input.Notification.Kind
+	if kind == model.NotificationRoleChanged || kind == model.NotificationMailDeliveryFailing {
+		// Serialize the state check even before the first publication,
+		// when there is no open notification row to lock yet.
+		if err := lockAdvisory(ctx, tx, advisoryLockKey("notification-state", input.Notification.GroupKey)); err != nil {
+			return nil, err
+		}
+	}
 	open, err := lockOpenNotification(ctx, tx, input.Notification.GroupKey)
 	if err != nil {
 		return nil, err
+	}
+	if kind == model.NotificationRoleChanged {
+		current, checkErr := currentRoleNotification(ctx, tx, input.Notification, open)
+		if checkErr != nil || !current {
+			return &store.NotificationChange{}, checkErr
+		}
+	}
+	if kind == model.NotificationMailDeliveryFailing {
+		failing, checkErr := mailFailing(ctx, tx)
+		if checkErr != nil || !failing {
+			return &store.NotificationChange{}, checkErr
+		}
 	}
 	now, err := databaseWallTime(ctx, tx)
 	if err != nil {
@@ -167,6 +187,25 @@ func publishNotification(ctx context.Context, tx *sqlxTxWrapper, input *store.No
 		return nil, err
 	}
 	return &store.NotificationChange{NotificationID: open.ID, Changed: cursors}, nil
+}
+
+// A binding is never reopened. In particular, delivery of the original
+// grant after its ending must not change the message or make it unread.
+func currentRoleNotification(ctx context.Context, tx *sqlxTxWrapper, proposed model.Notification, open *model.Notification) (bool, error) {
+	ended := proposed.Params["change"] == "ended"
+	if !ended && open != nil && open.Params["change"] == "ended" {
+		return false, nil
+	}
+	var current bool
+	err := tx.Get(ctx, &current, `SELECT EXISTS (
+		SELECT 1 FROM role_bindings WHERE id=? AND role_id=? AND
+			CASE WHEN ? THEN end_at IS NOT NULL OR archived_at IS NOT NULL
+			ELSE archived_at IS NULL AND (end_at IS NULL OR (end_at>start_at AND end_at>`+sqlClockNow+`)) END
+	)`, proposed.SubjectID, proposed.Params["role_id"], ended, tx.clock().offsetMicroseconds())
+	if err != nil {
+		return false, fmt.Errorf("recheck role notification: %w", err)
+	}
+	return current, nil
 }
 
 func validateNotificationPublication(input *store.NotificationPublication) error {
@@ -335,6 +374,14 @@ func resolveNotification(ctx context.Context, tx *sqlxTxWrapper, groupKey string
 	if err != nil || open == nil {
 		return &store.NotificationChange{}, err
 	}
+	if open.Kind == model.NotificationMailDeliveryFailing {
+		// The recovery task may have observed healthy mail before a newer
+		// failure was published. Recheck while holding the open row.
+		failing, checkErr := mailFailing(ctx, tx)
+		if checkErr != nil || failing {
+			return &store.NotificationChange{}, checkErr
+		}
+	}
 	changed, err := resolveNotifications(ctx, tx, []model.NotificationID{open.ID})
 	if err != nil {
 		return nil, err
@@ -417,17 +464,24 @@ func (s *SQLNotificationStore) ListInbox(ctx context.Context, query store.Notifi
 	}
 	return executeSQLTransaction(ctx, s.GetMaster().Begin, rawSQLTransactionPolicy[*store.NotificationInboxPage](false, nil),
 		func(ctx context.Context, tx *sqlxTxWrapper) (*store.NotificationInboxPage, error) {
-			sqlQuery, args := notificationInboxQuery(query)
-			items, err := selectNotificationItems(ctx, tx, sqlQuery, args...)
-			if err != nil {
-				return nil, err
-			}
-			state, err := inboxState(ctx, tx, query.UserID)
-			if err != nil {
-				return nil, err
-			}
-			return &store.NotificationInboxPage{Items: items, Unread: state.Unread, SyncCursor: state.SyncCursor}, nil
+			return readInboxSnapshot(ctx, tx, query)
 		})
+}
+
+func readInboxSnapshot(ctx context.Context, tx sqlxExecutor, query store.NotificationInboxQuery) (*store.NotificationInboxPage, error) {
+	if _, err := tx.Exec(ctx, `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`); err != nil {
+		return nil, fmt.Errorf("start notification inbox snapshot: %w", err)
+	}
+	sqlQuery, args := notificationInboxQuery(query)
+	items, err := selectNotificationItems(ctx, tx, sqlQuery, args...)
+	if err != nil {
+		return nil, err
+	}
+	state, err := inboxState(ctx, tx, query.UserID)
+	if err != nil {
+		return nil, err
+	}
+	return &store.NotificationInboxPage{Items: items, Unread: state.Unread, SyncCursor: state.SyncCursor}, nil
 }
 
 // notificationInboxQuery reads a page of undismissed items. The inbox index
@@ -828,10 +882,14 @@ func (s *SQLNotificationStore) ListExpiringTokens(
 }
 
 func (s *SQLNotificationStore) MailFailing(ctx context.Context) (bool, error) {
+	return mailFailing(ctx, s.GetMaster())
+}
+
+func mailFailing(ctx context.Context, db sqlxExecutor) (bool, error) {
 	var failing bool
 	// Each newest-of-state lookup is one step down the terminal retention
 	// index; a delivery's update time is when it finished.
-	if err := s.GetMaster().Get(ctx, &failing, `SELECT COALESCE(
+	if err := db.Get(ctx, &failing, `SELECT COALESCE(
 		(SELECT max(updated_at) FROM mail_deliveries WHERE state = ?) >
 		COALESCE((SELECT max(updated_at) FROM mail_deliveries WHERE state = ?), '-infinity'::timestamptz),
 		false)`, string(model.MailDeliveryFailed), string(model.MailDeliveryAccepted)); err != nil {

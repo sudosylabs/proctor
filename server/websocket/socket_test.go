@@ -30,6 +30,41 @@ import (
 // through pongWait or writeWait without waiting for them.
 func newSocketPair(t testing.TB) (*gorilla.Conn, *testPeer) {
 	t.Helper()
+	socket, peer := openSocketPair(t, &Hub{})
+	t.Cleanup(func() {
+		_ = peer.conn.Close()
+		_ = socket.Close()
+	})
+	return socket, peer
+}
+
+func BenchmarkWebSocketUpgrade(b *testing.B) {
+	hub := &Hub{}
+	b.ReportAllocs()
+	for b.Loop() {
+		socket, peer := openSocketPair(b, hub)
+		_ = peer.conn.Close()
+		_ = socket.Close()
+	}
+}
+
+func BenchmarkWebSocketLargeFrame(b *testing.B) {
+	socket, peer := newSocketPair(b)
+	socket.SetReadLimit(MaxMessageBytes)
+	payload := make([]byte, MaxMessageBytes)
+	b.ReportAllocs()
+	b.SetBytes(MaxMessageBytes)
+	for b.Loop() {
+		go func() { _ = peer.write(gorilla.BinaryMessage, payload) }()
+		_, received, err := socket.ReadMessage()
+		if err != nil || len(received) != len(payload) {
+			b.Fatalf("read %d bytes: %v", len(received), err)
+		}
+	}
+}
+
+func openSocketPair(t testing.TB, hub *Hub) (*gorilla.Conn, *testPeer) {
+	t.Helper()
 	serverEnd, clientEnd := net.Pipe()
 	upgraded := make(chan *gorilla.Conn, 1)
 	failed := make(chan error, 1)
@@ -40,8 +75,7 @@ func newSocketPair(t testing.TB) (*gorilla.Conn, *testPeer) {
 			failed <- err
 			return
 		}
-		upgrader := gorilla.Upgrader{ReadBufferSize: MaxMessageBytes, WriteBufferSize: MaxMessageBytes,
-			CheckOrigin: func(*http.Request) bool { return true }}
+		upgrader := hub.upgrader(new(int))
 		socket, err := upgrader.Upgrade(&hijackedResponse{conn: serverEnd,
 			buffered: bufio.NewReadWriter(reader, bufio.NewWriter(serverEnd))}, request, nil)
 		if err != nil {
@@ -66,10 +100,6 @@ func newSocketPair(t testing.TB) (*gorilla.Conn, *testPeer) {
 	case err = <-failed:
 		require.NoError(t, err, "upgrade the server end")
 	}
-	t.Cleanup(func() {
-		_ = clientEnd.Close()
-		_ = socket.Close()
-	})
 	return socket, peer
 }
 

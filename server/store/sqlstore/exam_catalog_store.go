@@ -340,7 +340,6 @@ func validateExamListOptions(options store.ExamListOptions) error {
 		!options.Visibility.ActorUserID.IsValid() ||
 		hasOrdinary && options.Visibility.OrdinaryMembershipAt.IsZero() ||
 		(options.BeforeUpdatedAt.IsZero() != options.BeforeExamID.IsZero()) ||
-		len(options.Visibility.OrdinaryAcademicUnitRootIDs)+len(options.Visibility.OverrideAcademicUnitRootIDs) > 256 ||
 		!validVisibilityIDs(options.Visibility.OrdinaryAcademicUnitRootIDs) ||
 		!validVisibilityIDs(options.Visibility.OverrideAcademicUnitRootIDs) {
 		return store.NewErrInvalidInput("exam", "list_options", nil)

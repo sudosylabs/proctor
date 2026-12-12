@@ -117,3 +117,19 @@ func TestFailingMailIsReportedOnlyWhileTheNewestDeliveryFailed(t *testing.T) {
 	require.NoError(t, recovery.Run(t.Context()))
 	require.Equal(t, []string{mailFailingGroup}, inbox.resolved)
 }
+
+func TestHostResolutionRetriesAfterAnUncertainWrite(t *testing.T) {
+	t.Parallel()
+	for _, reported := range []bool{false, true} {
+		inbox := &fakeInbox{resolveErr: context.DeadlineExceeded}
+		service, _ := newTestService(t, inbox, accesstest.Options{})
+		hosts := &fakeHosts{statuses: []environment.HostStatus{{HostReport: environment.HostReport{Name: "runner"}, Reachable: true}}}
+		watcher := service.hostWatcherTask(hosts).Runner.(*hostWatcher)
+		watcher.seen["runner"], watcher.reported["runner"] = reported, reported
+		require.ErrorIs(t, watcher.Run(t.Context()), context.DeadlineExceeded)
+		inbox.resolveErr = nil
+		require.NoError(t, watcher.Run(t.Context()))
+		require.NoError(t, watcher.Run(t.Context()))
+		require.Equal(t, []string{hostGroup("runner"), hostGroup("runner")}, inbox.resolved)
+	}
+}

@@ -72,6 +72,7 @@ type Dependencies struct {
 	SettingsSealer             *settings.SettingsSealer
 	Store                      store.Catalog
 	Cache                      identity.AuthenticationCache
+	CurrentMailPreparation     mail.CurrentPreparation
 	MailDeliverySender         mail.Sender
 	MailTemplateRenderer       *mail.TemplateRenderer
 	MailDeliveryRecorder       mail.DeliveryRecorder

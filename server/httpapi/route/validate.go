@@ -155,7 +155,7 @@ func validateDeclaredKernelCodes(resources []Resource) error {
 	var problems []string
 	for _, resource := range resources {
 		for _, route := range resource.Endpoints {
-			kernel := KernelErrorCodes(route.Auth, route.Method)
+			kernel := route.KernelErrorCodes()
 			for _, code := range route.Errors {
 				// request.invalid is also every decoding operation's own code.
 				if code != "request.invalid" && slices.Contains(kernel, code) {

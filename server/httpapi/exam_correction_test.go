@@ -169,6 +169,50 @@ func TestExamSittingCorrectionHTTPAppliesCompleteOrderedManifestAndKeepsReasonPr
 	require.Equal(t, `["browser","submission","workspace"]`, string(payload["affected_capabilities"]))
 }
 
+func TestExamSittingCorrectionHTTPPublishedLimits(t *testing.T) {
+	t.Parallel()
+	contract := publishedOperation(t, http.MethodPost, "/api/v1/exams/{exam_id}/sittings/{exam_sitting_id}/corrections")
+	for _, test := range []struct {
+		name     string
+		count    int
+		conflict string
+		status   int
+		code     string
+	}{
+		{"above default", 11, "", http.StatusCreated, ""},
+		{"frozen at ten", 11, "exam_correction_resource_limit", http.StatusConflict, "exam.resource.limit"},
+		{"above global ceiling", 101, "", http.StatusBadRequest, "request.invalid"},
+		{"thirty-third correction", 11, "exam_correction_limit", http.StatusConflict, "exam.sitting.correction.limit"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f, api := newCorrectionAPI(t)
+			if test.conflict != "" {
+				f.correctionStore.applyErr = store.NewErrConflict("exam_correction", test.conflict, nil)
+			}
+			items := make([]string, test.count)
+			for i := range items {
+				items[i] = fmt.Sprintf(`{"resource_id":"%s","display_name":"Reference %d","description_markdown":""}`, model.NewExamResourceID(), i)
+			}
+			body := fmt.Sprintf(`{"expected_revision":7,"expected_current_revision_id":"%s","instructions_markdown":"New instructions","candidate_summary":"Instructions changed.","affected_capabilities":["submission","workspace"],"acknowledgement_required":true,"reason":"Clarify instructions","resources":[%s]}`, f.sitting.ExamRevisionID, strings.Join(items, ","))
+			schemaErr := contract.requestError(t, body)
+			request := newJSONRequest(http.MethodPost, examSittingCorrectionBasePath(f)+"/corrections", strings.NewReader(body))
+			request.Header.Set("Authorization", "Bearer credential")
+			request.Header.Set("Idempotency-Key", "apply-correction-once")
+			response := httptest.NewRecorder()
+			api.ServeHTTP(response, request)
+			contract.checkResponse(t, response, test.status, test.code)
+			if test.status == http.StatusBadRequest {
+				require.Error(t, schemaErr)
+				require.Empty(t, f.correctionStore.applications)
+			} else {
+				require.NoError(t, schemaErr)
+				require.Len(t, f.correctionStore.applications, 1)
+				require.Len(t, f.correctionStore.applications[0].Resources, test.count)
+			}
+		})
+	}
+}
+
 func TestExamSittingCorrectionHTTPRejectsPaddedPrivateReasonBeforeApplication(t *testing.T) {
 	t.Parallel()
 	f, httpAPI := newCorrectionAPI(t)

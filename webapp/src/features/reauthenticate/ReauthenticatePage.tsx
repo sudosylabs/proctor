@@ -17,8 +17,8 @@ export function ReauthenticatePage({ task = "security", externalProofFailed = fa
   externalProofFailed?: boolean;
 }) {
   const resource = useAsyncResource<SecurityContextResult>(requestSecurityContext, { kind: "unavailable" });
-  const context = resource.value.kind === "ready" ? resource.value.context : undefined;
-  const name = useSignedInName(context !== undefined && !context.recoveryRequired && !context.enrollmentRequired);
+  const context = !resource.loading && resource.value.kind === "ready" ? resource.value.context : undefined;
+  const name = useSignedInName(context);
   const providerName = useProviderName(context?.authenticationProviderID);
   return (
     <AccessPageShell skipLabel={message("webapp.security.skip_to_main")} signedIn={name === undefined ? undefined : { name }}>

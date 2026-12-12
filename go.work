@@ -18,7 +18,7 @@ use (
 replace google.golang.org/genproto => google.golang.org/genproto v0.0.0-20260928230214-8a89bd6388cc
 
 replace (
-	github.com/sudosylabs/proctor/packages/cache v0.0.0-20261208211756-2e0f6eae03ca => ./packages/cache
-	github.com/sudosylabs/proctor/packages/mail v0.0.0-20261208213732-dccb0441c4dd => ./packages/mail
-	github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261211001824-a926d4e5cef0 => ./packages/vfs
+	github.com/sudosylabs/proctor/packages/cache v0.0.0-20261212035633-303db15b7696 => ./packages/cache
+	github.com/sudosylabs/proctor/packages/mail v0.0.0-20261212035633-303db15b7696 => ./packages/mail
+	github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261212035633-303db15b7696 => ./packages/vfs
 )

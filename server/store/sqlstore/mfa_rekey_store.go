@@ -49,12 +49,14 @@ type mfaRekeyResultDocument struct {
 }
 
 // requireMFASecretPrimary takes a shared lock on the MFA primary-key fence for
-// the caller's transaction and refuses a secret sealed with another key once
-// the fence is set. StartRekey takes the exclusive lock, so every credential
-// write is ordered wholly before or wholly after the fence moves.
+// the caller's transaction. Settings saves and rekey starts take the
+// exclusive lock so stale nodes cannot enroll after their key is retired.
 func requireMFASecretPrimary(ctx context.Context, tx sqlxExecutor, keyID string) error {
-	var requiredPrimary sql.NullString
-	if err := tx.Get(ctx, &requiredPrimary, `SELECT required_primary_key_id
+	var fence struct {
+		Required   sql.NullString `db:"required_primary_key_id"`
+		Configured sql.NullString `db:"settings_primary_key_id"`
+	}
+	if err := tx.Get(ctx, &fence, `SELECT required_primary_key_id, settings_primary_key_id
 		FROM mfa_key_state
 		WHERE singleton = TRUE
 		FOR SHARE`); err != nil {
@@ -63,7 +65,7 @@ func requireMFASecretPrimary(ctx context.Context, tx sqlxExecutor, keyID string)
 		}
 		return fmt.Errorf("lock MFA primary-key fence: %w", err)
 	}
-	if requiredPrimary.Valid && requiredPrimary.String != keyID {
+	if (fence.Required.Valid && fence.Required.String != keyID) || (fence.Configured.Valid && fence.Configured.String != keyID) {
 		return store.NewErrConflict("mfa_credential", "stale_primary_key", nil)
 	}
 	return nil
@@ -127,13 +129,14 @@ func (s SQLMFAStore) StartRekey(ctx context.Context, input *store.MFARekeyStart)
 		}),
 		func(ctx context.Context, tx *sqlxTxWrapper) (*store.MFARekeyOperation, error) {
 			var state struct {
+				SettingsPrimaryKeyID sql.NullString `db:"settings_primary_key_id"`
 				RequiredPrimaryKeyID sql.NullString `db:"required_primary_key_id"`
 				ActiveJobID          sql.NullString `db:"active_rekey_job_id"`
 			}
 			if err := tx.Get(
 				ctx,
 				&state,
-				`SELECT required_primary_key_id, active_rekey_job_id
+				`SELECT required_primary_key_id, active_rekey_job_id, settings_primary_key_id
 				FROM mfa_key_state
 				WHERE singleton = TRUE
 				FOR UPDATE`,
@@ -142,6 +145,10 @@ func (s SQLMFAStore) StartRekey(ctx context.Context, input *store.MFARekeyStart)
 					return nil, invalidPersistedState("mfa_rekey", "key_state", errors.New("MFA primary-key fence is missing"))
 				}
 				return nil, fmt.Errorf("lock MFA key state: %w", err)
+			}
+
+			if state.SettingsPrimaryKeyID.Valid && state.SettingsPrimaryKeyID.String != input.PrimaryKeyID {
+				return nil, store.NewErrConflict("mfa_rekey", "primary_promotion_unproven", nil)
 			}
 
 			var priorCompletion *mfaRekeyCompletionRow

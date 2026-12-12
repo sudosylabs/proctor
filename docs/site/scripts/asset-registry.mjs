@@ -299,6 +299,7 @@ async function validateReviewTriggers(entry, label, repoRoot, failures) {
 
 export async function auditAssetRegistry({
   repoRoot = defaultRepoRoot,
+  publication = false,
   today = new Date().toISOString().slice(0, 10),
 } = {}) {
   const publicRoot = resolve(repoRoot, 'docs/public');
@@ -332,6 +333,9 @@ export async function auditAssetRegistry({
   const registeredPaths = new Map();
   for (const [index, entry] of registry.assets.entries()) {
     validateEntryMetadata(entry, index, failures, today);
+    if (publication && entry?.license?.status !== 'resolved') {
+      failures.push(`${entry?.id ?? index}: publication requires a resolved license`);
+    }
     const label = nonemptyString(entry?.id)
       ? `asset ${entry.id}`
       : `asset at index ${index}`;

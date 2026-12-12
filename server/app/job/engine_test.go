@@ -10,6 +10,7 @@ package job
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -57,59 +58,37 @@ func TestEngineClaimsAndCompletesThroughItsPublicLifecycle(t *testing.T) {
 	require.True(t, seen["complete/success"])
 }
 
-func TestEngineShutdownIsBounded(t *testing.T) {
+func TestEngineShutdownJoinsWorkersAfterDeadline(t *testing.T) {
 	t.Parallel()
-	descriptor := testDescriptor(handlerFunc(func(context.Context, Execution) Outcome {
-		return succeededOutcome()
-	}))
-	descriptor.Timeout = 20 * time.Millisecond
-	registry, err := NewRegistry([]Descriptor{descriptor})
-	require.NoError(t, err)
-	runner, err := newTestEngine(&jobRunnerStoreFake{}, registry, "node-a", newDiscardLogger(t), time.Second)
-	require.NoError(t, err)
-	blocked := make(chan struct{})
-	runner.wg.Add(1)
-	go func() {
-		defer runner.wg.Done()
-		<-blocked
-	}()
-	started := time.Now()
-	err = runner.Close(context.Background())
-	require.Error(t, err, "Close() waited without a shutdown deadline")
-	close(blocked)
-	elapsed := time.Since(started)
-	require.GreaterOrEqual(t, elapsed, descriptor.Timeout)
-	require.LessOrEqual(t, elapsed, time.Second)
-}
-
-func TestEngineShutdownEndsWithTheCallersBudget(t *testing.T) {
-	t.Parallel()
-	descriptor := testDescriptor(handlerFunc(func(context.Context, Execution) Outcome {
-		return succeededOutcome()
-	}))
-	// The longest Job timeout would allow a far longer wait than the budget.
-	descriptor.Timeout = time.Minute
-	registry, err := NewRegistry([]Descriptor{descriptor})
-	require.NoError(t, err)
-	runner, err := newTestEngine(&jobRunnerStoreFake{}, registry, "node-a", newDiscardLogger(t), time.Second)
-	require.NoError(t, err)
-	blocked := make(chan struct{})
-	t.Cleanup(func() { close(blocked) })
-	runner.wg.Add(1)
-	go func() {
-		defer runner.wg.Done()
-		<-blocked
-	}()
-	const budget = 50 * time.Millisecond
-	// Start the clock before the deadline so a slow host cannot make Close()
-	// look early.
-	started := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), budget)
-	defer cancel()
-	err = runner.Close(ctx)
-	elapsed := time.Since(started)
-	require.ErrorIs(t, err, context.DeadlineExceeded, "Close() outcome for a worker that never returns")
-	require.GreaterOrEqual(t, elapsed, budget)
-	// Generous for loaded race runs, yet far short of the one-minute Job timeout.
-	require.Less(t, elapsed, time.Second, "Close() outlived the shutdown budget it was handed")
+	for _, tc := range []struct {
+		name            string
+		budget, timeout time.Duration
+	}{
+		{"caller budget", time.Second, time.Minute},
+		{"job timeout", time.Minute, time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				descriptor := testDescriptor(handlerFunc(func(context.Context, Execution) Outcome { return succeededOutcome() }))
+				descriptor.Timeout = tc.timeout
+				registry, err := NewRegistry([]Descriptor{descriptor})
+				require.NoError(t, err)
+				runner, err := newTestEngine(&jobRunnerStoreFake{}, registry, "node-a", newDiscardLogger(t), time.Second)
+				require.NoError(t, err)
+				release := make(chan struct{})
+				runner.wg.Go(func() { <-release })
+				ctx, cancel := context.WithTimeout(t.Context(), tc.budget)
+				defer cancel()
+				result := make(chan error, 1)
+				go func() { result <- runner.Close(ctx) }()
+				synctest.Wait()
+				time.Sleep(2 * time.Second)
+				synctest.Wait()
+				early := len(result) != 0
+				close(release)
+				require.ErrorIs(t, <-result, context.DeadlineExceeded)
+				require.False(t, early, "Close returned while a worker still held its dependencies")
+			})
+		})
+	}
 }

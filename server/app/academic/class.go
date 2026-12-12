@@ -258,7 +258,7 @@ func (s *Service) classPage(
 	}
 
 	at := model.TimeUTC(s.now())
-	grant, err := s.authorizer.GrantedScopesAt(ctx, inv.Principal(), model.ActionClassMembersView, model.ResourceClass, at)
+	grant, err := s.authorizer.GrantedScopes(ctx, inv.Principal(), model.ActionClassMembersView, model.ResourceClass)
 	if err != nil {
 		return ClassPage{}, err
 	}

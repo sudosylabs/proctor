@@ -185,7 +185,8 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 
 	// The owner writes under its lease and the revision it read.
 	owned := *environment
-	owned.State, owned.Incarnation, owned.Host, owned.GrantID, owned.Epoch = model.AttemptEnvironmentRunning, 1, "exec-1", "grant-1", "epoch-1"
+	owned.State, owned.Incarnation, owned.Host, owned.Epoch = model.AttemptEnvironmentRunning, 1, "exec-1", "epoch-1"
+	owned.GrantID = model.AttemptEnvironmentGrantID(attemptID, owned.Incarnation)
 	owned.HostRevision = 7
 	owned.ProjectionCursor, owned.EvidenceSequence = 3, 2
 	projectedFile := model.NewAttemptWorkspaceEntryID()
@@ -200,7 +201,15 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 		ExpectedRevision: environment.Revision, Environment: owned})
 	require.NoError(t, err)
 	require.Equal(t, environment.Revision+1, saved.Revision)
-	require.Equal(t, "grant-1", saved.GrantID)
+	require.Equal(t, owned.GrantID, saved.GrantID)
+	t.Run("inventory protects the live owner", func(t *testing.T) {
+		require.NoError(t, environments.QueueSupersededGrants(ctx, &store.ObservedExecutionGrants{
+			Host: saved.Host, HostRevision: saved.HostRevision, GrantIDs: []string{saved.GrantID},
+		}))
+		grants, claimErr := environments.ClaimRetiredGrants(ctx)
+		require.NoError(t, claimErr)
+		require.Empty(t, grants)
+	})
 	reread, err := environments.Get(ctx, attemptID)
 	require.NoError(t, err)
 	require.Equal(t, owned.ProjectedVersions, reread.ProjectedVersions, "the projected versions round-trip")
@@ -256,7 +265,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	closing, err := environments.ApplyFact(ctx, model.AttemptEnvironmentFact{Kind: model.AttemptEnvironmentFactSittingClosing,
 		SittingID: sittingID, OccurredAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
-	require.Equal(t, []model.ExamAttemptID{attemptID}, closing.Changed, "a closing Sitting asks for a settle")
+	require.Equal(t, []model.ExamAttemptID{attemptID}, closing.PendingSettles, "a closing Sitting wakes pending owners")
 	duplicateClosing, err := environments.ApplyFact(ctx, model.AttemptEnvironmentFact{Kind: model.AttemptEnvironmentFactSittingClosing,
 		SittingID: sittingID, OccurredAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
@@ -307,10 +316,22 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 
 	finished := *environment
 	finished.State = model.AttemptEnvironmentEnded
+	finished.Host, finished.HostRevision, finished.GrantID, finished.Epoch = "", 0, "", ""
 	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *next,
 		ExpectedRevision: environment.Revision, Environment: finished})
 	require.NoError(t, err)
 	require.NoError(t, leases.Release(ctx, &store.AttemptRuntimeLeaseRelease{Lease: *next}))
+	t.Run("inventory discovers a copy after teardown", func(t *testing.T) {
+		require.NoError(t, environments.QueueSupersededGrants(ctx, &store.ObservedExecutionGrants{
+			Host: "exec-2", HostRevision: 8, GrantIDs: []string{owned.GrantID},
+		}))
+		grants, claimErr := environments.ClaimRetiredGrants(ctx)
+		require.NoError(t, claimErr)
+		require.Equal(t, []store.RetiredExecutionGrant{{
+			AttemptID: attemptID, Incarnation: owned.Incarnation, Host: "exec-2", HostRevision: 8, GrantID: owned.GrantID,
+		}}, grants)
+		require.NoError(t, environments.ConfirmGrantRevoked(ctx, grants[0]))
+	})
 	available, err = leases.ClaimAvailable(ctx, &store.AttemptRuntimeLeaseAvailableClaim{NodeID: "node-c", Lifetime: time.Minute, Limit: 1000})
 	require.NoError(t, err)
 	for _, claimed := range available {
@@ -319,7 +340,46 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	}
 }
 
-// TestDisabledExecutionAdmission verifies a new participation cannot create an environment while the installation is disabled.
+func closeEnvironmentSitting(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture) {
+	t.Helper()
+	at := DatabaseNow(t, ss)
+	_, err := ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
+		SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: fixture.sitting.Revision,
+		FinalizeJob:   newExamSittingFinalizeJob(t, fixture.sitting.ID, fixture.sitting.Revision+1, at),
+		PrivateReason: "test final submission", ChangedAt: at,
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID,
+		AuditAt:      DatabaseNow(t, ss),
+	}, examCommand(fixture.manager.ID, "exam.sitting.close", "environment-late-close", "environment-late-close"))
+	require.NoError(t, err)
+}
+
+// SealBeforeClosingFact delays event delivery past automatic submission.
+func SealBeforeClosingFact(t *testing.T, ss store.Store) model.ExamAttemptID {
+	t.Helper()
+	ctx := t.Context()
+	fixture := newExecutionAttemptFixture(t, ctx, ss)
+	connected, _ := connectEnvironmentFixture(t, ctx, ss, fixture, "environment-before-fact")
+	id := connected.Attempt.ID
+	owner, _ := ownTestEnvironment(t, ctx, ss, id, fixture.sitting.ID, connected.Participation.Generation)
+	env, err := ss.AttemptEnvironment().Get(ctx, id)
+	require.NoError(t, err)
+	env.State, env.Host, env.HostRevision, env.GrantID, env.Epoch = model.AttemptEnvironmentRunning, "lab", 17, "guest", "epoch"
+	_, err = ss.AttemptEnvironment().SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{
+		Lease: owner.lease, ExpectedRevision: env.Revision, Environment: *env,
+	})
+	require.NoError(t, err)
+	closeEnvironmentSitting(t, ctx, ss, fixture)
+	pending, err := ss.AttemptEnvironment().Get(ctx, id)
+	require.NoError(t, err)
+	require.True(t, pending.ClosingSettleRequested && pending.SettlePending())
+	require.Equal(t, model.AttemptEnvironmentDesiredFrozen, pending.Desired)
+	sealEnvironmentAttemptAtClosing(t, ctx, ss, fixture)
+	after, err := ss.AttemptEnvironment().Get(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, pending.SettleRequested, after.SettleCompleted)
+	return id
+}
+
 func sealEnvironmentAttemptAtClosing(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture) {
 	t.Helper()
 	submissions := ss.ExamSubmission()
@@ -381,15 +441,7 @@ func testEnvironmentFactsAgainstCommittedLifecycle(t *testing.T, ctx context.Con
 
 	neverStarted := newExecutionAttemptFixture(t, ctx, ss)
 	admitted, _ := connectEnvironmentFixture(t, ctx, ss, neverStarted, "environment-submitted-before-start")
-	at := DatabaseNow(t, ss)
-	_, err = ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{ExamID: neverStarted.examID,
-		SittingID: neverStarted.sitting.ID, ActorUserID: neverStarted.manager.ID, ExpectedRevision: neverStarted.sitting.Revision,
-		FinalizeJob:   newExamSittingFinalizeJob(t, neverStarted.sitting.ID, neverStarted.sitting.Revision+1, at),
-		PrivateReason: "test final submission", ChangedAt: at,
-		AuditEventID: saveExamSittingAudit(t, ctx, ss, neverStarted.manager.ID, neverStarted.examID, neverStarted.unitID).ID,
-		AuditAt:      DatabaseNow(t, ss),
-	}, examCommand(neverStarted.manager.ID, "exam.sitting.close", "environment-late-close", "environment-late-close"))
-	require.NoError(t, err)
+	closeEnvironmentSitting(t, ctx, ss, neverStarted)
 	sealEnvironmentAttemptAtClosing(t, ctx, ss, neverStarted)
 	for _, kind := range []model.AttemptEnvironmentFactKind{model.AttemptEnvironmentFactSubmitted, model.AttemptEnvironmentFactParticipationStarted} {
 		result, applyErr := environments.ApplyFact(ctx, model.AttemptEnvironmentFact{Kind: kind, SittingID: neverStarted.sitting.ID,

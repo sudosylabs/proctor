@@ -148,7 +148,7 @@ func (r *turnRun) sendInput(arguments json.RawMessage) toolResult {
 		return toolError("The arguments do not match the tool.")
 	}
 	session, err := r.activeSession(input.Session)
-	if err != nil || session.State != "running" {
+	if err != nil || session.State != "running" || session.StopRequested {
 		return taggedSessionError(input.Session, "That session is no longer running.")
 	}
 	data := input.data()
@@ -217,12 +217,15 @@ func (r *turnRun) stopSession(arguments json.RawMessage) toolResult {
 	if !sessionArguments(arguments, &input) || !model.ValidAssistantProcessTag(input.Session) {
 		return toolError("The arguments do not match the tool.")
 	}
-	session, err := r.activeSession(input.Session)
-	if err != nil {
+	session, err := r.service.sessionForStop(r.ctx, r.key.Editor, input.Session)
+	if err != nil || session.AccessEnded {
 		return taggedSessionError(input.Session, "That session is no longer running.")
 	}
 	if session.State == "ended" {
 		return sessionResult(session, sessionInputArgs{}, environment.AssistantSessionOutput{}, session.Outcome)
+	}
+	if err = r.service.transcripts.RequestSessionStop(r.ctx, store.AssistantSessionStop{Run: &r.key, Tag: session.Tag}); err != nil {
+		return taggedSessionError(session.Tag, "The stop request could not be recorded.")
 	}
 	output, err := r.service.terminals.StopAssistantSession(r.ctx, r.inv, r.environmentAccess(),
 		model.AttemptEnvironmentProcessTag(session.Tag), session.ReadOffset)

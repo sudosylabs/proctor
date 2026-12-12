@@ -36,9 +36,16 @@ describe("bounded account security context", () => {
     });
   });
 
+  it("binds the status to its User ID without requiring a profile", async () => {
+    vi.spyOn(apiClient, "GET").mockResolvedValue(apiResult(200, { data: { ...context, user_id: "student-one" } }));
+    await expect(requestSecurityContext()).resolves.toMatchObject({
+      kind: "ready", context: { userID: "student-one" },
+    });
+  });
+
   it("fails closed for incomplete and malformed status projections", async () => {
     const get = vi.spyOn(apiClient, "GET");
-    for (const data of [undefined, {}, { ...context, service_enabled: undefined },
+    for (const data of [undefined, {}, { ...context, user_id: "" }, { ...context, service_enabled: undefined },
       { ...context, mfa_recovery_required: "false" }, { ...context, mfa_enrollment_required: undefined },
       { ...context, recovery_codes_remaining: -1 },
       { ...context, pending_expires_at: Infinity }, { ...context, authentication_method: "" }]) {

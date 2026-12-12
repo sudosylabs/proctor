@@ -29,6 +29,8 @@ func TestExamExportsRequireDedicatedAndEveryOrdinaryReadPermission(t *testing.T)
 		{name: "integrity", manager: true, member: true, integrity: true}, {name: "Browser history", manager: true, member: true, browser: true}, {name: "Sitting", sitting: true},
 		{name: "missing export", deny: model.ActionExamRecordsExportOverride},
 		{name: "missing Submission read", deny: model.ActionSubmissionViewOverride},
+		{name: "integrity missing browser read", manager: true, member: true, integrity: true, deny: model.ActionExamAttemptBrowserActivityView},
+		{name: "integrity manager override", manager: true, integrity: true},
 		{name: "missing browser read", manager: true, member: true, browser: true, deny: model.ActionExamAttemptBrowserActivityView},
 	} {
 		t.Run(test.name, func(t *testing.T) {

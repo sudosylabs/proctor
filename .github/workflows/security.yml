@@ -97,7 +97,10 @@ jobs:
       # and critical advisories fail, matching the dependency review.
       - name: Audit the shipped webapp dependency tree
         working-directory: webapp
-        run: npm audit --omit=dev --audit-level=high
+        run: |
+          audit_status=0
+          npm audit --omit=dev --audit-level=high --json > "$RUNNER_TEMP/webapp-audit.json" || audit_status=$?
+          node ../build/ci/npm-audit.mjs "$RUNNER_TEMP/webapp-audit.json" "$audit_status"
 
   docs-audit:
     name: Documentation toolchain npm advisories
@@ -121,8 +124,9 @@ jobs:
       - name: Audit the documentation build dependencies
         working-directory: docs/site
         run: |
-          npm audit --omit=dev --json > "$RUNNER_TEMP/docs-audit.json" || true
-          node ../../build/ci/npm-audit.mjs "$RUNNER_TEMP/docs-audit.json"
+          audit_status=0
+          npm audit --omit=dev --audit-level=high --json > "$RUNNER_TEMP/docs-audit.json" || audit_status=$?
+          node ../../build/ci/npm-audit.mjs "$RUNNER_TEMP/docs-audit.json" "$audit_status"
 
   templates-audit:
     name: Template authoring npm advisories
@@ -139,5 +143,6 @@ jobs:
       - name: Audit the template build lockfile
         working-directory: server/templates
         run: |
-          npm audit --json > "$RUNNER_TEMP/templates-audit.json" || true
-          node ../../build/ci/npm-audit.mjs "$RUNNER_TEMP/templates-audit.json"
+          audit_status=0
+          npm audit --audit-level=high --json > "$RUNNER_TEMP/templates-audit.json" || audit_status=$?
+          node ../../build/ci/npm-audit.mjs "$RUNNER_TEMP/templates-audit.json" "$audit_status"

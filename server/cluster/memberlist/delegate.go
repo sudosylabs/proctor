@@ -11,7 +11,9 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	hashimemberlist "github.com/hashicorp/memberlist"
@@ -108,12 +110,47 @@ func (d *delegate) GetBroadcasts(overhead, limit int) [][]byte { return nil }
 func (d *delegate) LocalState(join bool) []byte                { return nil }
 func (d *delegate) MergeRemoteState(buf []byte, join bool)     {}
 
+// Memberlist mutates the nodes returned by Members and LocalNode after
+// dropping its lock. Its event callbacks run under that lock. Publish a new
+// immutable copy there so even a queued TCP send can safely retain the old one.
+// The transport may hold its own lock across Join, so use a separate lock here.
 type eventDelegate struct {
 	transport *Transport
+	mu        sync.RWMutex
+	nodes     map[string]*hashimemberlist.Node
+}
+
+func (e *eventDelegate) store(node *hashimemberlist.Node) {
+	snapshot := *node
+	snapshot.Addr = slices.Clone(node.Addr)
+	snapshot.Meta = slices.Clone(node.Meta)
+	e.mu.Lock()
+	e.nodes[node.Name] = &snapshot
+	e.mu.Unlock()
+}
+
+func (e *eventDelegate) lookup(name string) *hashimemberlist.Node {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.nodes[name]
+}
+
+func (e *eventDelegate) members() []*hashimemberlist.Node {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	nodes := make([]*hashimemberlist.Node, 0, len(e.nodes))
+	for _, node := range e.nodes {
+		nodes = append(nodes, node)
+	}
+	return nodes
 }
 
 func (e *eventDelegate) NotifyJoin(node *hashimemberlist.Node) {
-	if node == nil || node.Name == e.transport.cfg.NodeID {
+	if node == nil {
+		return
+	}
+	e.store(node)
+	if node.Name == e.transport.cfg.NodeID {
 		return
 	}
 	if e.transport.cfg.Metrics != nil {
@@ -133,12 +170,23 @@ func (e *eventDelegate) NotifyJoin(node *hashimemberlist.Node) {
 }
 
 func (e *eventDelegate) NotifyLeave(node *hashimemberlist.Node) {
-	if node != nil && node.Name != e.transport.cfg.NodeID && e.transport.cfg.Metrics != nil {
+	if node == nil {
+		return
+	}
+	e.mu.Lock()
+	delete(e.nodes, node.Name)
+	e.mu.Unlock()
+	if node.Name != e.transport.cfg.NodeID && e.transport.cfg.Metrics != nil {
 		e.transport.cfg.Metrics.ObserveClusterMembership("leave")
 	}
 }
+
 func (e *eventDelegate) NotifyUpdate(node *hashimemberlist.Node) {
-	if node != nil && node.Name != e.transport.cfg.NodeID && e.transport.cfg.Metrics != nil {
+	if node == nil {
+		return
+	}
+	e.store(node)
+	if node.Name != e.transport.cfg.NodeID && e.transport.cfg.Metrics != nil {
 		e.transport.cfg.Metrics.ObserveClusterMembership("update")
 	}
 }

@@ -13,10 +13,15 @@ import (
 	"net"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/sudosylabs/proctor/server/app/exam/environment"
+	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/store"
 )
 
 func TestShutdownDrainAndServeExitShareOneBudget(t *testing.T) {
@@ -287,7 +292,7 @@ func (o *budgetObservation) observe(ctx context.Context) {
 func TestShutdownSlowDrainingStepCannotExtendTheSharedBudget(t *testing.T) {
 	t.Parallel()
 
-	steps := []string{"jobs", "websocket", "metrics"}
+	steps := []string{"notification", "jobs", "websocket", "lease", "metrics"}
 	for slowIndex, slow := range steps {
 		t.Run(slow, func(t *testing.T) {
 			t.Parallel()
@@ -316,12 +321,16 @@ func TestShutdownSlowDrainingStepCannotExtendTheSharedBudget(t *testing.T) {
 				jobs:         &lifecycleJobs{events: events, onClose: hooks["jobs"]},
 				websocket:    &lifecycleWebSocket{events: events, onClose: hooks["websocket"]},
 				transport:    &lifecycleTransport{events: events},
-				servingLease: &lifecycleServingNodeLease{events: events, failures: make(chan error)},
+				servingLease: &lifecycleServingNodeLease{events: events, failures: make(chan error), onClose: hooks["lease"]},
 				metrics:      &lifecycleMetrics{events: events, failures: make(chan error), onClose: hooks["metrics"]},
 				tracing:      &lifecycleTracing{events: events}, readiness: &lifecycleReadiness{events: events},
 				listen:  func(string, string) (net.Listener, error) { return &lifecycleListener{}, nil },
 				newHTTP: func(httpServerSettings) httpRuntime { return httpService },
 			})
+			node.stoppingNotifier = func(ctx context.Context) error {
+				hooks["notification"](ctx)
+				return nil
+			}
 			node.components.settings.shutdownTimeout = budget
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan error, 1)
@@ -330,14 +339,20 @@ func TestShutdownSlowDrainingStepCannotExtendTheSharedBudget(t *testing.T) {
 
 			stopStarted := time.Now()
 			cancel()
-			require.NoError(t, receiveLifecycleResult(t, done, "Run"))
+			err := receiveLifecycleResult(t, done, "Run")
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+			require.ErrorContains(t, err, "shutdown budget exhausted during")
 			elapsed := time.Since(stopStarted)
 			require.GreaterOrEqual(t, elapsed, budget, "the slow %s step did not wait for its budget", slow)
 			// A fresh timeout per step would add at least another budget.
 			require.Less(t, elapsed, budget+budget/2, "shutdown took %s for a %s budget", elapsed, budget)
+			httpStop := "http-shutdown"
+			if slow == "notification" {
+				httpStop = "http-force-close"
+			}
 			assertLifecycleEvents(t, events,
 				"platform-start", "metrics-start", "serving-lease-start", "jobs-start", "websocket-start",
-				"http-serve", "ready", "unready", "http-shutdown", "jobs-close", "websocket-close",
+				"http-serve", "ready", "unready", httpStop, "jobs-close", "websocket-close",
 				"transport-close", "serving-lease-close", "metrics-close", "tracing-close", "platform-close",
 			)
 			for index, step := range steps {
@@ -352,4 +367,99 @@ func TestShutdownSlowDrainingStepCannotExtendTheSharedBudget(t *testing.T) {
 			require.True(t, platformDeadline.Before(stopStarted.Add(budget+budget/4)), "Platform received a fresh budget instead of the remainder")
 		})
 	}
+}
+
+type lifecycleEnvironments struct{ events *lifecycleEvents }
+
+func (l *lifecycleEnvironments) Start(context.Context) error { return nil }
+func (l *lifecycleEnvironments) Close(context.Context) error {
+	l.events.record("environments-close")
+	return nil
+}
+
+func TestShutdownJoinsSocketsBeforeExecutionAndPlatformClose(t *testing.T) {
+	t.Parallel()
+	events := &lifecycleEvents{}
+	node := newLifecycleTestServer(t, runtimeComponents{
+		platform: &lifecyclePlatform{events: events},
+		websocket: &lifecycleWebSocket{events: events, onClose: func(context.Context) {
+			events.record("callback-finalized")
+		}},
+		environments: &lifecycleEnvironments{events: events},
+		readiness:    &lifecycleReadiness{},
+	})
+	require.NoError(t, node.Close())
+	assertLifecycleEvents(t, events, "websocket-close", "callback-finalized", "environments-close", "platform-close")
+}
+
+type blockedLeaseClaim struct {
+	store.AttemptRuntimeLeaseStore
+	release <-chan struct{}
+	events  *lifecycleEvents
+}
+
+func (l *blockedLeaseClaim) ClaimAvailable(context.Context, *store.AttemptRuntimeLeaseAvailableClaim) ([]store.AttemptRuntimeLease, error) {
+	<-l.release
+	l.events.record("claim-finished")
+	return nil, nil
+}
+
+func TestShutdownJoinsBlockedOwnersAfterTheSharedDeadline(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const budget = time.Second
+		events := &lifecycleEvents{}
+		platform := &lifecyclePlatform{events: events}
+		lease := &budgetObservation{}
+		releaseJobs, releaseCallback, releaseOwner := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		owners, err := environment.NewRuntime(environment.RuntimeDependencies{
+			Leases: &blockedLeaseClaim{release: releaseOwner, events: events}, NodeID: "node-a", Owners: 1,
+			NewOwner: func(model.ExamAttemptID) environment.Owner { panic("claim returned no leases") },
+		})
+		require.NoError(t, err)
+		require.NoError(t, owners.Start(t.Context()))
+		synctest.Wait()
+		node := newLifecycleTestServer(t, runtimeComponents{
+			platform: platform,
+			jobs: &lifecycleJobs{events: events, onClose: func(context.Context) {
+				<-releaseJobs
+			}},
+			websocket: &lifecycleWebSocket{events: events, onClose: func(context.Context) {
+				<-releaseCallback
+				events.record("callback-finalized")
+			}},
+			environments: owners,
+			servingLease: &lifecycleServingNodeLease{events: events, onClose: func(ctx context.Context) {
+				lease.observe(ctx)
+				<-ctx.Done()
+			}},
+			readiness: &lifecycleReadiness{},
+		})
+		node.components.settings.shutdownTimeout = budget
+		start := time.Now()
+		result := make(chan error, 1)
+		go func() { result <- node.Close() }()
+		synctest.Wait()
+		assertLifecycleEvents(t, events, "jobs-close")
+		// Cancellation alone does not release any of these dependencies.
+		<-time.After(2 * budget)
+		synctest.Wait()
+		assertLifecycleEvents(t, events, "jobs-close")
+		close(releaseJobs)
+		synctest.Wait()
+		assertLifecycleEvents(t, events, "jobs-close", "websocket-close")
+		close(releaseCallback)
+		synctest.Wait()
+		beforeRelease := events.snapshot()
+		close(releaseOwner)
+		err = <-result
+		require.Equal(t, []string{"jobs-close", "websocket-close", "callback-finalized"}, beforeRelease)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.ErrorContains(t, err, "shutdown budget exhausted during jobs")
+		require.Equal(t, 2*budget, time.Since(start), "withdrawal got a second graceful wait")
+		require.True(t, lease.spent.Load())
+		require.Equal(t, start.Add(budget), *platform.closeDeadline.Load())
+		assertLifecycleEvents(t, events, "jobs-close", "websocket-close", "callback-finalized",
+			"claim-finished", "serving-lease-close", "platform-close")
+	})
 }

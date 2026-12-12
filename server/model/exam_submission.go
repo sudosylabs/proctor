@@ -466,54 +466,7 @@ func SealExamAttemptForSittingClose(
 	connection *AttemptConnection,
 	at time.Time,
 ) error {
-	if attempt == nil ||
-		participation == nil ||
-		connection == nil ||
-		attempt.Validate() != nil ||
-		participation.Validate() != nil ||
-		connection.Validate() != nil ||
-		participation.AttemptID != attempt.ID ||
-		connection.AttemptID != attempt.ID ||
-		connection.ParticipationID != participation.ID ||
-		(attempt.State != ExamAttemptActive && attempt.State != ExamAttemptReady && attempt.State != ExamAttemptSuspended) ||
-		(participation.State == AttemptParticipationEnded && connection.State != AttemptConnectionClosed) {
-		return invalidModelError(
-			"SealExamAttemptForSittingClose",
-			"exam_submission",
-			"",
-			"invalid automatic Exam Submission lifecycle aggregate",
-			"",
-		)
-	}
-
-	at = TimeUTC(at)
-	if at.IsZero() || at.Before(attempt.UpdatedAt) || at.Before(participation.UpdatedAt) || at.Before(connection.OpenedAt) {
-		return invalidModelError("SealExamAttemptForSittingClose", "exam_submission", "", "invalid automatic Exam Submission time", "")
-	}
-
-	attemptCandidate, participationCandidate, connectionCandidate := *attempt, *participation, *connection
-	attemptCandidate.State = ExamAttemptSubmitted
-	attemptCandidate.SubmittedAt = OptionalTimeFrom(at)
-	attemptCandidate.UpdatedAt = at
-	attemptCandidate.Revision++
-	if err := attemptCandidate.Validate(); err != nil {
-		return err
-	}
-
-	if participationCandidate.State == AttemptParticipationActive {
-		if err := participationCandidate.End(AttemptParticipationEndSittingClosed, at); err != nil {
-			return err
-		}
-	}
-
-	if connectionCandidate.State == AttemptConnectionOpen {
-		if err := connectionCandidate.Close(AttemptConnectionCloseSittingClosed, at); err != nil {
-			return err
-		}
-	}
-
-	*attempt, *participation, *connection = attemptCandidate, participationCandidate, connectionCandidate
-	return nil
+	return sealUnresolvedAttempt(attempt, participation, connection, at, AttemptParticipationEndSittingClosed, AttemptConnectionCloseSittingClosed)
 }
 
 // EndExamAttemptByManager ends an attempt on an authorized manager's decision.
@@ -524,6 +477,17 @@ func EndExamAttemptByManager(
 	participation *AttemptParticipation,
 	connection *AttemptConnection,
 	at time.Time,
+) error {
+	return sealUnresolvedAttempt(attempt, participation, connection, at, AttemptParticipationEndManagerEnded, AttemptConnectionCloseManagerEnded)
+}
+
+func sealUnresolvedAttempt(
+	attempt *ExamAttempt,
+	participation *AttemptParticipation,
+	connection *AttemptConnection,
+	at time.Time,
+	endReason AttemptParticipationEndReason,
+	closeReason AttemptConnectionCloseReason,
 ) error {
 	if attempt == nil ||
 		participation == nil ||
@@ -537,36 +501,46 @@ func EndExamAttemptByManager(
 		!attempt.State.IsUnresolved() ||
 		(participation.State == AttemptParticipationEnded && connection.State != AttemptConnectionClosed) {
 		return invalidModelError(
-			"EndExamAttemptByManager",
+			"sealUnresolvedAttempt",
 			"exam_submission",
 			"",
-			"invalid manager-ended Exam Submission lifecycle aggregate",
+			"invalid terminal Exam Submission lifecycle aggregate",
 			"",
 		)
 	}
 
 	at = TimeUTC(at)
-	if at.IsZero() || at.Before(attempt.UpdatedAt) || at.Before(participation.UpdatedAt) || at.Before(connection.OpenedAt) {
-		return invalidModelError("EndExamAttemptByManager", "exam_submission", "", "invalid manager-ended Exam Submission time", "")
+	// A delayed worker may have persisted an earlier loss after the
+	// automatic receipt was prepared. Its observation predates the seal.
+	priorLoss := endReason == AttemptParticipationEndSittingClosed &&
+		participation.EndReason == AttemptParticipationEndLeaseExpired && participation.LeaseExpiresAt.Before(at)
+	if at.IsZero() || at.Before(participation.StartedAt) || at.Before(connection.OpenedAt) ||
+		(!priorLoss && (at.Before(attempt.UpdatedAt) ||
+			(participation.State == AttemptParticipationEnded && at.Before(participation.UpdatedAt)))) {
+		return invalidModelError("sealUnresolvedAttempt", "exam_submission", "", "invalid terminal Exam Submission time", "")
 	}
 
+	// A genuine renewal can commit while the manager waits for final
+	// settlement. Keep the receipt at its admission instant but never close
+	// the active episode before its last accepted renewal.
+	terminalAt := laterTime(attempt.UpdatedAt, laterTime(participation.UpdatedAt, at))
 	attemptCandidate, participationCandidate, connectionCandidate := *attempt, *participation, *connection
 	attemptCandidate.State = ExamAttemptSubmitted
 	attemptCandidate.SubmittedAt = OptionalTimeFrom(at)
-	attemptCandidate.UpdatedAt = at
+	attemptCandidate.UpdatedAt = terminalAt
 	attemptCandidate.Revision++
 	if err := attemptCandidate.Validate(); err != nil {
 		return err
 	}
 
 	if participationCandidate.State == AttemptParticipationActive {
-		if err := participationCandidate.End(AttemptParticipationEndManagerEnded, at); err != nil {
+		if err := participationCandidate.End(endReason, terminalAt); err != nil {
 			return err
 		}
 	}
 
 	if connectionCandidate.State == AttemptConnectionOpen {
-		if err := connectionCandidate.Close(AttemptConnectionCloseManagerEnded, at); err != nil {
+		if err := connectionCandidate.Close(closeReason, terminalAt); err != nil {
 			return err
 		}
 	}

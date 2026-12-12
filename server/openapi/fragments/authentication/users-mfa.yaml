@@ -386,6 +386,7 @@ components:
           schema:
             $ref: '#/components/schemas/MFAStatusResponse'
           example:
+            user_id: wj3drgzdpnf54rxf5d8qd3dqne
             service_enabled: true
             can_raise_strength: false
             mfa_recovery_required: false
@@ -522,6 +523,7 @@ components:
       type: object
       additionalProperties: false
       required:
+        - user_id
         - service_enabled
         - can_raise_strength
         - mfa_recovery_required
@@ -535,6 +537,9 @@ components:
         - recovery_codes_total
         - recent_authentication_minutes
       properties:
+        user_id:
+          description: The signed-in User whose status this is. Match this ID before displaying a separately loaded profile.
+          $ref: '#/components/schemas/ID'
         can_raise_strength:
           type: boolean
           description: Whether this single-factor Session can be upgraded using the User's active Proctor factor. It is false when the service is disabled or MFA recovery is required.

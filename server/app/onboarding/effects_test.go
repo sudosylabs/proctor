@@ -46,6 +46,11 @@ func (f importTransitionStoreFake) CreateOnboardingImport(context.Context, *stor
 	return f.transition("create")
 }
 
+func (f importTransitionStoreFake) ResolveOnboardingUpload(context.Context, store.OnboardingUpload) (store.OnboardingUploadResolution, error) {
+	value, err := f.transition("resolve upload")
+	return store.OnboardingUploadResolution{Committed: value}, err
+}
+
 func (f importTransitionStoreFake) CompleteOnboardingImportPreview(context.Context, *store.OnboardingImportPreviewCompletion) (*store.OnboardingImport, error) {
 	return f.transition("complete preview")
 }
@@ -163,6 +168,10 @@ func TestEveryImportTransitionAnnouncesOnceAfterItCommits(t *testing.T) {
 	transitions := map[string]func(context.Context, announcingImports) (*store.OnboardingImport, error){
 		"create": func(ctx context.Context, imports announcingImports) (*store.OnboardingImport, error) {
 			return imports.CreateOnboardingImport(ctx, &store.OnboardingImportCreation{})
+		},
+		"resolve upload": func(ctx context.Context, imports announcingImports) (*store.OnboardingImport, error) {
+			outcome, err := imports.ResolveOnboardingUpload(ctx, store.OnboardingUpload{})
+			return outcome.Committed, err
 		},
 		"complete preview": func(ctx context.Context, imports announcingImports) (*store.OnboardingImport, error) {
 			return imports.CompleteOnboardingImportPreview(ctx, &store.OnboardingImportPreviewCompletion{})

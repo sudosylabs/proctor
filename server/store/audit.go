@@ -20,12 +20,15 @@ import (
 // narrow Visibility, so an academic visibility still reads only its subtrees
 // and AllowedActions.
 type AuditListOptions struct {
-	ActorID       model.UserID
-	SubjectUserID model.UserID
-	Actions       []string
-	Kind          model.AuditKind
-	Status        model.AuditStatus
-	Resource      *model.Resource
+	// FrozenExportID restricts a build to identities visible at creation.
+	// It can only narrow the caller's ordinary visibility.
+	FrozenExportID model.AuditExportID
+	ActorID        model.UserID
+	SubjectUserID  model.UserID
+	Actions        []string
+	Kind           model.AuditKind
+	Status         model.AuditStatus
+	Resource       *model.Resource
 	// Since is an inclusive and Until an exclusive bound on created_at; a
 	// zero bound is open. When both are set Since precedes Until.
 	Since time.Time

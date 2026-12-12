@@ -96,8 +96,8 @@ func (r *Registry) Types() []model.JobType {
 	return append([]model.JobType(nil), r.types...)
 }
 
-// MaximumTimeout returns the longest registered Timeout, which bounds how
-// long an engine waits for its workers at Close.
+// MaximumTimeout returns the longest registered Timeout, which bounds the grace
+// period before the engine reports a shutdown timeout.
 func (r *Registry) MaximumTimeout() time.Duration {
 	var maximum time.Duration
 	for _, descriptor := range r.descriptors {

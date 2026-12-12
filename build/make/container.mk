@@ -55,6 +55,6 @@ container-scan: ## Fail on critical or fixable high vulnerabilities in the runti
 	$(DOCKER) run --rm --user '$(PROCTOR_UID):$(PROCTOR_GID)' --env HOME=/tmp \
 		--volume "$(CONTAINER_SCAN_DIR):/scan" --volume "$(CONTAINER_SCAN_CACHE_DIR):/cache" \
 		"$(PROCTOR_TRIVY_IMAGE)" image --cache-dir /cache --scanners vuln \
-		--no-progress --skip-version-check --format json --output /scan/report.json \
+		--no-progress --skip-version-check --list-all-pkgs --format json --output /scan/report.json \
 		--exit-code 0 --input /scan/image.tar
-	node "$(ROOT_DIR)/build/ci/container-scan.mjs" "$(CONTAINER_SCAN_DIR)/report.json"
+	node "$(ROOT_DIR)/build/ci/container-scan.mjs" "$(CONTAINER_SCAN_DIR)/report.json" "$(CONTAINER_ARCH)"

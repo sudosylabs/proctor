@@ -152,6 +152,7 @@ func newExamAuthoring(
 
 func newSittingMail(deps Dependencies) (*mail.SittingComposer, error) {
 	return newSittingMailPreparer(
+		deps.CurrentMailPreparation,
 		deps.MailTemplateRenderer,
 		deps.MailDeliverySender,
 		deps.MailSecretSealer,
@@ -163,6 +164,7 @@ func newSittingMail(deps Dependencies) (*mail.SittingComposer, error) {
 // newSittingMailPreparer takes an explicit clock so its tests can freeze
 // time.
 func newSittingMailPreparer(
+	current mail.CurrentPreparation,
 	renderer *mail.TemplateRenderer,
 	sender mail.Sender,
 	sealer *secretseal.Sealer,
@@ -170,6 +172,7 @@ func newSittingMailPreparer(
 	institution func() string,
 ) (*mail.SittingComposer, error) {
 	return mail.NewSittingComposer(mail.SittingComposerDependencies{
+		Current:     current,
 		Renderer:    renderer,
 		Sender:      sender,
 		Sealer:      sealer,

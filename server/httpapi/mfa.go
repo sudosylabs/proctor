@@ -41,6 +41,7 @@ type mfaActivationResponse struct {
 }
 
 type mfaStatusResponse struct {
+	UserID                   string `json:"user_id"`
 	ServiceEnabled           bool   `json:"service_enabled"`
 	CanRaiseStrength         bool   `json:"can_raise_strength"`
 	MFARecoveryRequired      bool   `json:"mfa_recovery_required"`
@@ -177,6 +178,7 @@ func (h mfaHandlers) status(request route.Request) (route.Result, error) {
 	}
 
 	return route.JSON(http.StatusOK, mfaStatusResponse{
+		UserID:         request.Principal.UserID.String(),
 		ServiceEnabled: status.ServiceEnabled,
 		CanRaiseStrength: status.ServiceEnabled && status.Enabled &&
 			status.AuthenticationStrength != model.AuthenticationMultiFactor && !status.MFARecoveryRequired,

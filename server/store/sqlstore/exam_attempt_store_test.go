@@ -9,6 +9,9 @@ package sqlstore
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
+	"database/sql/driver"
 	"testing"
 	"time"
 
@@ -39,10 +42,15 @@ func TestExamAttemptConnectOutcomeIsBoundedAndCredentialFree(t *testing.T) {
 		LeaseExpiresAt: time.Date(2026, time.August, 15, 12, 0, 20, 0, time.UTC), EntryCount: 1000,
 		Generation: 1, FirstAdmission: true, ConnectionOpened: true,
 	}
-	encoded, err := encodeOutcome(outcome)
+	credentialHash := []byte("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+	for range 200 {
+		outcome.RevokedSessionIDs = append(outcome.RevokedSessionIDs, model.NewSessionID().String())
+		outcome.RevokedTokenHashes = append(outcome.RevokedTokenHashes, string(credentialHash))
+	}
+	encoded, err := encodeExamAttemptConnectOutcome(outcome)
 	require.NoError(t, err)
 	require.LessOrEqual(t, len(encoded), examAttemptConnectOutcomeMaximumBytes, "connect outcome size")
-	credentialHash := []byte("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+	require.NotContains(t, string(encoded), outcome.RevokedSessionIDs[0])
 	require.False(t, bytes.Contains(encoded, credentialHash))
 	require.False(t, bytes.Contains(encoded, []byte("credential")))
 }
@@ -80,4 +88,34 @@ func TestExistingAttemptConfigurationRetainsOriginalProvenanceOnPatchedBuild(t *
 	input.ConfigurationManifestFingerprint = model.SHA256Fingerprint([]byte("unknown"))
 	_, err = validateExistingAttemptConfiguration(canonical, frozen.Digest, input)
 	require.Error(t, err, "unknown manifest reproduced a frozen configuration")
+}
+
+type starterMetadataWrites struct {
+	sqlxExecutor
+	rows []int64
+}
+
+func (w *starterMetadataWrites) Exec(context.Context, string, ...any) (sql.Result, error) {
+	affected := w.rows[0]
+	w.rows = w.rows[1:]
+	return driver.RowsAffected(affected), nil
+}
+
+func TestAdmissionBatchesStarterMetadata(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		files    int
+		affected []int64
+	}{
+		{0, nil}, {1, []int64{1, 1}}, {10, []int64{10, 10}}, {100, []int64{100, 100}},
+		{500, []int64{500, 500}}, {501, []int64{500, 500, 1, 1}},
+	} {
+		starter := make([]examAttemptStarterRow, test.files)
+		for i := range starter {
+			starter[i] = examAttemptStarterRow{EntryID: model.NewStarterWorkspaceEntryID().String(), Kind: string(model.StarterWorkspaceEntryFile)}
+		}
+		writes := &starterMetadataWrites{rows: test.affected}
+		require.NoError(t, insertStarterMetadata(t.Context(), writes, model.NewExamAttemptWorkspaceID(), examAttemptAdmissionGuard{}, starter))
+		require.Empty(t, writes.rows)
+	}
 }

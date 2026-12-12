@@ -2653,7 +2653,7 @@
   },
   {
     "id": "cli.keys.arguments",
-    "translation": "keys requires rotate or rotate-data"
+    "translation": "keys requires rotate, rotate-data, or rotate-mfa"
   },
   {
     "id": "cli.keys.rotate.arguments",
@@ -2684,8 +2684,20 @@
     "translation": "Rotate the data key and re-seal stored secrets"
   },
   {
+    "id": "cli.keys.rotate_mfa.arguments",
+    "translation": "Use rotate-mfa alone or with --retire and the old key ID."
+  },
+  {
+    "id": "cli.keys.rotate_mfa.retire",
+    "translation": "Remove this fallback key after a successful MFA rekey"
+  },
+  {
+    "id": "cli.keys.rotate_mfa.short",
+    "translation": "Generate a new MFA primary and retain the previous key"
+  },
+  {
     "id": "cli.keys.short",
-    "translation": "Rotate the keys that protect installation settings"
+    "translation": "Rotate the keys that protect installation settings and MFA credentials"
   },
   {
     "id": "cli.migrate.down.empty_schema",
@@ -4926,6 +4938,10 @@
     "translation": "Can write to the log file."
   },
   {
+    "id": "settings.check.mail_keys.failed",
+    "translation": "Keep the mail keys used by queued deliveries and scheduled messages until delivery or key rotation finishes."
+  },
+  {
     "id": "settings.check.metrics_listener.failed",
     "translation": "Can’t listen on the metrics address."
   },
@@ -4935,7 +4951,7 @@
   },
   {
     "id": "settings.check.mfa_keys.failed",
-    "translation": "An encryption key isn’t valid."
+    "translation": "Check the MFA keys and keep all keys required by current credentials and rekey operations."
   },
   {
     "id": "settings.check.mfa_keys.passed",
@@ -5803,7 +5819,7 @@
   },
   {
     "id": "settings.schema.fields.cluster.memberlist.bind_address.help",
-    "translation": "Host and port for traffic between servers."
+    "translation": "IP address and port for traffic between servers. Use an IP literal, such as 10.0.0.2:7946."
   },
   {
     "id": "settings.schema.fields.cluster.memberlist.bind_address.label",
@@ -6680,6 +6696,10 @@
   {
     "id": "settings.validation.invalid_document",
     "translation": "Check the settings document and enter any secret whose destination changed."
+  },
+  {
+    "id": "settings.validation.ip_port",
+    "translation": "Enter an IP address and a port from 1 to 65535, such as 10.0.0.2:7946."
   },
   {
     "id": "settings.validation.json_object",
@@ -8151,7 +8171,7 @@
   },
   {
     "id": "webapp.password_policy.identity",
-    "translation": "Don’t use your name, username, or email address in your password."
+    "translation": "Choose a password different from your name, username, or email address."
   },
   {
     "id": "webapp.password_policy.pattern",
@@ -9303,7 +9323,7 @@
   },
   {
     "id": "webapp.undo_email_change.invalid.body",
-    "translation": "Undo links work once, for 72 hours after the change. If you still don’t recognize the change, contact your institution."
+    "translation": "Undo links work once, for 72 hours after the change. If you already tried to undo it, sign in to check your email address. Contact your institution if you can’t sign in or don’t recognize the change."
   },
   {
     "id": "webapp.undo_email_change.invalid.heading",
@@ -9324,6 +9344,10 @@
   {
     "id": "webapp.undo_email_change.rate_limited.body",
     "translation": "Too many attempts were made. Wait a few minutes, then try again."
+  },
+  {
+    "id": "webapp.undo_email_change.rate_limited.heading",
+    "translation": "Wait before trying again"
   },
   {
     "id": "webapp.undo_email_change.ready.action",
@@ -9399,15 +9423,15 @@
   },
   {
     "id": "webapp.undo_email_change.status.unavailable",
-    "translation": "Change not undone"
+    "translation": "Status unknown"
   },
   {
     "id": "webapp.undo_email_change.unavailable.body",
-    "translation": "Proctor couldn’t restore the address right now. Your link hasn’t been used, so you can try again."
+    "translation": "Your previous address may already be restored. Sign in to check your email address or try this link again. If you can’t sign in, contact your institution."
   },
   {
     "id": "webapp.undo_email_change.unavailable.heading",
-    "translation": "The email change wasn’t undone"
+    "translation": "We couldn’t confirm the email change was undone"
   },
   {
     "id": "webapp.undo_email_change.unavailable.retry",

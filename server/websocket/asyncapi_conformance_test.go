@@ -9,7 +9,9 @@ package websocket
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/internal/realtimeadmissiontest"
@@ -103,6 +105,65 @@ func TestApplicationEventFramesMatchAsyncAPI(t *testing.T) {
 	userContext.ID = model.NewID()
 	connection.enqueueEvent(eventFromRealtime(userContext))
 	contract.RequireFrame(t, "current_user.context.changed", (<-connection.send).event)
+}
+
+func TestReconnectClientConsumesPublishedAsyncAPIFrames(t *testing.T) {
+	t.Parallel()
+	contract := asyncapitest.Load(t)
+	synctest.Test(t, func(t *testing.T) {
+		hub := newInternalTestHub(t)
+		require.NoError(t, hub.Start(t.Context()))
+		defer func() { _ = hub.Close(context.Background()) }()
+		principal := model.Principal{UserID: model.NewUserID(), SessionID: model.NewSessionID()}
+		// Build the next cursor from validated frames, independently
+		// of the server's internal resume decision.
+		var greeting Hello
+		var sequence int64
+		connect := func(resume bool, frames ...string) {
+			t.Helper()
+			socket, _ := newSocketPair(t)
+			conn, _ := hub.register(t.Context(), socket, principal, model.RequestMetadata{}, greeting.ConnectionID, sequence, "")
+			require.NotNil(t, conn)
+			defer hub.unregister(conn)
+			previous := greeting.ConnectionID
+			if !resume {
+				sequence = 0
+			}
+			require.Len(t, conn.send, len(frames))
+			for _, name := range frames {
+				frame := (<-conn.send).event
+				contract.RequireFrame(t, name, frame)
+				sequence++
+				require.Equal(t, sequence, frame.Sequence)
+				if name == "hello" {
+					require.NoError(t, json.Unmarshal(frame.Data, &greeting))
+					require.Equal(t, resume, greeting.Resumed)
+					if resume {
+						require.Equal(t, previous, greeting.ConnectionID)
+					} else {
+						require.NotEqual(t, previous, greeting.ConnectionID)
+					}
+				}
+			}
+		}
+		publish := func() {
+			t.Helper()
+			event, err := realtime.NewCurrentUserContextChangedEvent(principal.UserID)
+			require.NoError(t, err)
+			event.ID = model.NewID()
+			hub.PublishLocal(t.Context(), event)
+		}
+
+		connect(false, "hello")
+		publish()
+		connect(true, "current_user.context.changed", "hello")
+		for range replayQueueSize + 1 {
+			publish()
+		}
+		connect(false, "hello", "resync_required")
+		<-time.After(replayRetention + time.Second)
+		connect(false, "hello", "resync_required")
+	})
 }
 
 func TestCloseCodesMatchAsyncAPI(t *testing.T) {

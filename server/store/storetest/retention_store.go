@@ -275,7 +275,7 @@ func TestRetentionStore(t *testing.T, ss store.Store, probe RetentionSQLProbe) {
 
 	probe.ExpireGrace(t, ctx, subID)
 	// Different callers race the authoritative hold and irreversible retirement
-	// transitions. Exactly one ordering must win; neither may partially commit.
+	// transitions. The hold covers all categories that survive the race.
 	raceHold := &store.ExamRecordsHoldCreation{ExamRecordsMutation: recordsMutation(t, ctx, ss, f.unitID, scope, principal, model.ActionExamRecordsHold), HoldID: model.NewRetentionHoldID(), ReasonCode: "records_review", PrivateReason: "Concurrent preservation request."}
 	raceAudit, err := ss.Audit().Save(ctx, &model.AuditEvent{Action: string(model.ActionRetentionCleanupManage), Resource: model.Resource{Type: model.ResourceSubmission, ID: subID.String()}, ScopeType: model.RoleScopeInstitution, ScopeID: f.institutionID.String(), Status: model.AuditStatusAttempt, NodeID: "retention-peer"})
 	require.NoError(t, err)
@@ -305,17 +305,17 @@ func TestRetentionStore(t *testing.T, ss store.Store, probe RetentionSQLProbe) {
 	racedHold, racedHoldErr := <-holdResult, <-holdError
 	racedRetirement, racedErr := <-retireResult, <-retireError
 	require.NoError(t, racedErr)
-	if racedHoldErr == nil {
-		require.Equal(t, 0, racedRetirement.Retired, "hold and retirement both committed")
-		releaseRace := &store.ExamRecordsHoldRelease{ExamRecordsMutation: recordsMutation(t, ctx, ss, f.unitID, scope, principal, model.ActionRetentionHoldRelease), HoldID: racedHold.Hold.ID, ExpectedRevision: racedHold.Hold.Revision, ReasonCode: "case_closed", PrivateReason: "Concurrent preservation review is finished.", RecentAuthenticationTTL: 10 * time.Minute}
-		_, err = ss.ExamRecords().ReleaseHold(ctx, releaseRace, examCommand(f.manager.ID, store.ExamRecordsReleaseHoldOperation, "release-racing-hold", "release-racing-hold"))
-		require.NoError(t, err)
+	require.NoError(t, racedHoldErr)
+	require.Equal(t, int64(racedRetirement.Retired), racedHold.Hold.WorkRetiredSubmissionCount+racedHold.Hold.IntegrityRetiredSubmissionCount)
+	require.Contains(t, []int{0, 2}, racedRetirement.Retired)
+
+	releaseRace := &store.ExamRecordsHoldRelease{ExamRecordsMutation: recordsMutation(t, ctx, ss, f.unitID, scope, principal, model.ActionRetentionHoldRelease), HoldID: racedHold.Hold.ID, ExpectedRevision: racedHold.Hold.Revision, ReasonCode: "case_closed", PrivateReason: "Concurrent preservation review is finished.", RecentAuthenticationTTL: 10 * time.Minute}
+	_, err = ss.ExamRecords().ReleaseHold(ctx, releaseRace, examCommand(f.manager.ID, store.ExamRecordsReleaseHoldOperation, "release-racing-hold", "release-racing-hold"))
+	require.NoError(t, err)
+	if racedRetirement.Retired == 0 {
 		reconcile(store.RetentionReconciliationResult{Scheduled: 2})
 		probe.ExpireGrace(t, ctx, subID)
 		reconcile(store.RetentionReconciliationResult{Retired: 2})
-	} else {
-		require.True(t, store.IsConflict(racedHoldErr), "invalid race outcome: hold=%v", racedHoldErr)
-		require.Equal(t, 2, racedRetirement.Retired, "invalid race outcome: retirement=%#v", racedRetirement)
 	}
 	reconcile(store.RetentionReconciliationResult{})
 	page, err = ss.Retention().ListRecords(ctx, store.RetentionRecordListOptions{Limit: 1})
@@ -381,8 +381,43 @@ func TestRetentionStore(t *testing.T, ss store.Store, probe RetentionSQLProbe) {
 	require.NoError(t, err)
 	require.Equal(t, int64(1), page.Items[0].Retirement.PurgePending, "an unknown upload writer was reported as a completed purge")
 	require.Equal(t, int64(1), page.Items[0].Retirement.PurgeVerified, "an unknown upload writer was reported as a completed purge")
-	_, err = ss.ExamRecords().CreateHold(ctx, &store.ExamRecordsHoldCreation{ExamRecordsMutation: recordsMutation(t, ctx, ss, f.unitID, scope, principal, model.ActionExamRecordsHold), HoldID: model.NewRetentionHoldID(), ReasonCode: "records_review", PrivateReason: "Cannot restore retired data."}, examCommand(f.manager.ID, store.ExamRecordsCreateHoldOperation, "hold-after-retirement", "hold-after-retirement"))
-	require.True(t, store.IsConflict(err), "fully retired hold accepted")
+	// A narrow hold can still protect the independently retained records.
+	remaining, err := ss.ExamRecords().CreateHold(ctx, &store.ExamRecordsHoldCreation{
+		ExamRecordsMutation: recordsMutation(t, ctx, ss, f.unitID, scope, principal, model.ActionExamRecordsHold),
+		HoldID:              model.NewRetentionHoldID(), ReasonCode: "records_review", PrivateReason: "Preserve remaining activity.",
+	}, examCommand(f.manager.ID, store.ExamRecordsCreateHoldOperation, "hold-after-retirement", "hold-after-retirement"))
+	require.NoError(t, err)
+	require.Equal(t, int64(1), remaining.Hold.WorkRetiredSubmissionCount)
+	require.Equal(t, int64(1), remaining.Hold.IntegrityRetiredSubmissionCount)
+	reconcile(store.RetentionReconciliationResult{})
+	page, err = ss.Retention().ListRecords(ctx, store.RetentionRecordListOptions{Limit: 1})
+	require.NoError(t, err)
+	protected := 0
+	for _, item := range page.Items {
+		if item.Record.Category == model.RetentionCategoryBrowserActivity || item.Record.Category == model.RetentionCategorySecurityOperational {
+			require.Equal(t, model.RetentionBlockerHold, item.Eligibility.Blocker)
+			protected++
+		}
+	}
+	require.Equal(t, 2, protected)
+	// The same scope protects retirement receipts until the review ends.
+	// The receipt-expiry suite continues from this fixture after release.
+	for _, item := range page.Items {
+		if item.Record.Category == model.RetentionCategoryIntegrity {
+			require.NotNil(t, item.Retirement)
+			receipt := expiryRecord(t, ctx, ss, model.RetentionExpiryReceipt, item.Retirement.ID.String())
+			require.Equal(t, model.RetentionExpiryHeld, receipt.Blocker)
+		}
+	}
+	endReview := &store.ExamRecordsHoldRelease{
+		ExamRecordsMutation: recordsMutation(t, ctx, ss, f.unitID, scope, principal, model.ActionRetentionHoldRelease),
+		HoldID:              remaining.Hold.ID, ExpectedRevision: remaining.Hold.Revision,
+		ReasonCode: "case_closed", PrivateReason: "The remaining activity review is complete.",
+		RecentAuthenticationTTL: 10 * time.Minute,
+	}
+	_, err = ss.ExamRecords().ReleaseHold(ctx, endReview, examCommand(f.manager.ID, store.ExamRecordsReleaseHoldOperation,
+		"release-after-retirement", "release-after-retirement"))
+	require.NoError(t, err)
 }
 
 func newRetentionFixture(t *testing.T, ctx context.Context, ss store.Store) (examAttemptFixture, model.SubmissionID, model.AttemptWorkspaceObjectID, *store.ExamSubmissionSeal, *store.CommandIdempotency) {

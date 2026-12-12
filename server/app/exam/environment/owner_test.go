@@ -440,6 +440,35 @@ func TestOwnerSignalsACompletedSettle(t *testing.T) {
 	require.Equal(t, "last", held, "the settle harvested the guest's last change")
 }
 
+func TestOwnerTakeoverDrainsBeforeClosingSettle(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, environment.OwnerTiming{})
+	r.running()
+	r.cancel()
+	require.NoError(t, <-r.done)
+	require.NoError(t, r.host.WriteGuest(t.Context(), r.grant(), "src/unobserved", []byte("last")))
+	r.environments.mu.Lock()
+	r.environments.row.Desired = model.AttemptEnvironmentDesiredFrozen
+	r.environments.row.SettleRequested++
+	r.environments.row.SettleRequestedAt = time.Now()
+	r.environments.row.Revision++
+	r.environments.mu.Unlock()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		r.done <- r.newOwner(r.attemptID).Run(ctx, store.AttemptRuntimeLease{
+			AttemptID: r.attemptID, NodeID: "node-b", Fence: 8, ExpiresAt: time.Now().Add(time.Minute),
+		}, r.wake)
+	}()
+	defer func() { cancel(); require.NoError(t, <-r.done) }()
+	select {
+	case <-r.settled:
+	case <-time.After(eventually):
+		t.Fatal("the successor did not settle the inherited machine")
+	}
+	require.True(t, r.workspaceHolds("src/unobserved", "last")(), "the workspace must contain the last guest edit before signaling")
+}
+
 func TestOwnerJournalsAChangeByTheProcessThatWroteIt(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, environment.OwnerTiming{})

@@ -240,7 +240,7 @@ func TestExamExportStore(t *testing.T, ss store.Store, probe ExamExportSQLProbe)
 	withoutPermission(model.ActionExamAttemptBrowserActivityView, func() {
 		integrityAccess := integrityInput.ExamExportAccess
 		_, getErr := peer.Get(ctx, &integrityAccess)
-		require.NoError(t, getErr)
+		require.True(t, store.IsConflict(getErr), "integrity export skipped dedicated authority")
 	})
 	historyInput := makeInput(model.RetentionCategoryBrowserActivity)
 	_, err = exports.Create(ctx, historyInput, examCommand(f.manager.ID, store.ExamExportCreateOperation, "export-history", "export-history"))
@@ -260,7 +260,7 @@ func TestExamExportStore(t *testing.T, ss store.Store, probe ExamExportSQLProbe)
 	require.NoError(t, err)
 	_, err = seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{UserID: nonmanager.ID, AcademicUnitID: f.unitID, StartsAt: DatabaseNow(t, ss).Add(-time.Minute)})
 	require.NoError(t, err)
-	for _, categories := range [][]model.RetentionCategory{{model.RetentionCategoryBrowserActivity}} {
+	for _, categories := range [][]model.RetentionCategory{{model.RetentionCategoryBrowserActivity}, {model.RetentionCategoryIntegrity}, {model.RetentionCategoryWork, model.RetentionCategoryIntegrity}} {
 		denied := makeInput(categories...)
 		denied.ExamRecordsMutation = recordsMutation(t, ctx, ss, f.unitID, scope, nonmanagerPrincipal, model.ActionExamRecordsExportOverride)
 		_, err = exports.Create(ctx, denied, examCommand(nonmanager.ID, store.ExamExportCreateOperation, model.NewID(), "browser-denied"))

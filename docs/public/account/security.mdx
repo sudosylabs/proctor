@@ -31,10 +31,10 @@ Proctor refuses a new password, with a message explaining why, when it:
   run such as `abcdef…` or `98765…`, or a row of the keyboard such as
   `qwerty…`;
 - is on a built-in list of common passwords, in any mix of upper and lower
-  case, or is one of those passwords followed only by digits and symbols
-  (`sunshine2026!`);
-- contains your username, the part of your email address before `@`, or your
-  name;
+  case, including common predictable variants;
+- matches your username, email address, the part before `@`, or your name
+  after ignoring case, spacing and punctuation. You can still use a longer
+  passphrase containing one of these words;
 - matches one of your recent passwords. Your operator decides how many are
   remembered (five by default). The check happens on the Proctor server, and
   your password is never sent to an outside breach-checking service.

@@ -272,6 +272,11 @@ func New(ctx context.Context, settings Settings) (*SQLStore, error) {
 		return nil, err
 	}
 
+	initializeStores(sqlStore)
+	return sqlStore, nil
+}
+
+func initializeStores(sqlStore *SQLStore) {
 	sqlStore.stores.institution = newSQLInstitutionStore(sqlStore)
 	sqlStore.stores.academicUnit = newSQLAcademicUnitStore(sqlStore)
 	sqlStore.stores.programme = newSQLProgrammeStore(sqlStore)
@@ -340,7 +345,6 @@ func New(ctx context.Context, settings Settings) (*SQLStore, error) {
 	sqlStore.stores.recentItem = newSQLRecentItemStore(sqlStore)
 	sqlStore.stores.domainEvent = newSQLDomainEventStore(sqlStore)
 	sqlStore.stores.notification = newSQLNotificationStore(sqlStore)
-	return sqlStore, nil
 }
 
 func (ss *SQLStore) Close() error {

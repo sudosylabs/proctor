@@ -132,3 +132,77 @@ func TestServeBinaryRefusesBeforeTheUpgrade(t *testing.T) {
 		})
 	require.True(t, apperror.Is(err, "request.invalid"), "a request that is not an upgrade is refused: %v", err)
 }
+
+func TestHubJoinsBinaryCallbacksBeforeReleasingDependencies(t *testing.T) {
+	for _, expired := range []bool{false, true} {
+		name := "graceful"
+		if expired {
+			name = "spent budget"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			hub := newTestHub(t)
+			require.NoError(t, hub.Start(t.Context()))
+			started, finalizing, release, finished := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				_ = hub.ServeBinary(writer, request, true, 1024, func(ctx context.Context, _ *websocket.BinarySocket) websocket.BinarySocketOutcome {
+					close(started)
+					<-ctx.Done()
+					close(finalizing)
+					<-release
+					close(finished)
+					return websocket.BinarySocketDone
+				})
+			}))
+			t.Cleanup(server.Close)
+			t.Cleanup(func() { _ = hub.Close(context.Background()) })
+			t.Cleanup(func() {
+				select {
+				case <-release:
+				default:
+					close(release)
+				}
+			})
+			dialBinary(t, server)
+			select {
+			case <-started:
+			case <-time.After(5 * time.Second):
+				t.Fatal("binary handler did not start")
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if expired {
+				cancel()
+			}
+			closed := make(chan error, 1)
+			go func() { closed <- hub.Close(ctx) }()
+			select {
+			case <-finalizing:
+			case <-time.After(5 * time.Second):
+				t.Fatal("shutdown did not cancel binary handler")
+			}
+			select {
+			case err := <-closed:
+				t.Fatalf("shutdown returned %v while finalization still used dependencies", err)
+			case <-time.After(20 * time.Millisecond):
+			}
+			close(release)
+			select {
+			case err := <-closed:
+				if expired {
+					require.ErrorIs(t, err, context.Canceled)
+					require.ErrorContains(t, err, "binary WebSocket")
+				} else {
+					require.NoError(t, err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("shutdown did not finish")
+			}
+			select {
+			case <-finished:
+			default:
+				t.Fatal("callback outlived shutdown")
+			}
+		})
+	}
+}

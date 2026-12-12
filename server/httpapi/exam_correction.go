@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -111,8 +112,8 @@ func (b *applyExamSittingCorrectionRequest) UnmarshalJSON(encoded []byte) error 
 	if decoded.BrowserPolicy.IsNull() {
 		return errors.New("browser_policy must be an object when present")
 	}
-	if len(decoded.Resources) > 10 {
-		return errors.New("resources exceeds the maximum of 10")
+	if len(decoded.Resources) > model.ExamResourceMaximumCount {
+		return fmt.Errorf("resources exceeds the maximum of %d", model.ExamResourceMaximumCount)
 	}
 
 	*b = applyExamSittingCorrectionRequest(decoded)
@@ -185,6 +186,7 @@ func examSittingCorrectionResource(app *correction.Service) route.Resource {
 				"exam.sitting.state_conflict",
 				"exam.sitting.deadline_reached",
 				"exam.sitting.correction.no_changes",
+				"exam.sitting.correction.limit",
 				"exam.sitting.correction.manifest_conflict",
 				"exam.sitting.correction.stage_conflict",
 				"exam.resource.limit",

@@ -32,6 +32,7 @@ var baselineTables = []string{
 	"attempt_runtime_leases",
 	"audit_events",
 	"audit_export_artifacts",
+	"audit_export_members",
 	"audit_exports",
 	"browser_activity_events",
 	"browser_activity_sources",
@@ -138,6 +139,7 @@ var baselineTables = []string{
 	"notification_recipients",
 	"notifications",
 	"onboarding_import_rows",
+	"onboarding_import_uploads",
 	"onboarding_imports",
 	"password_credentials",
 	"password_history_entries",
@@ -157,6 +159,7 @@ var baselineTables = []string{
 	"retention_purge_screen_clips",
 	"retention_retirements",
 	"retention_source_protections",
+	"retired_execution_grants",
 	"revision_settings",
 	"role_bindings",
 	"roles",
@@ -221,6 +224,7 @@ func TestMigrationsRoundTrip(t *testing.T) {
 func assertBaselineSchema(t *testing.T, ctx context.Context, migrator *Migrator) {
 	t.Helper()
 
+	require.NoError(t, migrator.store.ValidateSchema(ctx))
 	pending, err := migrator.Pending()
 	require.NoError(t, err, "Pending()")
 	require.Empty(t, pending, "Pending()")
@@ -277,11 +281,14 @@ func assertBaselineSchema(t *testing.T, ctx context.Context, migrator *Migrator)
 		{table: "session_credentials", name: "used_at"},
 		{table: "personal_access_tokens", name: "last_used_at"},
 		{table: "user_tokens", name: "consumed_at"},
+		{table: "mail_key_state", name: "settings_primary_key_id"},
+		{table: "mfa_key_state", name: "settings_primary_key_id"},
 		{table: "mfa_credentials", name: "pending_expires_at"},
 		{table: "mfa_recovery_codes", name: "consumed_at"},
 		{table: "external_login_states", name: "consumed_at"},
 		{table: "exams", name: "archived_at"},
 		{table: "exam_attempts", name: "submit_admitted_at"},
+		{table: "exam_attempts", name: "submit_admission_digest"},
 		{table: "file_entries", name: "archived_at"},
 		{table: "users", name: "profile_picture_changed_at"},
 		{table: "upload_leases", name: "consumed_at"},
@@ -317,13 +324,13 @@ func truncateBaselineTables(t *testing.T, ctx context.Context, migrator *Migrato
 
 	_, err := migrator.store.GetMaster().Exec(ctx, `
 		TRUNCATE TABLE
-			serving_node_leases, cluster_discovery_nodes, mail_send_rate_limit, mail_key_state, mfa_key_state, mail_fanout_bundles, mail_payload_keys, mail_deliveries, mail_occurrences, onboarding_import_rows, onboarding_imports, invitations, job_attempts, jobs, domain_events, browser_authentication_transactions, external_second_factor_states, external_login_states, installation_states, desktop_compatibility_policies, access_policy_transitions, access_policies,
-			audit_events, mfa_recovery_codes, mfa_credentials, user_tokens,
+			serving_node_leases, cluster_discovery_nodes, mail_send_rate_limit, mail_key_state, mfa_key_state, mail_fanout_bundles, mail_payload_keys, mail_deliveries, mail_occurrences, onboarding_import_uploads, onboarding_import_rows, onboarding_imports, invitations, job_attempts, jobs, domain_events, browser_authentication_transactions, external_second_factor_states, external_login_states, installation_states, desktop_compatibility_policies, access_policy_transitions, access_policies,
+			audit_export_members, audit_export_artifacts, audit_exports, audit_events, mfa_recovery_codes, mfa_credentials, user_tokens,
 			user_recent_items, user_settings_documents,
 			personal_access_token_mutation_preparations, personal_access_tokens, session_credentials, sessions, desktop_registrations, role_bindings,
 			roles, class_members, exam_submission_manifest_entries, exam_submissions,
 			exam_attempt_preview_usage, exam_attempt_screen_clip_chunks, exam_attempt_screen_clips, exam_attempt_suspensions, integrity_evidence, integrity_flags,
-			exam_attempt_assistant_calls, exam_attempt_assistant_inventories, exam_attempt_assistant_proposals, exam_attempt_assistant_runs, exam_attempt_assistant_sessions, exam_attempt_assistant_turns, exam_attempt_assistants, attempt_runtime_leases, exam_attempt_environments, exam_attempt_connections, exam_attempt_participations,
+			exam_attempt_assistant_calls, exam_attempt_assistant_inventories, exam_attempt_assistant_proposals, exam_attempt_assistant_runs, exam_attempt_assistant_sessions, exam_attempt_assistant_turns, exam_attempt_assistants, attempt_runtime_leases, retired_execution_grants, exam_attempt_environments, exam_attempt_connections, exam_attempt_participations,
 			exam_attempt_workspace_entries, exam_attempt_workspace_objects,
 			exam_attempt_workspaces, exam_attempts, exam_starter_workspace_entries,
 			exam_starter_workspace_objects, exam_resources, exam_managers, exam_drafts, exams,

@@ -148,6 +148,36 @@ test("email-change undo describes the change and keeps its explicit action", { t
   await expect(page.locator("body")).not.toContainText(undoToken);
 });
 
+test("losing the successful email undo response leaves the outcome open on retry", async ({ page }) => {
+  const token = "email-change-undo-secret";
+  let spent = false;
+  await page.route("**/api/v1/auth/email-change/undo/inspect", (route) => route.abort());
+  await page.route("**/api/v1/auth/email-change/undo", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ token });
+    if (!spent) {
+      spent = true;
+      await route.abort("connectionreset");
+      return;
+    }
+    await route.fulfill({
+      status: 400,
+      contentType: "application/problem+json",
+      json: { type: "about:blank", title: "Invalid", status: 400, code: "authentication.account_token.invalid" },
+    });
+  });
+
+  await page.goto(`/account/undo-email-change#token=${token}`);
+  await page.getByRole("button", { name: "Undo change" }).click();
+  await expect(page.getByRole("heading", { name: "We couldn’t confirm the email change was undone" })).toBeFocused();
+  await expect(page.getByText(/Your previous address may already be restored/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", "/login");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("heading", { name: "This undo link can’t be used" })).toBeFocused();
+  await expect(page.getByText(/sign in to check your email address/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText(token);
+});
+
 test("a failed undo lookup leaves the explicit action available", async ({ page }) => {
   await page.route("**/api/v1/auth/email-change/undo/inspect", async (route) => {
     await route.fulfill({

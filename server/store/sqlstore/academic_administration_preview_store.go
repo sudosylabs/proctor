@@ -499,8 +499,7 @@ func (s SQLInvitationStore) ListAcademicAdministrationPreviewRows(
 // validAcademicAdministrationPreviewVisibility reports whether a reader's
 // user directory visibility is bounded and well formed.
 func validAcademicAdministrationPreviewVisibility(visibility store.UserVisibilityScope) bool {
-	return len(visibility.ClassIDs)+len(visibility.AcademicUnitRootIDs)+len(visibility.ClassMemberAcademicUnitRootIDs) <= 256 &&
-		validVisibilityIDs(visibility.ClassIDs) &&
+	return validVisibilityIDs(visibility.ClassIDs) &&
 		validVisibilityIDs(visibility.AcademicUnitRootIDs) &&
 		validVisibilityIDs(visibility.ClassMemberAcademicUnitRootIDs)
 }

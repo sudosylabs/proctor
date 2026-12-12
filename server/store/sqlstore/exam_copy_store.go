@@ -343,7 +343,7 @@ func (s SQLExamStarterWorkspaceStore) DeleteLapsedExamCopies(ctx context.Context
 			return 0, err
 		}
 		var ids []string
-		if err := tx.Select(ctx, &ids, `SELECT e.id FROM exams e
+		if err = tx.Select(ctx, &ids, `SELECT e.id FROM exams e
 			WHERE e.copying_until IS NOT NULL
 				AND e.copying_until <= ?
 				AND NOT EXISTS (
@@ -366,7 +366,7 @@ func (s SQLExamStarterWorkspaceStore) DeleteLapsedExamCopies(ctx context.Context
 			`DELETE FROM exam_drafts WHERE exam_id = ANY(?)`,
 			`DELETE FROM exam_managers WHERE exam_id = ANY(?)`,
 		} {
-			if _, err := tx.Exec(ctx, query, pq.Array(ids)); err != nil {
+			if _, err = tx.Exec(ctx, query, pq.Array(ids)); err != nil {
 				return 0, fmt.Errorf("delete lapsed exam copy children: %w", err)
 			}
 		}

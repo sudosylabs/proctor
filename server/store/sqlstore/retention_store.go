@@ -1171,9 +1171,9 @@ func (s *SQLRetentionStore) ListHolds(ctx context.Context, options store.Retenti
 	page := &store.RetentionHoldPage{Holds: make([]model.RetentionHold, 0, len(rows)), HasMore: more}
 	examIDs := make([]string, 0, len(rows))
 	for _, row := range rows {
-		hold, err := row.value()
-		if err != nil {
-			return nil, err
+		hold, holdErr := row.value()
+		if holdErr != nil {
+			return nil, holdErr
 		}
 		page.Holds = append(page.Holds, *hold)
 		examIDs = append(examIDs, row.ExamID)

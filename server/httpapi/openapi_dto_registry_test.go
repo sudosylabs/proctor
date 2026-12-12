@@ -585,6 +585,11 @@ var openAPIDTOs = map[string]reflect.Type{
 // and which JSON nulls it refuses. Keep each entry to what the derivation
 // gets wrong, and say why.
 var openAPIDTOExceptions = map[string]dtoSchemaException{
+	// A pointer distinguishes explicit false from an omitted or null choice.
+	"RequestExamAttemptScreenClipRequest": {
+		Required:    []string{"from_session_start"},
+		NonNullable: []string{"from_session_start"},
+	},
 	// PUT-style replacements: Optional detects an omitted setting so the
 	// handler can name it, and every member must be supplied and non-null,
 	// except a Session length, whose null keeps the deployment default.

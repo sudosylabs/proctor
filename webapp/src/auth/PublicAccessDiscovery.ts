@@ -46,10 +46,14 @@ export function createPublicAccessDiscoveryLoader(
 export const requestPublicAccessDiscovery =
   createPublicAccessDiscoveryLoader(httpTransport);
 
+export function hasLoginMethod(discovery: PublicAccessDiscovery): boolean {
+  return discovery.capabilities.local_login || discovery.providers.length > 0;
+}
+
 /**
  * One page-lifetime discovery request shared by the hosted shell and any
- * route that only needs the same initial document. A settled `unavailable`
- * result is not retained, so the next load (for example a route retry)
+ * route that only needs the same initial document. Failed requests and
+ * initialized sites with no login method are retried, so the next load
  * performs a fresh request and republishes its result to subscribers.
  * Routes that must observe current policy, such as registration, Desktop
  * authorization and Invitation acceptance, request discovery directly.
@@ -81,7 +85,8 @@ export function createSharedPublicAccessDiscovery(
         .catch((): PublicAccessDiscoveryResult => ({ kind: "unavailable" }))
         .then((result) => {
           if (request?.promise === promise) {
-            if (result.kind === "unavailable") {
+            if (result.kind !== "ready" ||
+              (result.discovery.initialized && !hasLoginMethod(result.discovery))) {
               request = undefined;
             }
             latest = result;

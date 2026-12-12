@@ -54,6 +54,25 @@ var testSpec = environment.MachineSpec{
 	Resources: model.EnvironmentResources{CPUMillis: 1000, MemoryBytes: 512 << 20, DiskBytes: 1 << 30},
 }
 
+func TestGrantInventoryRequiresCurrentConfiguredEndpoint(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	hosts, _, _ := memoryHosts(t, true)
+	_, err := hosts.Ensure(ctx, testGrantA, testSpec)
+	require.NoError(t, err)
+	report := hosts.Reports(ctx)[0]
+	ids, err := hosts.ListGrants(ctx, report)
+	require.NoError(t, err)
+	require.Equal(t, []string{testGrantA.GrantID}, ids)
+	unknown := report
+	unknown.Name = "other"
+	_, err = hosts.ListGrants(ctx, unknown)
+	require.ErrorIs(t, err, environment.ErrHostUnavailable)
+	report.Revision++
+	_, err = hosts.ListGrants(ctx, report)
+	require.ErrorIs(t, err, environment.ErrHostUnavailable)
+}
+
 func TestHostsReportPlaceAndTranslate(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

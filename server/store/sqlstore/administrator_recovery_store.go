@@ -61,7 +61,7 @@ func (s SQLInstallationStore) RecoverAdministratorAccess(
 		}
 
 		var credential passwordCredentialRow
-		if err := tx.Get(
+		if err = tx.Get(
 			ctx,
 			&credential,
 			`SELECT id, created_at, updated_at, archived_at, user_id, revision, password_hash,
@@ -75,7 +75,7 @@ func (s SQLInstallationStore) RecoverAdministratorAccess(
 			return nil, fmt.Errorf("get recovery password credential: %w", translateError("password_credential", input.UserID.String(), err))
 		}
 
-		if _, err := credential.model(); err != nil {
+		if _, err = credential.model(); err != nil {
 			return nil, err
 		}
 		if input.RotatePasswordHash != "" && !policy.LocalLoginEnabled && !input.EnableLocalLogin {

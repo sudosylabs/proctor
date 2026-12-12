@@ -18,6 +18,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -155,6 +156,7 @@ func mergeFragment(document, fragment map[string]any, name string, owners fragme
 			if _, duplicate := documentPaths[route]; duplicate {
 				return fmt.Errorf("%s: path %q is already declared by %s", name, route, owners.paths[route])
 			}
+			addIdempotencyErrors(item)
 			documentPaths[route] = item
 			owners.paths[route] = name
 		}
@@ -188,6 +190,27 @@ func mergeFragment(document, fragment map[string]any, name string, owners fragme
 		}
 	}
 	return nil
+}
+
+// addIdempotencyErrors publishes the kernel rejection shared by every route
+// that refuses Idempotency-Key. Keep any more specific 400 response intact.
+func addIdempotencyErrors(item any) {
+	pathItem, _ := item.(map[string]any)
+	for _, raw := range pathItem {
+		operation, _ := raw.(map[string]any)
+		if operation["x-proctor-idempotency"] != "none" {
+			continue
+		}
+		codes, ok := operation["x-proctor-error-codes"].([]any)
+		if ok && !slices.Contains(codes, any("idempotency.not_supported")) {
+			operation["x-proctor-error-codes"] = append(codes, "idempotency.not_supported")
+		}
+		if responses, ok := operation["responses"].(map[string]any); ok {
+			if _, declared := responses["400"]; !declared {
+				responses["400"] = map[string]any{"$ref": "#/components/responses/BadRequest"}
+			}
+		}
+	}
 }
 
 func validate(encoded []byte) error {

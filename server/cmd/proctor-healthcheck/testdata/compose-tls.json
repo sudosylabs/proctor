@@ -1,0 +1,1 @@
+["CMD", "/opt/proctor/proctor-healthcheck", "--url", "https://127.0.0.1:8065/health/ready", "--server-name", "example.com", "--ca-file", "/run/secrets/proctor/issuer.pem"]

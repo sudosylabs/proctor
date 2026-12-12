@@ -95,6 +95,10 @@ func (f *environmentsFake) Get(_ context.Context, attemptID model.ExamAttemptID)
 	return &row, nil
 }
 
+func (*environmentsFake) ConfirmGrantRevoked(context.Context, store.RetiredExecutionGrant) error {
+	return nil
+}
+
 func (f *environmentsFake) SaveOwner(_ context.Context, input *store.AttemptEnvironmentOwnerSave) (*model.AttemptEnvironment, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -103,6 +107,7 @@ func (f *environmentsFake) SaveOwner(_ context.Context, input *store.AttemptEnvi
 	}
 	saved := f.row
 	owner := input.Environment
+	saved.HostRevision = owner.HostRevision
 	saved.State, saved.Incarnation, saved.Host, saved.GrantID, saved.Epoch = owner.State, owner.Incarnation, owner.Host,
 		owner.GrantID, owner.Epoch
 	saved.ControlFence, saved.ProjectionCursor, saved.ObservationCursor = owner.ControlFence, owner.ProjectionCursor,

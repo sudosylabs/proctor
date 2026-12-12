@@ -106,11 +106,11 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/ArchiveAcademic'
       operationId: archiveClass
-      summary: Archive a Class with no active members or role bindings
+      summary: Archive a Class with no current or scheduled dependencies
       tags:
         - Academic structure
       description: >-
-        Archives one Class, but only when it has no active members or Role Bindings. Past enrollment and audit records are kept. Archiving never ends a membership or Role Binding for you.
+        Archives one Class when it has no active or scheduled memberships or Role Bindings and every Sitting is Closed or Canceled. Past enrollment and audit records are kept. Archiving never ends a membership or Role Binding for you.
       x-codeSamples:
         - lang: Shell
           source: |-

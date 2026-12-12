@@ -22,6 +22,7 @@ import (
 // AuditExportSQLProbe reaches what the AuditExportStore contract keeps
 // private.
 type AuditExportSQLProbe struct {
+	PrepareEvent  func(*testing.T, context.Context, *model.AuditEvent, time.Time) func()
 	SetPolicy     func(t *testing.T, ctx context.Context, days int)
 	Expire        func(t *testing.T, ctx context.Context, id model.AuditExportID)
 	ArtifactCount func(t *testing.T, ctx context.Context, id model.AuditExportID) int
@@ -37,7 +38,7 @@ func TestAuditExportStore(t *testing.T, ss store.Store, probe AuditExportSQLProb
 	child := saveAcademicUnit(t, ctx, ss, institution.ID.String(), root.String(), "audit-child")
 	until := model.TimeUTC(time.Now().Add(-time.Minute))
 	query := store.AuditListOptions{
-		Actions: []string{string(model.ActionRoleManage)}, Status: model.AuditStatusSuccess, Ascending: true,
+		Actions: []string{model.AcademicAuditActions()[0]}, Status: model.AuditStatusSuccess, Ascending: true,
 		Resource: &model.Resource{Type: model.ResourceUser, ID: requester.ID.String()},
 		Since:    until.Add(-time.Hour), Until: until,
 		Visibility: store.AuditVisibilityScope{AcademicUnitRootIDs: []model.AcademicUnitID{root}, AllowedActions: model.AcademicAuditActions()},
@@ -83,6 +84,13 @@ func TestAuditExportStore(t *testing.T, ss store.Store, probe AuditExportSQLProb
 	require.Truef(t, store.IsConflict(err), "unconfigured expiry accepted: %v", err)
 	probe.SetPolicy(t, ctx, 1)
 
+	prepared := &model.AuditEvent{
+		ActorID: requester.ID, Action: query.Actions[0], Resource: *query.Resource,
+		ScopeType: model.RoleScopeAcademicUnit, ScopeID: root.String(), Status: model.AuditStatusSuccess, NodeID: "test-node",
+	}
+	probe.PrepareEvent(t, ctx, prepared, until.Add(-time.Minute))()
+	probe.PrepareEvent(t, ctx, prepared, until.Add(-time.Second))()
+	commitLate := probe.PrepareEvent(t, ctx, prepared, until.Add(-30*time.Second))
 	created, err := exports.Create(ctx, input, command)
 	require.NoError(t, err)
 	require.Equal(t, model.ExamExportQueued, created.State)
@@ -109,7 +117,39 @@ func TestAuditExportStore(t *testing.T, ss store.Store, probe AuditExportSQLProb
 	build := claim(t, created)
 	snapshot, err := exports.BeginBuild(ctx, &build)
 	require.NoError(t, err)
-	require.Equal(t, query, snapshot.Query, "the build read other filters than were frozen")
+	expected := query
+	expected.FrozenExportID = created.ID
+	require.Equal(t, expected, snapshot.Query, "the build read other filters than were frozen")
+	require.Equal(t, 2, created.EventCount)
+	page := snapshot.Query
+	page.Limit = 1
+	first, err := ss.Audit().List(ctx, page)
+	require.NoError(t, err)
+	require.Len(t, first, 1)
+	commitLate()
+	page.BeforeCreatedAt, page.BeforeID, page.Limit = first[0].CreatedAt, first[0].ID, 10
+	second, err := ss.Audit().List(ctx, page)
+	require.NoError(t, err)
+	require.Len(t, second, 1)
+	require.Equal(t, until.Add(-time.Second), second[0].CreatedAt)
+	bounded := page
+	bounded.Until = second[0].CreatedAt
+	outside, err := ss.Audit().List(ctx, bounded)
+	require.NoError(t, err)
+	require.Empty(t, outside, "the frozen page must respect the exclusive end even with a cursor")
+	bounded = page
+	bounded.Since = second[0].CreatedAt.Add(time.Microsecond)
+	outside, err = ss.Audit().List(ctx, bounded)
+	require.NoError(t, err)
+	require.Empty(t, outside, "the frozen page must respect the lower bound")
+	bounded.Since = second[0].CreatedAt
+	edge, err := ss.Audit().List(ctx, bounded)
+	require.NoError(t, err)
+	require.Equal(t, second, edge, "the lower bound is inclusive")
+	page.FrozenExportID = ""
+	live, err := ss.Audit().List(ctx, page)
+	require.NoError(t, err)
+	require.Len(t, live, 2, "control listing must see the backdated commit")
 	_, err = exports.BeginBuild(ctx, &build)
 	require.True(t, store.IsConflict(err), "one attempt began two builds")
 	purge, err := exports.BeginPurgeBatch(ctx, 100)
@@ -197,6 +237,36 @@ func TestAuditExportStore(t *testing.T, ss store.Store, probe AuditExportSQLProb
 	require.NoError(t, exports.FinishWriter(ctx, failedBuild.AuditExportArtifact))
 	require.NoError(t, exports.CompletePurge(ctx, failedBuild.AuditExportArtifact))
 	require.Equal(t, 0, probe.ArtifactCount(t, ctx, failedExport.ID), "a finished writer kept its cleanup reference")
+
+	t.Run("completion does not remove a selected attempt", func(t *testing.T) {
+		attempt, saveErr := ss.Audit().Save(ctx, &model.AuditEvent{
+			ActorID: requester.ID, Action: query.Actions[0], Resource: *query.Resource,
+			ScopeType: model.RoleScopeAcademicUnit, ScopeID: root.String(), Status: model.AuditStatusAttempt, NodeID: "test-node",
+		})
+		require.NoError(t, saveErr)
+		pending := newCreation(t, model.AuditExportCSV)
+		pending.Query.Status = model.AuditStatusAttempt
+		pending.Query.Until = DatabaseNow(t, ss).Add(time.Second)
+		file, createErr := exports.Create(ctx, pending, examCommand(requester.ID, store.AuditExportCreateOperation, "pending-export", "pending-export"))
+		require.NoError(t, createErr)
+		require.Equal(t, 1, file.EventCount)
+		_, completeErr := ss.Audit().Complete(ctx, &store.AuditCompletion{ID: attempt.ID, Status: model.AuditStatusSuccess, UpdateAt: DatabaseNow(t, ss)})
+		require.NoError(t, completeErr)
+		claimed := claim(t, file)
+		selected, beginErr := exports.BeginBuild(ctx, &claimed)
+		require.NoError(t, beginErr)
+		selection := selected.Query
+		selection.Limit = 10
+		rows, listErr := ss.Audit().List(ctx, selection)
+		require.NoError(t, listErr)
+		require.Len(t, rows, 1)
+		require.Equal(t, attempt.ID, rows[0].ID)
+		require.Equal(t, model.AuditStatusSuccess, rows[0].Status)
+		selection.Visibility.AcademicUnitRootIDs = []model.AcademicUnitID{otherRoot}
+		hidden, listErr := ss.Audit().List(ctx, selection)
+		require.NoError(t, listErr)
+		require.Empty(t, hidden, "membership must never bypass visibility")
+	})
 
 	scoped, err := exports.Create(ctx, newCreation(t, model.AuditExportCSV),
 		examCommand(requester.ID, store.AuditExportCreateOperation, "audit-move-build", "audit-move-build"))

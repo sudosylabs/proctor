@@ -314,6 +314,9 @@ func testRecordsHolds(t *testing.T, ctx context.Context, ss store.Store, f examA
 	datedResult, err := records.CreateHold(ctx, dated, examCommand(f.manager.ID, store.ExamRecordsCreateHoldOperation, "hold-dated", "hold-dated"))
 	require.NoError(t, err)
 	require.True(t, datedResult.Hold.Until.Valid)
+	replayedDate, err := records.CreateHold(ctx, dated, examCommand(f.manager.ID, store.ExamRecordsCreateHoldOperation, "hold-dated", "hold-dated"))
+	require.NoError(t, err)
+	require.Equal(t, datedResult.Hold.Until, replayedDate.Hold.Until)
 	require.False(t, datedResult.Hold.DueForReview(DatabaseNow(t, ss)))
 	require.True(t, datedResult.Hold.DueForReview(until), "the hold is due at its date")
 	past := &store.ExamRecordsHoldCreation{ExamRecordsMutation: recordsMutation(t, ctx, ss, f.unitID, examScope, principal, model.ActionExamRecordsHold),

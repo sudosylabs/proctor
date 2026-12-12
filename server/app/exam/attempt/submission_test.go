@@ -66,6 +66,8 @@ func TestSubmitSealsExactAcknowledgedStateAcrossDeadlineBeforePublishingEffects(
 	require.Equal(t, []model.ExamAttemptID{f.attemptID}, f.settler.settled, "the environment settles before the seal")
 	principal := f.inv.Principal()
 	sealAccess := f.submissions.resolvedAccess
+	require.NotZero(t, sealAccess.KeyDigest)
+	require.Equal(t, f.submissions.idempotency.KeyDigest, sealAccess.KeyDigest)
 	require.Equal(t, f.attemptID, sealAccess.AttemptID, "access=%#v seal=%#v result=%#v effects=%#v", sealAccess, f.submissions.seal, result, f.publisher.Calls())
 	require.Equal(t, participationID, sealAccess.ParticipationID, "access=%#v seal=%#v result=%#v effects=%#v", sealAccess, f.submissions.seal, result, f.publisher.Calls())
 	require.Equal(t, int64(3), sealAccess.Generation, "access=%#v seal=%#v result=%#v effects=%#v", sealAccess, f.submissions.seal, result, f.publisher.Calls())

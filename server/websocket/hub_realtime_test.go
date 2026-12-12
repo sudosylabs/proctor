@@ -148,6 +148,9 @@ func TestHubReplaysEventsPublishedWhileDisconnected(t *testing.T) {
 		require.NotNil(t, connection)
 		first := realtime.Event{ID: model.NewID(), Name: "exam.updated", UserID: principal.UserID}
 		hub.PublishLocal(t.Context(), first)
+		hello := (<-connection.send).event
+		require.Equal(t, string(EventHello), hello.Event)
+		require.Equal(t, int64(1), hello.Sequence)
 		received := (<-connection.send).event
 		require.Equal(t, first.ID, received.ID)
 		hub.unregister(connection)
@@ -171,15 +174,22 @@ func TestHubReplaysEventsPublishedWhileDisconnected(t *testing.T) {
 		require.NotNil(t, reconnected)
 		defer hub.unregister(reconnected)
 		require.True(t, resumed)
+		// A live publication can race with the end of the handshake.
+		hub.PublishLocal(t.Context(), realtime.Event{ID: model.NewID(), Name: "exam.updated", UserID: principal.UserID})
 		replayed := []*Event{(<-reconnected.send).event, (<-reconnected.send).event}
 		require.Equal(t, missed.ID, replayed[0].ID)
 		require.Equal(t, received.Sequence+1, replayed[0].Sequence)
 		require.Equal(t, later.ID, replayed[1].ID)
 		require.Equal(t, received.Sequence+2, replayed[1].Sequence)
+		resumeHello := (<-reconnected.send).event
+		require.Equal(t, string(EventHello), resumeHello.Event)
+		require.Equal(t, received.Sequence+3, resumeHello.Sequence)
+		var data Hello
+		require.NoError(t, json.Unmarshal(resumeHello.Data, &data))
+		require.True(t, data.Resumed)
+		require.Equal(t, connection.id, data.ConnectionID)
+		require.Equal(t, received.Sequence+4, (<-reconnected.send).event.Sequence)
 		require.Empty(t, reconnected.send)
-
-		hub.PublishLocal(t.Context(), realtime.Event{ID: model.NewID(), Name: "exam.updated", UserID: principal.UserID})
-		require.Equal(t, received.Sequence+3, (<-reconnected.send).event.Sequence)
 	})
 }
 
@@ -203,7 +213,6 @@ func TestHubResynchronizesWhenMissedEventsOverflowTheReplayQueue(t *testing.T) {
 		reconnected, resumed := hub.register(t.Context(), resumeSocket, principal, model.RequestMetadata{}, connection.id, 0, "")
 		require.NotNil(t, reconnected)
 		defer hub.unregister(reconnected)
-		reconnected.enqueueHello(resumed, !resumed)
 		require.False(t, resumed)
 		require.Equal(t, string(EventHello), (<-reconnected.send).event.Event)
 		require.Equal(t, string(EventResync), (<-reconnected.send).event.Event)
@@ -224,7 +233,6 @@ func TestHubPublishReturnsPromptlyWhenSocketWriterIsBlocked(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		go connection.writePump(ctx)
-		hub.PublishLocal(ctx, realtime.Event{ID: model.NewID(), Name: "exam.updated", UserID: principal.UserID})
 		synctest.Wait() // The peer is idle, so the pump holds the Gorilla write lock.
 		for range cap(connection.send) {
 			connection.send <- outboundMessage{response: &Response{Status: "ok"}}
@@ -454,7 +462,9 @@ func deliveredEventIDs(runtime *Conn) []string {
 	defer runtime.mu.Unlock()
 	var ids []string
 	for _, event := range runtime.history {
-		ids = append(ids, event.ID)
+		if event.Event != string(EventHello) {
+			ids = append(ids, event.ID)
+		}
 	}
 	return ids
 }

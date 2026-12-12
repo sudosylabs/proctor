@@ -14,6 +14,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -350,12 +351,16 @@ func retentionRetirementReady(
 }
 
 func cancelOneRetirement(ctx context.Context, tx *sqlxTxWrapper, id model.RetentionRetirementID, at time.Time, reason string) error {
+	return cancelRetirements(ctx, tx, []string{id.String()}, at, reason)
+}
+
+func cancelRetirements(ctx context.Context, tx *sqlxTxWrapper, ids []string, at time.Time, reason string) error {
 	_, err := tx.Exec(
 		ctx,
 		`WITH canceled AS (
 			UPDATE retention_retirements
 			SET state = 'canceled', canceled_at = GREATEST(scheduled_at, ?), cancellation_reason = ?
-			WHERE id = ?
+			WHERE id = ANY(?)
 				AND state = 'grace'
 			RETURNING id
 		)
@@ -369,7 +374,7 @@ func cancelOneRetirement(ctx context.Context, tx *sqlxTxWrapper, id model.Retent
 			AND canceled_at IS NULL`,
 		at,
 		reason,
-		id.String(),
+		pq.Array(ids),
 		at,
 	)
 	return err

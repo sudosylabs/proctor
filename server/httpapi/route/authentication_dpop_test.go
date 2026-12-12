@@ -47,13 +47,13 @@ func TestProtectedRouteManifestDeclaresDPoPAuthenticationErrors(t *testing.T) {
 	for _, requirement := range []AuthRequirement{AuthSessionRequired} {
 		requirement := requirement
 		t.Run(string(requirement), func(t *testing.T) {
-			declared := routeErrorCodes(requirement, http.MethodPost, []string{"authentication.credentials.invalid"})
+			declared := Endpoint{Auth: requirement, Method: http.MethodPost, Errors: []string{"authentication.credentials.invalid"}}.errorCodes()
 			operationPolicy := newRouteErrorPolicy(declared)
 			handler := api.newHandlerWithErrorPolicy(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 				assert.Fail(t, "protected handler ran after invalid DPoP proof")
 			}), requirement, operationPolicy)
 			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/protected", nil)
-			request.Header.Set("Authorization", "DPoP "+model.NewCredentialToken())
+			request.Header.Set("Authorization", "dPoP "+model.NewCredentialToken())
 			request.Header.Set("DPoP", "invalid proof")
 			response := httptest.NewRecorder()
 

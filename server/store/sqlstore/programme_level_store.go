@@ -205,6 +205,9 @@ func (s SQLProgrammeLevelStore) updateProgrammeLevel(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*model.ProgrammeLevel, error) {
+		if err := lockAcademicUnitHierarchy(ctx, tx); err != nil {
+			return nil, err
+		}
 		if err := lockProgrammeLifecycle(ctx, tx); err != nil {
 			return nil, err
 		}
@@ -267,6 +270,9 @@ func (s SQLProgrammeLevelStore) updateProgrammeLevel(
 		}
 
 		if moved {
+			if err := validateDescendantClassPeriods(ctx, tx, "programme_level", candidate.ID.String()); err != nil {
+				return nil, err
+			}
 			if err := bumpAcademicTopologyRevision(ctx, tx); err != nil {
 				return nil, err
 			}

@@ -57,14 +57,13 @@ func TestDatabaseDraftReservesRecoveryConnection(t *testing.T) {
 		return store.DatabaseCapacity{Nodes: 2, Maximum: 100, Reserved: reserved}, nil
 	})
 	require.False(t, probe(t.Context(), cfg)[0].Passed)
-	cfg.Database.MaxOpenConnections = 45
+	cfg.Database.MaxOpenConnections = 43
 	require.True(t, probe(t.Context(), cfg)[0].Passed)
 	reserved = 2
 	require.False(t, probe(t.Context(), cfg)[0].Passed)
 	reserved = 0
-	cfg.Database.MaxOpenConnections = 46
+	cfg.Database.MaxOpenConnections = 44
 	require.False(t, probe(t.Context(), cfg)[0].Passed)
-
 }
 
 func TestClusterDraftChecksUDPAndKeys(t *testing.T) {
@@ -83,6 +82,16 @@ func TestClusterDraftChecksUDPAndKeys(t *testing.T) {
 	checks = Cluster(nil)(t.Context(), cfg)
 	require.False(t, checks[0].Passed)
 	require.True(t, checks[1].Passed)
+}
+
+func TestClusterDraftRejectsHostnameEvenOnAnOwnedListener(t *testing.T) {
+	t.Parallel()
+	cfg := config.Default()
+	cfg.Cluster.Backend = "memberlist"
+	cfg.Cluster.Memberlist.BindAddress = "localhost:7946"
+	cfg.Cluster.Memberlist.AllowPublicBind = true
+	checks := Cluster(func() config.Config { return cfg })(t.Context(), cfg)
+	require.False(t, checks[1].Passed)
 }
 
 func TestLocalDraftRemovesOnlyItsProbe(t *testing.T) {

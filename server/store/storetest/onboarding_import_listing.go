@@ -51,7 +51,7 @@ func testOnboardingImportListing(t *testing.T, ss store.Store) {
 		job, jobErr := model.NewJob(model.NewJobID(), model.JobTypeOnboardingImportParse, json.RawMessage(`{"import_id":"`+id.String()+`"}`), "parse:"+id.String(), at, at, 3)
 		require.NoError(t, jobErr)
 		audit := saveOnboardingImportAuditAttempt(t, ctx, ss, actor.ID, scopeType, scopeID, "onboarding_import.upload")
-		_, createErr := ss.OnboardingImport().CreateOnboardingImport(ctx, &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: id,
+		_, createErr := createReservedOnboardingImport(ctx, ss, &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: id,
 			Mode: mode, State: model.OnboardingImportParsing, ScopeType: scopeType, ScopeID: scopeID, ActorUserID: actor.ID, Principal: principal,
 			ParseJobID: job.ID, CreatedAt: at, UpdatedAt: at, ExpiresAt: at.Add(7 * 24 * time.Hour), Revision: 1}, ParseJob: job,
 			AuditEventID: audit.ID, AuditAt: DatabaseNow(t, ss)})
@@ -155,9 +155,21 @@ func testOnboardingImportListing(t *testing.T, ss store.Store) {
 				AuditEventID: audit.ID, AuditAt: DatabaseNow(t, ss)}
 		}
 		named := creation("Year 1 roster.csv")
-		created, createErr := ss.OnboardingImport().CreateOnboardingImport(ctx, named)
+		_, unreservedErr := ss.OnboardingImport().CreateOnboardingImport(ctx, named)
+		require.True(t, store.IsConflict(unreservedErr), "creation without a live reservation: %v", unreservedErr)
+		created, createErr := createReservedOnboardingImport(ctx, ss, named)
 		require.NoError(t, createErr)
 		require.Equal(t, "Year 1 roster.csv", created.FileName)
+		upload := store.OnboardingUpload{ID: named.Import.ID, ParseJobID: named.Import.ParseJobID}
+		resolution, resolveErr := ss.OnboardingImport().ResolveOnboardingUpload(ctx, upload)
+		require.NoError(t, resolveErr)
+		require.NotNil(t, resolution.Committed)
+		require.Equal(t, named.Import.ID, resolution.Committed.ID)
+		require.False(t, resolution.CleanupPending)
+		used, checkErr := ss.OnboardingImport().OnboardingFileInUse(ctx, upload.ID)
+		require.NoError(t, checkErr)
+		require.True(t, used)
+		require.True(t, store.IsConflict(ss.OnboardingImport().ReserveOnboardingUpload(ctx, upload)))
 		read, getErr := ss.OnboardingImport().GetOnboardingImport(ctx, named.Import.ID)
 		require.NoError(t, getErr)
 		require.Equal(t, "Year 1 roster.csv", read.FileName)

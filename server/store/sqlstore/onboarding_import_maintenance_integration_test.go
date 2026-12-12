@@ -20,9 +20,10 @@ import (
 )
 
 func TestImportJobRecovery(t *testing.T) {
+	t.Parallel()
+	// Subtests share the parent database name. Reset and release it between cases.
 	for name, execution := range map[string]bool{"parse retries": false, "expired execution lease": true} {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
 			db := openTestStore(t)
 			resetTestStore(t, db)
 			id := storetest.TestImportJobRecovery(t, db, execution)

@@ -44,7 +44,8 @@ services:
       volume-init:
         condition: service_completed_successfully
     healthcheck:
-      test: [CMD-SHELL, pg_isready -U proctor -d proctor]
+      # Only the final server accepts TCP connections during initialization.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, proctor, -d, proctor]
       interval: 2s
       timeout: 3s
       retries: 30

@@ -20,7 +20,9 @@ services:
     ports:
       - "127.0.0.1:${PROCTOR_POSTGRES_PORT:-15432}:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U proctor -d proctor"]
+      # The image's initialization server accepts socket connections before
+      # the final server starts accepting the test clients' TCP connections.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "proctor", "-d", "proctor"]
       interval: 1s
       timeout: 3s
       retries: 30

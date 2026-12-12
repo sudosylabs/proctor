@@ -116,6 +116,43 @@ this repository. While the repository is private, Git must be signed in to
 Go skips the public module proxy and checksum database for these
 dependencies.
 
+#### Measure a synthetic Sitting
+
+Use an isolated PostgreSQL server where the test user can create databases.
+Set `PROCTOR_TEST_DATABASE_URL` to that server. Run from `server/` on an
+otherwise idle host. Start with 10 candidates to check the setup. Then use
+250, 1000 and 3000 in separate runs. These are sample sizes. Agree on
+deadlines, recovery objectives and representative hardware before using any
+result to plan an installation.
+
+```sh
+PROCTOR_CAPACITY_CANDIDATES=250 go test -tags=integration -count=1 \
+  -parallel=8 -timeout=90m -run '^TestExamCapacity$' -v ./store/sqlstore
+go test -run '^$' -bench '^BenchmarkWebSocket(Upgrade|LargeFrame)$' \
+  -benchmem -count=3 ./websocket
+```
+
+All candidates share a Sitting. `-parallel` controls concurrent candidate
+workflows. It does not open one socket per candidate. Each candidate
+connects, renews, repeats the renewal and saves a file. Half submit
+voluntarily. The test closes the first pool after acknowledgements and
+checks that the peer can close the Sitting and seal exactly the remaining
+Attempts. A failed operation fails the run. Keep failed runs and the
+candidate counts with the successful results.
+
+Record hardware, database version and transport, pool settings, client
+concurrency and competing load. Compare p50, p95 and p99 with the lease
+duration. Record missed renewals, duplicates, pool waits, the sampled
+number of blocked backends, queue age and finalization time. Lock samples
+at 50 ms intervals can miss short waits. Queue age includes setup and the
+fixture clock advance. No worker drains the queue during this profile.
+
+The Store profile uses real transactions and synthetic file metadata.
+Measure identity-provider latency, full file transfers, worker throughput
+and a real node interruption separately. WebSocket benchmarks report
+allocation and throughput. Measure retained heap with separate client and
+server processes before setting a per-connection budget.
+
 ### 4. Browser journeys against a real server
 
 ```sh

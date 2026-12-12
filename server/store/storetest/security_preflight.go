@@ -359,7 +359,7 @@ func TestSecureConnectStore(t *testing.T, ss store.Store, probes ...SecureConnec
 // prepareConnectSecurityFixture uses the same public prepare/report/recovery
 // operations as Desktop. Negative admission tests retain a structurally valid
 // proof and exercise their intended eligibility guard without bypassing it.
-func prepareConnectSecurityFixture(t *testing.T, ctx context.Context, ss store.Store, input *store.ExamAttemptConnect) {
+func prepareConnectSecurityFixture(t *testing.T, ctx context.Context, ss store.Store, input *store.ExamAttemptConnect, firstAdmission bool) {
 	t.Helper()
 	input.DesktopBuild.NativeAgreement = syntheticNativeAgreement(t, input.DesktopBuild)
 	input.Security = model.ConnectSecurity{Kind: "preflight", PreflightID: model.NewID(), ReportDigest: model.SHA256Fingerprint([]byte("unavailable-preflight"))}
@@ -370,40 +370,46 @@ func prepareConnectSecurityFixture(t *testing.T, ctx context.Context, ss store.S
 	require.NoError(t, err)
 	require.True(t, sitting.ConsistentWithOwningClass(input.SittingID), "Resolve returned a result inconsistent with its request")
 	access := store.SecurityPreflightAccess{SittingID: input.SittingID, CandidateUserID: input.CandidateUserID, SessionID: input.SessionID, DesktopRegistrationID: input.DesktopRegistrationID, DPoPKeyThumbprint: input.DPoPKeyThumbprint, DesktopBuild: input.DesktopBuild, DesktopCompatibilityPolicyRevision: input.DesktopCompatibilityPolicyRevision}
-	attempts, err := ss.ExamAttemptView().List(ctx, store.ExamAttemptManagerListOptions{ExamID: sitting.Sitting.ExamID, SittingID: input.SittingID, ExcludeCandidateUserID: model.NewUserID(), Limit: 100})
-	require.NoError(t, err)
-	for _, row := range attempts {
-		require.True(t, row.ConsistentWithExamAndSitting(sitting.Sitting.ExamID, input.SittingID), "List returned a row inconsistent with its request")
-	}
 	var attemptID model.ExamAttemptID
 	generation := int64(1)
-	for _, snapshot := range attempts {
-		if snapshot.Attempt.CandidateUserID != input.CandidateUserID {
-			continue
+	// A fresh cohort has no prior attempts or preflights. Avoid a manager
+	// listing and, crucially, never advance every candidate's clock for one
+	// newcomer's admission.
+	if !firstAdmission {
+		attempts, err := ss.ExamAttemptView().List(ctx, store.ExamAttemptManagerListOptions{ExamID: sitting.Sitting.ExamID, SittingID: input.SittingID, ExcludeCandidateUserID: model.NewUserID(), Limit: 100})
+		require.NoError(t, err)
+		for _, row := range attempts {
+			require.True(t, row.ConsistentWithExamAndSitting(sitting.Sitting.ExamID, input.SittingID), "List returned a row inconsistent with its request")
 		}
-		attemptID = snapshot.Attempt.ID
-		if snapshot.LatestParticipation != nil {
-			generation = snapshot.LatestParticipation.Generation + 1
-		}
-		if snapshot.Attempt.State == model.ExamAttemptActive {
-			recovered, recoverErr := ss.SecurityPreflight().RecoverSecurityPolicy(ctx, access, attemptID)
-			if recoverErr == nil {
-				require.True(t, recovered.ConsistentWith(attemptID), "RecoverSecurityPolicy returned a result inconsistent with its request")
-				input.Security = model.ConnectSecurity{Kind: "resume", ParticipationID: recovered.Security.ParticipationID, Generation: recovered.Security.Generation, PolicyDigest: recovered.Security.Policy.Digest}
+
+		for _, snapshot := range attempts {
+			if snapshot.Attempt.CandidateUserID != input.CandidateUserID {
+				continue
 			}
-			return
+			attemptID = snapshot.Attempt.ID
+			if snapshot.LatestParticipation != nil {
+				generation = snapshot.LatestParticipation.Generation + 1
+			}
+			if snapshot.Attempt.State == model.ExamAttemptActive {
+				recovered, recoverErr := ss.SecurityPreflight().RecoverSecurityPolicy(ctx, access, attemptID)
+				if recoverErr == nil {
+					require.True(t, recovered.ConsistentWith(attemptID), "RecoverSecurityPolicy returned a result inconsistent with its request")
+					input.Security = model.ConnectSecurity{Kind: "resume", ParticipationID: recovered.Security.ParticipationID, Generation: recovered.Security.Generation, PolicyDigest: recovered.Security.Policy.Digest}
+				}
+				return
+			}
+			if snapshot.Attempt.State != model.ExamAttemptReady {
+				return
+			}
 		}
-		if snapshot.Attempt.State != model.ExamAttemptReady {
-			return
-		}
+		// Give an earlier preflight for this Session a full allowance window.
+		AdvanceClock(t, ss, time.Second)
 	}
 	audit := func() model.AuditEventID {
 		event, auditErr := ss.Audit().Save(ctx, &model.AuditEvent{ActorID: input.CandidateUserID, Action: string(model.ActionExamSittingParticipate), Resource: model.Resource{Type: model.ResourceExamSitting, ID: input.SittingID.String()}, ScopeType: model.RoleScopeClass, ScopeID: sitting.Sitting.ClassID.String(), Status: model.AuditStatusAttempt, NodeID: "test-node"})
 		require.NoError(t, auditErr)
 		return event.ID
 	}
-	// Give any previous preflight for this Session and Sitting a full allowance window.
-	AdvanceClock(t, ss, time.Second)
 	prepare := &store.SecurityPreflightPrepare{Access: access, AttemptID: attemptID, PreflightID: model.NewID(), Challenge: model.NewCredentialToken(), NativeRegistryDigest: access.DesktopBuild.NativeAgreement.RegistryDigest(), ConfigurationManifestFingerprint: input.ConfigurationManifestFingerprint, AuditEventID: audit(), AuditAt: DatabaseNow(t, ss)}
 	key := fmt.Sprintf("fixture-preflight-%s-%s-%d", input.SessionID, input.SittingID, generation)
 	command := examCommand(input.CandidateUserID, store.SecurityPreflightPrepareOperation, key, key)

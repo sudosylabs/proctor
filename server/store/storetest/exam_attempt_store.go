@@ -54,6 +54,11 @@ type FocusLossPersistenceProbe struct {
 
 func prepareExamAttemptConnect(t *testing.T, ctx context.Context, ss store.Store, input *store.ExamAttemptConnect) {
 	t.Helper()
+	configureAttemptConnection(t, ctx, ss, input, false)
+}
+
+func configureAttemptConnection(t *testing.T, ctx context.Context, ss store.Store, input *store.ExamAttemptConnect, firstAdmission bool) {
+	t.Helper()
 	require.NotNil(t, input, "Exam Attempt connect input is required")
 	session, err := ss.Session().Get(ctx, input.SessionID)
 	require.NoError(t, err)
@@ -74,7 +79,7 @@ func prepareExamAttemptConnect(t *testing.T, ctx context.Context, ss store.Store
 	policy, err := ss.DesktopCompatibilityPolicy().Get(ctx)
 	require.NoError(t, err)
 	input.DesktopCompatibilityPolicyRevision = policy.Revision
-	prepareConnectSecurityFixture(t, ctx, ss, input)
+	prepareConnectSecurityFixture(t, ctx, ss, input, firstAdmission)
 }
 
 func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQLProbe) {

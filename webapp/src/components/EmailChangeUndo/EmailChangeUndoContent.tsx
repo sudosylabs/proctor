@@ -96,7 +96,7 @@ export function EmailChangeUndoContent({
         headingID="undo-email-change-heading"
         status={{ label: message(copy.status), tone: copy.tone }}
       >
-        {change !== undefined && (state === "ready" || state === "rate_limited" || state === "unavailable") ? (
+        {change !== undefined && state === "ready" ? (
           <FactList className={styles.afterBody} aria-label={message("webapp.undo_email_change.facts.label")}>
             <Fact label={message("webapp.undo_email_change.facts.restores")}>
               <span translate="no">{change.restoredEmail}</span>
@@ -235,7 +235,7 @@ function copyFor(state: UndoState): UndoCopy {
       };
     case "rate_limited":
       return {
-        heading: "webapp.undo_email_change.unavailable.heading",
+        heading: "webapp.undo_email_change.rate_limited.heading",
         body: "webapp.undo_email_change.rate_limited.body",
         tone: "warning",
         status: "webapp.undo_email_change.status.rate_limited",

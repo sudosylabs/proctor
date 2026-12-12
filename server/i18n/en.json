@@ -9319,7 +9319,7 @@
   },
   {
     "id": "webapp.undo_email_change.invalid.body",
-    "translation": "Undo links work once, for 72 hours after the change. If you still don’t recognize the change, contact your institution."
+    "translation": "Undo links work once, for 72 hours after the change. If you already tried to undo it, sign in to check your email address. Contact your institution if you can’t sign in or don’t recognize the change."
   },
   {
     "id": "webapp.undo_email_change.invalid.heading",
@@ -9340,6 +9340,10 @@
   {
     "id": "webapp.undo_email_change.rate_limited.body",
     "translation": "Too many attempts were made. Wait a few minutes, then try again."
+  },
+  {
+    "id": "webapp.undo_email_change.rate_limited.heading",
+    "translation": "Wait before trying again"
   },
   {
     "id": "webapp.undo_email_change.ready.action",
@@ -9415,15 +9419,15 @@
   },
   {
     "id": "webapp.undo_email_change.status.unavailable",
-    "translation": "Change not undone"
+    "translation": "Status unknown"
   },
   {
     "id": "webapp.undo_email_change.unavailable.body",
-    "translation": "Proctor couldn’t restore the address right now. Your link hasn’t been used, so you can try again."
+    "translation": "Your previous address may already be restored. Sign in to check your email address or try this link again. If you can’t sign in, contact your institution."
   },
   {
     "id": "webapp.undo_email_change.unavailable.heading",
-    "translation": "The email change wasn’t undone"
+    "translation": "We couldn’t confirm the email change was undone"
   },
   {
     "id": "webapp.undo_email_change.unavailable.retry",

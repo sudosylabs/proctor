@@ -480,6 +480,74 @@ func TestExamCorrectionStore(t *testing.T, ss store.Store, probe ExamCorrectionS
 	require.False(t, containsAnyAuditData(audit, application.PrivateReason, instructions, "Clarification", rendition.SHA256, result.Revision.ContentDigest))
 }
 
+// TestExamCorrectionStoreLimits applies eleven staged resources, then retains
+// their identities through the final allowed live correction and its replay.
+func TestExamCorrectionStoreLimits(t *testing.T, ss store.Store, probe ExamCorrectionSQLProbe, limit int) {
+	t.Helper()
+	ctx := t.Context()
+	capacity := model.DefaultExamCapacityPolicy()
+	capacity.ResourceMaximumCount = limit
+	fixture := newExamSittingFixtureWithCapacity(t, ctx, ss, capacity)
+	start := fixture.period.StartsAt.Add(time.Hour)
+	scheduled := scheduleLifecycleTestSitting(t, ctx, ss, fixture, "limits", fixture.class.ID, start, start.Add(time.Hour))
+	id := scheduled.Value.Sitting.ID
+	probe.OpenSitting(t, ctx, id)
+	live, err := ss.ExamSitting().Get(ctx, fixture.examID, id)
+	require.NoError(t, err)
+	resources := make([]store.ExamCorrectionResourceManifestItem, 11)
+	for i := range resources {
+		name := fmt.Sprintf("resource-%d", i)
+		stage, _ := reserveReadyCorrectionStage(t, ctx, ss, probe, fixture, id, fixture.revisionID,
+			store.ExamCorrectionResourceAddition, "", "", name, name)
+		resources[i] = store.ExamCorrectionResourceManifestItem{ResourceID: stage.ResourceID, DisplayName: name, StageID: stage.ID}
+	}
+	for number := 1; number <= model.ExamSittingMaximumLiveCorrections+1; number++ {
+		instructions := fmt.Sprintf("Correction %d", number)
+		command := examCommand(fixture.actor.ID, "exam.correction.apply", instructions, instructions)
+		input := &store.ExamCorrectionApplication{
+			RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID, SittingID: id,
+			CurrentRevisionID: live.Sitting.ExamRevisionID, ExpectedSittingRevision: live.Sitting.Revision,
+			ActorUserID: fixture.actor.ID, InstructionsMarkdown: &instructions, Resources: resources,
+			AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser, model.CandidateCapabilitySubmission, model.CandidateCapabilityWorkspace},
+			CandidateSummary:     "Updated instructions.", PrivateReason: "Clarify the instructions", AppliedAt: DatabaseNow(t, ss),
+			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
+		}
+		result, applyErr := ss.ExamCorrection().Apply(ctx, input, command)
+		if limit < len(resources) {
+			requireConflictConstraint(t, applyErr, "exam_correction_resource_limit")
+			require.Empty(t, probe.Corrections(t, ctx, id))
+			return
+		}
+		if number > model.ExamSittingMaximumLiveCorrections {
+			requireConflictConstraint(t, applyErr, "exam_correction_limit")
+			break
+		}
+		require.NoError(t, applyErr)
+		require.False(t, result.Replayed)
+		live = result.Sitting
+		if number == 1 {
+			for i := range resources {
+				resources[i].StageID = ""
+			}
+		}
+		if number == model.ExamSittingMaximumLiveCorrections {
+			input.RevisionID = model.NewExamRevisionID()
+			input.AuditEventID = saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID
+			replay, replayErr := ss.ExamCorrection().Apply(ctx, input, command)
+			require.NoError(t, replayErr)
+			require.True(t, replay.Replayed)
+			require.Equal(t, result.Revision.ID, replay.Revision.ID)
+		}
+	}
+	snapshot, err := ss.ExamRevision().GetSnapshot(ctx, fixture.examID, live.Sitting.ExamRevisionID)
+	require.NoError(t, err)
+	require.Len(t, snapshot.Resources, len(resources))
+	for i, item := range resources {
+		require.Equal(t, item.ResourceID, snapshot.Resources[i].ResourceID)
+	}
+	require.Len(t, probe.Corrections(t, ctx, id), model.ExamSittingMaximumLiveCorrections)
+}
+
 func reserveReadyCorrectionStage(t *testing.T, ctx context.Context, ss store.Store, probe ExamCorrectionSQLProbe, fixture examSittingFixture,
 	sittingID model.ExamSittingID, baseRevisionID model.ExamRevisionID, target store.ExamCorrectionResourceStageTarget,
 	resourceID model.ExamResourceID, entryID model.FileEntryID, key, body string,

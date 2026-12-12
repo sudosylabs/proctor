@@ -39,6 +39,7 @@ paths:
         - exam.sitting.state_conflict
         - exam.sitting.deadline_reached
         - exam.sitting.correction.no_changes
+        - exam.sitting.correction.limit
         - exam.sitting.correction.manifest_conflict
         - exam.sitting.correction.stage_conflict
         - exam.resource.limit

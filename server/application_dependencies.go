@@ -76,15 +76,12 @@ func applicationDependencies(
 		return mail.Address{Name: from.Name, Address: from.Address, MessageIDDomain: cfg.Mail.SMTP.MessageIDDomain}
 	}
 	var currentSupportAddress func() string
+	var currentMailPreparation mail.CurrentPreparation
 	if capabilities.configuration != nil {
 		live := bindMailSettings(capabilities, cfg.Mail, mailRenderer, mailSecretSealer)
 		transport = live
-		origin = func() mail.Address {
-			snapshot := live.current.Load()
-			from := snapshot.transport.From()
-			return mail.Address{Name: from.Name, Address: from.Address, MessageIDDomain: snapshot.messageIDDomain}
-		}
-		mailRenderer = mailRenderer.LiveRenderer(func() *mail.TemplateRenderer { return live.current.Load().renderer })
+		origin = func() mail.Address { return live.current.Load().origin() }
+		currentMailPreparation = live.preparation
 		mailSecretSealer = secretseal.Live(func() *secretseal.Sealer { return live.current.Load().sealer })
 		currentSupportAddress = func() string { return live.current.Load().supportAddress }
 	}
@@ -101,27 +98,28 @@ func applicationDependencies(
 	}
 	policies := authenticationSettings(auth, cfg.Server.PublicURL, capabilities.nodeID)
 	return app.Dependencies{
-		AssistantGateway:     gateway,
-		Store:                capabilities.persistence,
-		SettingsSealer:       capabilities.settingsSealer,
-		JobNotifications:     capabilities.jobNotifications,
-		Cache:                cache,
-		MailDeliverySender:   mailer,
-		MailTemplateRenderer: mailRenderer,
-		MailDeliveryRecorder: mailDeliveryRecorder,
-		MailMetricsReader:    mailMetricsReader,
-		MFASecretSealer:      mfaSecretSealer,
-		MailSecretSealer:     mailSecretSealer,
-		Registry:             identityProviders(capabilities.externalAuthentication),
-		FileContent:          content,
-		DesktopBuildCatalog:  desktopBuilds,
-		NodeID:               capabilities.nodeID,
-		Hostname:             capabilities.hostname,
-		PublicURL:            cfg.Server.PublicURL,
-		ExecutionEnabled:     cfg.Execution.Enabled,
-		AssistantEnabled:     cfg.Assistant.Enabled,
-		AssistantProviders:   assistantProviders(cfg.Assistant),
-		SupportAddress:       cfg.Mail.SupportAddress, CurrentSupportAddress: currentSupportAddress,
+		AssistantGateway:       gateway,
+		Store:                  capabilities.persistence,
+		SettingsSealer:         capabilities.settingsSealer,
+		JobNotifications:       capabilities.jobNotifications,
+		Cache:                  cache,
+		CurrentMailPreparation: currentMailPreparation,
+		MailDeliverySender:     mailer,
+		MailTemplateRenderer:   mailRenderer,
+		MailDeliveryRecorder:   mailDeliveryRecorder,
+		MailMetricsReader:      mailMetricsReader,
+		MFASecretSealer:        mfaSecretSealer,
+		MailSecretSealer:       mailSecretSealer,
+		Registry:               identityProviders(capabilities.externalAuthentication),
+		FileContent:            content,
+		DesktopBuildCatalog:    desktopBuilds,
+		NodeID:                 capabilities.nodeID,
+		Hostname:               capabilities.hostname,
+		PublicURL:              cfg.Server.PublicURL,
+		ExecutionEnabled:       cfg.Execution.Enabled,
+		AssistantEnabled:       cfg.Assistant.Enabled,
+		AssistantProviders:     assistantProviders(cfg.Assistant),
+		SupportAddress:         cfg.Mail.SupportAddress, CurrentSupportAddress: currentSupportAddress,
 		LoopbackHTTPDevelopment:   explicitLoopbackHTTPDevelopment(cfg.Server.PublicURL),
 		Password:                  policies.Password,
 		Sessions:                  policies.Sessions,

@@ -34,6 +34,18 @@ type mailSettingsSnapshot struct {
 	messageIDDomain string
 }
 
+func (s *mailSettingsSnapshot) origin() mail.Address {
+	from := s.transport.From()
+	return mail.Address{Name: from.Name, Address: from.Address, MessageIDDomain: s.messageIDDomain}
+}
+
+func (m *liveMail) preparation() mail.PreparationSettings {
+	s := m.current.Load()
+	return mail.PreparationSettings{
+		Enabled: s.transport.Enabled(), From: s.origin(), Renderer: s.renderer, Sealer: s.sealer,
+	}
+}
+
 func (m *liveMail) Enabled() bool         { return m.current.Load().transport.Enabled() }
 func (m *liveMail) From() mailpkg.Address { return m.current.Load().transport.From() }
 func (m *liveMail) Send(ctx context.Context, msg mailpkg.Message) (mailpkg.Receipt, error) {

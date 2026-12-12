@@ -112,9 +112,34 @@ type RelationshipTransitionPreparation struct {
 	ActionAt     time.Time
 }
 
+// PreparationSettings is the immutable Mail configuration selected for one
+// message or fan-out bundle. From includes its configured Message-ID domain.
+type PreparationSettings struct {
+	Enabled  bool
+	From     Address
+	Renderer *TemplateRenderer
+	Sealer   *secretseal.Sealer
+}
+
+// CurrentPreparation selects a single configuration revision. Static
+// installations and draft checks use their explicitly supplied dependencies.
+type CurrentPreparation func() PreparationSettings
+
+func (current CurrentPreparation) snapshot(sender Origin, renderer *TemplateRenderer, sealer *secretseal.Sealer) PreparationSettings {
+	if current != nil {
+		return current()
+	}
+	snapshot := PreparationSettings{Enabled: sender.Enabled(), Renderer: renderer, Sealer: sealer}
+	if snapshot.Enabled {
+		snapshot.From = sender.From()
+	}
+	return snapshot
+}
+
 // ComposerDependencies are the collaborators of Composer, validated once by
 // NewComposer.
 type ComposerDependencies struct {
+	Current  CurrentPreparation
 	Renderer *TemplateRenderer
 	Sender   Origin
 	Sealer   *secretseal.Sealer
@@ -838,7 +863,8 @@ func (p *Composer) prepareRecipient(
 	}
 
 	at, deadline = model.TimeUTC(at), model.TimeUTC(deadline)
-	if !p.deps.Sender.Enabled() {
+	settings := p.deps.Current.snapshot(p.deps.Sender, p.deps.Renderer, p.deps.Sealer)
+	if !settings.Enabled {
 		return p.prepareSuppressedRecipient(
 			recipientAddress,
 			actorUserID,
@@ -869,7 +895,7 @@ func (p *Composer) prepareRecipient(
 		institution = p.deps.Institution()
 	}
 
-	rendered, err := p.deps.Renderer.Render(RenderRequest{
+	rendered, err := settings.Renderer.Render(RenderRequest{
 		Key:               key,
 		Locale:            locale,
 		ActionURL:         actionURL,
@@ -885,12 +911,12 @@ func (p *Composer) prepareRecipient(
 		return nil, err
 	}
 
-	from := p.deps.Sender.From()
+	from := settings.From
 	if err = ValidateAddress(from); err != nil {
 		return nil, err
 	}
 
-	frozen, err := freezeDeliveryPayload(p.deps.Sealer, deliveryID, from, Address{Name: recipientName, Address: recipientAddress}, rendered)
+	frozen, err := freezeDeliveryPayload(settings.Sealer, deliveryID, from, Address{Name: recipientName, Address: recipientAddress}, rendered)
 	if err != nil {
 		return nil, err
 	}

@@ -48,6 +48,7 @@ type FrozenSittingBundle struct {
 // SittingComposerDependencies are the collaborators of SittingComposer,
 // validated once by NewSittingComposer.
 type SittingComposerDependencies struct {
+	Current  CurrentPreparation
 	Renderer *TemplateRenderer
 	Sender   Sender
 	Sealer   *secretseal.Sealer
@@ -147,7 +148,8 @@ func (p *SittingComposer) Prepare(
 	}
 
 	prepared := &store.ExamSittingMailFanout{Occurrence: occurrence, ExpansionJob: job, ChangeKind: change, DeliveryLifetime: deliveryLifetime}
-	if !p.deps.Sender.Enabled() {
+	settings := p.deps.Current.snapshot(p.deps.Sender, p.deps.Renderer, p.deps.Sealer)
+	if !settings.Enabled {
 		job, err = job.RequestCancellation(at)
 		if err != nil {
 			return nil, err
@@ -157,12 +159,12 @@ func (p *SittingComposer) Prepare(
 		return prepared, nil
 	}
 
-	from := p.deps.Sender.From()
+	from := settings.From
 	if err = ValidateAddress(from); err != nil {
 		return nil, err
 	}
 
-	defaultLocale, locales := p.deps.Renderer.SittingLocales()
+	defaultLocale, locales := settings.Renderer.SittingLocales()
 	locales = normalizedSittingLocales(defaultLocale, locales)
 	if len(locales) == 0 || len(locales) > 64 {
 		return nil, errors.New("sitting mail locales are invalid")
@@ -188,7 +190,7 @@ func (p *SittingComposer) Prepare(
 
 			// A fan-out bundle is frozen once for every recipient, so it carries
 			// no recipient name and uses the installation display time zone.
-			rendered, renderErr := p.deps.Renderer.Render(RenderRequest{
+			rendered, renderErr := settings.Renderer.Render(RenderRequest{
 				Key:          key,
 				Locale:       locale,
 				Presentation: variant,
@@ -209,7 +211,7 @@ func (p *SittingComposer) Prepare(
 		return nil, errors.New("sitting mail bundle is too large")
 	}
 
-	envelope, err := p.deps.Sealer.Seal(secretseal.Binding{Purpose: FanoutBundleSealingPurpose, Owner: occurrenceID.String()}, plaintext)
+	envelope, err := settings.Sealer.Seal(secretseal.Binding{Purpose: FanoutBundleSealingPurpose, Owner: occurrenceID.String()}, plaintext)
 	if err != nil {
 		return nil, err
 	}

@@ -398,6 +398,7 @@ func newSharedMechanics(deps Dependencies) (sharedMechanics, error) {
 	}
 
 	composer, err := mail.NewComposer(mail.ComposerDependencies{
+		Current:     deps.CurrentMailPreparation,
 		Renderer:    deps.MailTemplateRenderer,
 		Sender:      deps.MailDeliverySender,
 		Sealer:      deps.MailSecretSealer,

@@ -56,7 +56,10 @@ func Database(capacity func(context.Context) (store.DatabaseCapacity, error)) Te
 			// Leave at least one connection available for operator recovery.
 			remaining := limits.Maximum - limits.Reserved - 1
 			if err == nil && limits.Nodes > 0 && remaining >= 0 {
-				check.Passed = int64(cfg.Database.MaxOpenConnections) <= remaining/limits.Nodes-int64(cfg.Database.ControlConnections)
+				// Job and settings notifications each hold a dedicated listener outside both pools.
+				const listenersPerNode = 2
+				poolBudget := remaining/limits.Nodes - listenersPerNode
+				check.Passed = int64(cfg.Database.MaxOpenConnections) <= poolBudget-int64(cfg.Database.ControlConnections)
 			}
 		}
 		return []Check{check}

@@ -57,14 +57,13 @@ func TestDatabaseDraftReservesRecoveryConnection(t *testing.T) {
 		return store.DatabaseCapacity{Nodes: 2, Maximum: 100, Reserved: reserved}, nil
 	})
 	require.False(t, probe(t.Context(), cfg)[0].Passed)
-	cfg.Database.MaxOpenConnections = 45
+	cfg.Database.MaxOpenConnections = 43
 	require.True(t, probe(t.Context(), cfg)[0].Passed)
 	reserved = 2
 	require.False(t, probe(t.Context(), cfg)[0].Passed)
 	reserved = 0
-	cfg.Database.MaxOpenConnections = 46
+	cfg.Database.MaxOpenConnections = 44
 	require.False(t, probe(t.Context(), cfg)[0].Passed)
-
 }
 
 func TestClusterDraftChecksUDPAndKeys(t *testing.T) {

@@ -10,3 +10,8 @@ it("preserves replacement syntax and placeholder-like names literally", () => {
   expect(message("webapp.login.provider.continue", { Provider: provider, Name: "Other" }))
     .toBe(`Continue with ${provider}`);
 });
+
+it("keeps a missing placeholder without reading inherited values", () => {
+  const inherited = Object.create({ Provider: "inherited" });
+  expect(message("webapp.login.provider.continue", inherited)).toBe("Continue with {{.Provider}}");
+});

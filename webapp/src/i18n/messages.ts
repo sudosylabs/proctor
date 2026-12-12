@@ -12,6 +12,6 @@ export function message(
   // Substitute once. User-provided text may itself contain placeholders
   // or replacement syntax such as $&.
   return catalogs.en[id].replace(/\{\{\.(\w+)\}\}/g, (token, name: string) =>
-    Object.hasOwn(values, name) ? values[name] : token,
+    Object.hasOwn(values, name) ? values[name] ?? token : token,
   );
 }

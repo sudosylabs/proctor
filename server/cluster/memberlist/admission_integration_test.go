@@ -264,28 +264,42 @@ func TestSendingDuringPeerIncarnationUpdates(t *testing.T) {
 	peer := start("peer")
 	local := start("local")
 	require.Equal(t, 1, local.PeerCount())
+	var receivedSmall, receivedQueued atomic.Bool
+	require.NoError(t, peer.RegisterHandler("test.churn", func(_ context.Context, message *cluster.Message) error {
+		if len(message.Data) > local.packetLimit {
+			receivedQueued.Store(true)
+		} else {
+			receivedSmall.Store(true)
+		}
+		return nil
+	}))
 
 	// Even an update with identical metadata rewrites Memberlist's internal
 	// node in place. Exercise both send paths under the race detector.
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		tick := time.NewTicker(time.Millisecond)
+		tick := time.NewTicker(20 * time.Millisecond)
 		defer tick.Stop()
-		msg := &cluster.Message{Event: "test.churn"}
+		messages := []*cluster.Message{
+			{Event: "test.churn"},
+			{Event: "test.churn", Data: make([]byte, local.packetLimit+1)},
+		}
 		for {
 			select {
 			case <-ctx.Done():
 				done <- nil
 				return
 			case <-tick.C:
-				if err := local.SendToNode(t.Context(), "peer", msg); err != nil {
-					done <- err
-					return
-				}
-				if err := local.Broadcast(t.Context(), msg); err != nil {
-					done <- err
-					return
+				for _, msg := range messages {
+					if err := local.SendToNode(t.Context(), "peer", msg); err != nil {
+						done <- err
+						return
+					}
+					if err := local.Broadcast(t.Context(), msg); err != nil {
+						done <- err
+						return
+					}
 				}
 			}
 		}
@@ -294,5 +308,10 @@ func TestSendingDuringPeerIncarnationUpdates(t *testing.T) {
 		cancel()
 		require.NoError(t, <-done)
 	}()
-	require.NoError(t, peer.list.UpdateNode(5*time.Second))
+	for range 3 {
+		require.NoError(t, peer.list.UpdateNode(10*time.Second))
+	}
+	require.Eventually(t, func() bool {
+		return receivedSmall.Load() && receivedQueued.Load()
+	}, 5*time.Second, 10*time.Millisecond)
 }

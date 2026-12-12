@@ -85,6 +85,8 @@ codes:
     description: "An Affiliation field or reference is invalid."
   - code: affiliation.student_has_active_enrollment
     description: "A student Affiliation cannot end while the student has an open Class enrollment."
+  - code: allowed_actions.invalid
+    description: "The allowed actions request is invalid; `fields.items` marks an empty or oversized list, or an item with an unknown type or malformed ID."
   - code: assistant_profile.invalid
     description: "The assistant profile is outside its bounds; `fields.field` names the part."
   - code: assistant_profile.limit_reached
@@ -901,6 +903,9 @@ codes:
     problem: true
   - code: search.query.invalid
     description: "A search parameter is invalid; `fields` names the rejected `q`, `types`, or `limit`."
+  - code: search.rate_limited
+    description: "The caller searched too often; retry after the `Retry-After` interval."
+    retry_after: 1
   - code: server.internal
     description: "An unexpected server fault; record the `request_id` for support."
     problem: true

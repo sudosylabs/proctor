@@ -177,6 +177,7 @@ func (s *hookStore) Invitation() store.InvitationStore { return hookInvitationSt
 func (s *hookStore) CommandOutcome() store.CommandOutcomeStore {
 	return hookCommandOutcomeStore{}
 }
+func (s *hookStore) Search() store.SearchStore { return hookSearchStore{} }
 func (s *hookStore) OnboardingImport() store.OnboardingImportStore {
 	return hookOnboardingImportStore{}
 }
@@ -194,6 +195,7 @@ func (s *hookStore) AcademicUnitMember() store.AcademicUnitMemberStore {
 }
 
 type hookInvitationStore struct{ store.InvitationStore }
+type hookSearchStore struct{ store.SearchStore }
 type hookOnboardingImportStore struct{ store.OnboardingImportStore }
 type hookDesktopCompatibilityPolicyStore struct {
 	store.DesktopCompatibilityPolicyStore

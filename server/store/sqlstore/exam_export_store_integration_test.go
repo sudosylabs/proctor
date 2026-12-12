@@ -11,8 +11,11 @@ package sqlstore
 
 import (
 	"context"
+	"encoding/json"
+	"strconv"
 	"testing"
 
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/model"
@@ -91,6 +94,75 @@ func TestExamExportRetention(t *testing.T) {
 					return found
 				},
 			})
+		})
+	}
+}
+
+// Project synthetic rows through PostgreSQL, including a real nested browser
+// location. Count round trips separately from latency on a shared runner.
+func TestExportSnapshotBatches(t *testing.T) {
+	t.Parallel()
+	db := openTestStore(t)
+	ctx := t.Context()
+	tx, err := db.GetMaster().Begin(ctx)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	selected := make([]store.ExamSubmissionAuthorization, model.ExamExportMaximumSubmissions)
+	for i := range selected {
+		selected[i] = store.ExamSubmissionAuthorization{SubmissionID: model.NewSubmissionID(), AttemptID: model.NewExamAttemptID(), CandidateUserID: model.NewUserID()}
+	}
+	all := selectExportSources(selected)
+	_, err = tx.Exec(ctx, `CREATE TEMP TABLE exam_submissions ON COMMIT DROP AS
+        SELECT id, exam_attempt_id, null::timestamptz AS work_retired_at, null::timestamptz AS integrity_retired_at,
+            'revision' AS exam_revision_id, 'voluntary' AS provenance, now() AS submitted_at,
+            1 AS manifest_schema_version, 0 AS workspace_cursor, 'digest' AS manifest_digest,
+            0 AS manifest_entry_count, 0 AS manifest_total_file_bytes, 0 AS final_focus_loss_sequence,
+            'clear' AS integrity_state, 0 AS unresolved_integrity_count
+        FROM unnest(?::text[], ?::text[]) AS selected(id,exam_attempt_id)`, pq.Array(all.submissions), pq.Array(all.attempts))
+	require.NoError(t, err)
+	_, err = tx.Exec(ctx, `CREATE TEMP TABLE exam_attempt_evidence_inventories ON COMMIT DROP AS
+        SELECT id AS submission_id, 0 AS records, 0 AS bytes, 0 AS gaps, 0 AS overflow, 'empty' AS digest FROM exam_submissions`)
+	require.NoError(t, err)
+	_, err = tx.Exec(ctx, `CREATE TEMP TABLE integrity_evidence ON COMMIT DROP AS SELECT * FROM public.integrity_evidence WHERE false`)
+	require.NoError(t, err)
+	_, err = tx.Exec(ctx, `INSERT INTO integrity_evidence (id,exam_attempt_id,browser_detail_canonical)
+        SELECT id,exam_attempt_id,convert_to('{"rule_id":"rule","event":{"location":{"host":"private.invalid","path":"/sensitive"}}}','UTF8') FROM exam_submissions`)
+	require.NoError(t, err)
+	var first int
+	for _, n := range []int{1, 10, 100, 200} {
+		t.Run(strconv.Itoa(n), func(t *testing.T) {
+			probe := &exportQueryProbe{sqlxExecutor: tx}
+			data, err := captureExamExportSnapshot(ctx, probe, &model.ExamExport{ID: model.NewExamExportID(), Categories: []model.RetentionCategory{
+				model.RetentionCategoryWork, model.RetentionCategoryIntegrity}}, selected[:n])
+			require.NoError(t, err)
+			require.NotContains(t, string(data), "private.invalid")
+			require.NotContains(t, string(data), "/sensitive")
+			require.Contains(t, string(data), `"rule_id":"rule"`)
+			var doc struct {
+				Submissions []struct {
+					Submission struct {
+						ID string `json:"submission_id"`
+					} `json:"submission"`
+					Integrity struct {
+						Evidence []struct {
+							ID string `json:"id"`
+						} `json:"evidence"`
+					} `json:"integrity"`
+				} `json:"submissions"`
+			}
+			require.NoError(t, json.Unmarshal(data, &doc))
+			require.Len(t, doc.Submissions, n)
+			for i, record := range doc.Submissions {
+				require.Equal(t, all.submissions[i], record.Submission.ID)
+				require.Len(t, record.Integrity.Evidence, 1)
+				require.Equal(t, record.Submission.ID, record.Integrity.Evidence[0].ID)
+			}
+			if first == 0 {
+				first = probe.statements
+			}
+			require.Equal(t, first, probe.statements)
+			require.LessOrEqual(t, probe.statements, 30)
+			t.Logf("%d submissions in %d snapshot statements", n, probe.statements)
 		})
 	}
 }

@@ -12,7 +12,9 @@ package sqlstore
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
@@ -42,19 +44,44 @@ func TestAttemptEvidence(t *testing.T) {
 // attemptEvidenceExportProbe captures a Submission's integrity records as
 // an Examination Export does.
 func attemptEvidenceExportProbe(persistence *SQLStore) storetest.AttemptEvidenceExportProbe {
-	return func(t *testing.T, ctx context.Context, submissionID model.SubmissionID, attemptID model.ExamAttemptID) map[string][]json.RawMessage {
+	return func(t *testing.T, ctx context.Context, submissionID model.SubmissionID, attemptID model.ExamAttemptID, appendLate func() error) map[string][]json.RawMessage {
 		t.Helper()
+		var appended chan error
 		captured, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "capture export integrity", func(
 			ctx context.Context, tx *sqlxTxWrapper,
-		) (map[string]any, error) {
-			return captureExamExportIntegrity(ctx, tx, store.ExamSubmissionAuthorization{SubmissionID: submissionID, AttemptID: attemptID},
-				&examExportSnapshotBudget{})
+		) ([]byte, error) {
+			probe := &exportQueryProbe{sqlxExecutor: tx}
+			if appendLate != nil {
+				var pid int
+				if err := tx.Get(ctx, &pid, `SELECT pg_backend_pid()`); err != nil {
+					return nil, err
+				}
+				probe.afterEvidence = func() {
+					appended = make(chan error, 1)
+					go func() { appended <- appendLate() }()
+					require.Eventually(t, func() bool {
+						var blocked bool
+						err := persistence.GetMaster().Get(ctx, &blocked, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                            WHERE datname=current_database() AND ? = ANY(pg_blocking_pids(pid)))`, pid)
+						return err == nil && blocked
+					}, 5*time.Second, 10*time.Millisecond, "late append must wait for the export")
+				}
+			}
+			return captureExamExportSnapshot(ctx, probe, &model.ExamExport{Categories: []model.RetentionCategory{model.RetentionCategoryIntegrity}},
+				[]store.ExamSubmissionAuthorization{{SubmissionID: submissionID, AttemptID: attemptID}})
 		})
 		require.NoError(t, err)
-		records := make(map[string][]json.RawMessage, len(captured))
-		for name, value := range captured {
-			records[name] = value.([]json.RawMessage)
+		if appended != nil {
+			require.NoError(t, <-appended)
 		}
+		var snapshot struct {
+			Submissions []struct {
+				Integrity map[string][]json.RawMessage `json:"integrity"`
+			} `json:"submissions"`
+		}
+		require.NoError(t, json.Unmarshal(captured, &snapshot))
+		require.Len(t, snapshot.Submissions, 1)
+		records := snapshot.Submissions[0].Integrity
 		return records
 	}
 }
@@ -76,4 +103,24 @@ func TestAttemptEvidenceSchemaRejectsRecordUpdates(t *testing.T) {
 	var postgresErr *pq.Error
 	require.ErrorAs(t, err, &postgresErr)
 	require.Equal(t, "55000", string(postgresErr.Code), "%v", err)
+}
+
+type exportQueryProbe struct {
+	sqlxExecutor
+	statements    int
+	afterEvidence func()
+}
+
+func (p *exportQueryProbe) Get(ctx context.Context, dest any, q string, args ...any) error {
+	p.statements++
+	return p.sqlxExecutor.Get(ctx, dest, q, args...)
+}
+
+func (p *exportQueryProbe) Select(ctx context.Context, dest any, q string, args ...any) error {
+	p.statements++
+	err := p.sqlxExecutor.Select(ctx, dest, q, args...)
+	if err == nil && p.afterEvidence != nil && strings.Contains(q, "FROM exam_attempt_evidence\n") {
+		p.afterEvidence()
+	}
+	return err
 }

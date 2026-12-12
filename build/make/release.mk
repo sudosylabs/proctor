@@ -21,6 +21,11 @@ package-verify: package ## Verify packaged identity, configuration, hosted asset
 	@test -x "$(PACKAGE_DIR)/proctor-healthcheck"
 	@test -f "$(PACKAGE_DIR)/webapp/dist/webapp-build.json"
 	@test -f "$(PACKAGE_DIR)/deploy/systemd/proctor.service"
+	@for example in compose.yaml .env.example proctor.env.example; do \
+		cmp "$(ROOT_DIR)/deploy/compose/$$example" "$(PACKAGE_DIR)/deploy/compose/$$example" || exit 1; \
+	done
+	@test ! -e "$(PACKAGE_DIR)/deploy/compose/.env" && test ! -e "$(PACKAGE_DIR)/deploy/compose/proctor.env"
+	@cmp "$(ROOT_DIR)/deploy/proctor-release.pub" "$(PACKAGE_DIR)/deploy/proctor-release.pub"
 	@test -f "$(PACKAGE_DIR)/LICENSES/Apache-2.0.txt"
 	@test -f "$(PACKAGE_DIR)/LICENSES/BSD-3-Clause.txt"
 	@test -f "$(PACKAGE_DIR)/BUILD_METADATA"
@@ -75,3 +80,8 @@ dist: package-linux-amd64 package-linux-arm64 ## Create deterministic Linux arch
 clean-dist: ## Remove release output only.
 	@test "$(DIST_DIR)" = "$(ROOT_DIR)/dist"
 	rm -rf "$(DIST_DIR)"
+
+.PHONY: package-rehearse
+package-rehearse: package-verify ## Exercise a native release and restore a private synthetic installation.
+	$(GO) build $(GOFLAGS) -o "$(abspath $(PACKAGE_DIR)).ptool" ./server/cmd/ptool
+	@"$(ROOT_DIR)/build/scripts/rehearse-release" "$(abspath $(PACKAGE_DIR))" "$(abspath $(PACKAGE_DIR)).ptool" "$(SERVER_DIR)/compose.yaml"

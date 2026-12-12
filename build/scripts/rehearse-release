@@ -1,0 +1,115 @@
+#!/bin/sh
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# Exercise an already verified native release from a fresh extraction. All
+# fixture services, secrets, state, and backups are private to this process.
+set -eu
+umask 077
+if [ "$#" -ne 3 ]; then
+    echo "usage: rehearse-release PACKAGE_DIR PTOOL TEST_COMPOSE_FILE" >&2
+    exit 2
+fi
+package=$(cd "$1" && pwd)
+ptool=$2
+compose_file=$3
+test -x "$ptool"
+test -f "$compose_file"
+sandbox=$(mktemp -d "${TMPDIR:-/tmp}/proctor-release.XXXXXXXX")
+project="proctor-rehearsal-$(openssl rand -hex 6)"
+server_pid=
+export PROCTOR_POSTGRES_PORT=${PROCTOR_REHEARSAL_POSTGRES_PORT:-45432}
+export PROCTOR_REDIS_PORT=${PROCTOR_REHEARSAL_REDIS_PORT:-46379}
+export PROCTOR_MAILPIT_HTTP_PORT=${PROCTOR_REHEARSAL_MAILPIT_PORT:-48025}
+export PROCTOR_MAILPIT_SMTP_PORT=${PROCTOR_REHEARSAL_SMTP_PORT:-41025}
+address="127.0.0.1:${PROCTOR_REHEARSAL_HTTP_PORT:-48065}"
+compose() { docker compose --project-name "$project" --file "$compose_file" "$@"; }
+stop_node() {
+    if [ -n "$server_pid" ]; then
+        kill -TERM "$server_pid" 2>/dev/null || true
+        wait "$server_pid" || return 1
+        server_pid=
+    fi
+}
+finish() {
+    status=$?
+    trap - EXIT HUP INT TERM
+    stop_node || true
+    compose down --volumes --remove-orphans >/dev/null 2>&1 || status=1
+    rm -rf "$sandbox"
+    exit "$status"
+}
+trap finish EXIT
+trap 'exit 130' HUP INT TERM
+mkdir "$sandbox/installed" "$sandbox/vfs"
+tar -cf "$sandbox/native.tar" -C "$package" .
+tar -xf "$sandbox/native.tar" -C "$sandbox/installed"
+cd "$sandbox/installed"
+for example in compose.yaml .env.example proctor.env.example; do
+    test -s "deploy/compose/$example"
+done
+test -s deploy/systemd/proctor.service
+openssl pkey -pubin -in deploy/proctor-release.pub -outform DER > "$sandbox/public.der"
+openssl dgst -sha256 "$sandbox/public.der" | grep -q '6f3f3af7a1f9ff01cfe5c93f61920990d56f573c54583c7f043e3e1f146b9166$'
+./proctor version --json | grep -qF "$(sed -n 's/^commit=//p' BUILD_METADATA)"
+compose up --detach --wait postgres redis mailpit
+openssl rand -hex 32 > "$sandbox/bootstrap"
+export PROCTOR_SETTINGS_KEY
+PROCTOR_SETTINGS_KEY=$(openssl rand -base64 32)
+export PROCTOR_DATABASE="postgres://proctor:proctor@127.0.0.1:$PROCTOR_POSTGRES_PORT/proctor?sslmode=disable"
+./proctor migrate up
+configure() { ./proctor config set "$@"; }
+configure Server.ListenAddress "$address"
+configure Server.PublicURL "http://$address"
+configure VFS.Local.Root "$sandbox/vfs"
+configure Cache.Redis.Addresses "[\"127.0.0.1:$PROCTOR_REDIS_PORT\"]"
+configure Cache.Namespace rehearsal-initial
+configure Cache.Backend redis
+configure Mail.FromAddress no-reply@proctor.test
+configure Mail.SMTP.Address "127.0.0.1:$PROCTOR_MAILPIT_SMTP_PORT"
+configure Mail.SMTP.MessageIDDomain proctor.test
+configure Mail.Enabled true
+configure Authentication.Bootstrap.Secret < "$sandbox/bootstrap"
+configure Authentication.MFA.Enabled true
+configure Authentication.AccountRecovery.RateLimit.MaximumSourceAttempts 10000
+start_node() {
+    ./proctor server > "$sandbox/server.log" 2>&1 &
+    server_pid=$!
+    attempts=0
+    until ./proctor-healthcheck --url "http://$address/health/ready" >/dev/null 2>&1; do
+        if ! kill -0 "$server_pid" 2>/dev/null || [ "$attempts" -ge 90 ]; then
+            echo "Packaged server did not become ready" >&2
+            exit 1
+        fi
+        attempts=$((attempts+1))
+        sleep 1
+    done
+    curl -fsSL "http://$address/" -o "$sandbox/home"
+    test -s "$sandbox/home"
+}
+exercise() {
+    "$ptool" dev seed --state-dir "$sandbox/seed" --bootstrap-secret-file "$sandbox/bootstrap" \
+        --server "http://$address" --mailpit "http://127.0.0.1:$PROCTOR_MAILPIT_HTTP_PORT" --profile small --seed 42
+}
+compose exec -T redis redis-cli SET unrelated:sentinel preserve >/dev/null
+start_node
+exercise
+stop_node
+
+# Freeze PostgreSQL and the corresponding file tree together, then restore
+# into a different database, storage root and Redis namespace.
+compose exec -T postgres pg_dump -U proctor -Fc proctor > "$sandbox/backup.dump"
+tar -cf "$sandbox/backup.tar" -C "$sandbox/vfs" .
+compose exec -T postgres createdb -U proctor restored
+compose exec -T postgres pg_restore -U proctor --exit-on-error -d restored < "$sandbox/backup.dump"
+mkdir "$sandbox/restored"
+tar -xf "$sandbox/backup.tar" -C "$sandbox/restored"
+diff -qr "$sandbox/vfs" "$sandbox/restored"
+PROCTOR_DATABASE="postgres://proctor:proctor@127.0.0.1:$PROCTOR_POSTGRES_PORT/restored?sslmode=disable"
+configure Cache.Namespace rehearsal-restored
+configure VFS.Local.Root "$sandbox/restored"
+start_node
+exercise
+stop_node
+test "$(compose exec -T redis redis-cli GET unrelated:sentinel)" = preserve
+echo "Restored fixtures verified. The unrelated Redis key survived."

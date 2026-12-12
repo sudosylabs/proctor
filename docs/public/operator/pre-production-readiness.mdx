@@ -16,8 +16,8 @@ Proctor for production.
 - You recorded the archive checksum or the image digest.
 - The binary's `version --json`, `BUILD_METADATA` and the hosted build identity
   match.
-- You copied the configuration example, rather than using it as a source that
-  holds secrets.
+- You copied `deploy/compose/proctor.env.example` to a private file and set
+  permissions before entering the installation secrets.
 - The service runs as a non-root user, from application files it can't change.
 
 ## Configuration and secrets

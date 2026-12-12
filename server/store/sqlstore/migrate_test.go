@@ -188,42 +188,41 @@ func TestMigrationsRoundTrip(t *testing.T) {
 		assert.NoError(t, migrator.Close())
 	})
 
-	// Other integration tests share this disposable database and may have
-	// already installed the baseline. Roll it back first so this test always
-	// proves that version zero can be built solely from the squashed baseline.
-	version, err := migrator.SchemaVersion(ctx)
+	// Exercise a real upgrade from the frozen baseline as well as clean installation.
+	require.NoError(t, migrator.Up())
+	applied, err := migrator.AppliedMigrations(ctx)
 	require.NoError(t, err)
-	switch version {
-	case 0:
-	case 1:
-		truncateBaselineTables(t, ctx, migrator)
-		rolledBack, downErr := migrator.Down(ctx, 1)
-		require.NoError(t, downErr, "prepare version-zero database: Down(1)")
-		require.Equal(t, 1, rolledBack, "prepare version-zero database: Down(1)")
-	default:
-		require.FailNow(t, fmt.Sprintf("database schema version = %d; recreate this pre-release development database before testing baseline version 1", version))
-	}
-	assertBaselineAbsent(t, ctx, migrator)
-
-	require.NoError(t, migrator.Up())
-	assertBaselineSchema(t, ctx, migrator)
-
+	require.NotEmpty(t, applied)
 	truncateBaselineTables(t, ctx, migrator)
+	if len(applied) > 1 {
+		n, downErr := migrator.Down(ctx, len(applied)-1)
+		require.NoError(t, downErr)
+		require.Equal(t, len(applied)-1, n)
+	}
+	assertBaselineSchema(t, ctx, migrator)
 	rolledBack, err := migrator.Down(ctx, 1)
-	require.NoError(t, err, "Down(1)")
-	require.Equal(t, 1, rolledBack, "Down(1)")
+	require.NoError(t, err)
+	require.Equal(t, 1, rolledBack)
 	assertBaselineAbsent(t, ctx, migrator)
 
 	require.NoError(t, migrator.Up())
-	assertBaselineSchema(t, ctx, migrator)
+	fresh, err := migrator.AppliedMigrations(ctx)
+	require.NoError(t, err)
+	require.Equal(t, applied, fresh)
+	if len(fresh) > 1 {
+		_, err = migrator.Down(ctx, len(fresh)-1)
+		require.NoError(t, err)
+		require.NoError(t, migrator.Up())
+	}
+	pending, err := migrator.Pending()
+	require.NoError(t, err)
+	require.Empty(t, pending)
+	require.NoError(t, migrator.store.ValidateSchema(ctx))
 }
 
 func assertBaselineSchema(t *testing.T, ctx context.Context, migrator *Migrator) {
 	t.Helper()
 
-	pending, err := migrator.Pending()
-	require.NoError(t, err, "Pending()")
-	require.Empty(t, pending, "Pending()")
 	version, err := migrator.SchemaVersion(ctx)
 	require.NoError(t, err, "SchemaVersion()")
 	require.Equal(t, 1, version, "SchemaVersion()")

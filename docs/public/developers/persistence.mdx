@@ -167,34 +167,21 @@ The PostgreSQL adapter must pass the same suite as any test or memory adapter.
 When a guarantee depends on real locking or constraints, which a sequential
 fake can't show, add a race test that runs against PostgreSQL.
 
-## How migrations work before the first release
+## Change the schema
 
-For now, the repository has one schema baseline that you rewrite in place:
+Version 1 is frozen at the baseline in `cf63833c`. Keep both files unchanged.
+For each change add a matching, uniquely numbered `.up.sql` and `.down.sql`
+in `server/migrations/postgres`. Use a new name as well as a new number.
+Explain the upgrade order and whether reverting loses data.
 
-```text
-server/migrations/postgres/000001_baseline.up.sql
-server/migrations/postgres/000001_baseline.down.sql
-```
+Test clean installation and an upgrade from the previous schema. Retain
+representative rows across the upgrade and verify the resulting constraints.
+Run `TestMigrationsRoundTrip` against a disposable database. It exercises
+clean installation, return to the baseline, rollback to zero and upgrade.
 
-Until the first stable release, Proctor doesn't upgrade development schemas
-that are incompatible. Schema work changes that baseline and its round-trip
-tests. Developers with affected databases must throw them away and create them
-again. Don't add a chain of historical development migrations that looks like
-a supported upgrade path.
-
-Reset the local environment the repository manages with:
-
-```sh
-make dev-reset
-```
-
-This deletes your local developer containers and volumes. Save anything you
-need before you run it.
-
-{/* TODO(migration-policy): Before the first stable release, define and
-publish the append-only migration, compatibility window, rollback, backup, and
-mixed-version deployment policy. Replace the rewritable-baseline instructions
-only after that production decision is accepted. */}
+An older development database may have a different schema recorded under
+version 1. Check the original build before attempting an upgrade. See the
+[operator procedure](../operator/backup-restore-and-upgrade.mdx#upgrade).
 
 ## Run focused PostgreSQL tests
 

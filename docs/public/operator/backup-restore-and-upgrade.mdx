@@ -55,8 +55,9 @@ would be referred to by the database but missing from VFS.
 
 ## Back up PostgreSQL
 
-Proctor needs PostgreSQL 14 or later and the `pg_trgm` extension, which the
-baseline migration installs. Either backup method works. Choose by what you
+Use a [supported PostgreSQL release](https://www.postgresql.org/support/versioning/)
+at its latest patch level. The compatibility floor is 14, which reached end of
+support on 12 November 2026. The baseline installs `pg_trgm`. Either backup method works. Choose by what you
 need to recover.
 
 - **Logical backup** (`pg_dump --format=custom`) captures one consistent
@@ -130,19 +131,12 @@ might still restore needs it.
 
 ## Upgrade
 
-Every pre-release build ships a single squashed baseline migration, recorded
-as schema version 1. The baseline's contents change between pre-release builds
-while its version stays at 1. So `proctor migrate status` can't tell you that a
-database came from an earlier baseline. Read the changelog for the build you
-install:
-
-- If an entry says the pre-release SQL baseline changed and databases must be
-  reset, there is **no upgrade path**. Recreate the database and VFS content
-  and set the installation up again. Never edit old rows to fit the new
-  baseline.
-- If an entry says nodes must be upgraded together, you can't mix builds, even
-  briefly. One example is the change to the advisory lock key scheme, after
-  which an older node no longer keeps a newer one out.
+The baseline was frozen at commit `cf63833c`. Later changes have separate
+migration numbers. Earlier development builds could install different schemas
+under version 1. Confirm the originating build and its baseline before upgrading.
+If you cannot establish compatibility, preserve the original database, settings
+keys, files and binary together and rehearse recovery on an isolated copy.
+Do not start a newer binary against that database until compatibility is known.
 
 Until a supported release says otherwise, upgrade **all nodes together**:
 
@@ -157,10 +151,7 @@ Until a supported release says otherwise, upgrade **all nodes together**:
 A rolling restart, one node at a time behind the load balancer, is for changes
 within the same build. That means configuration, settings that need a restart,
 and the staged key rotations in
-[maintenance and recovery](./maintenance-and-recovery.mdx). The first
-supported release freezes the baseline. After that, schema changes are designed
-as append-only migrations that work with rolling startup, and that release's
-notes will say when rolling upgrades are supported.
+[maintenance and recovery](./maintenance-and-recovery.mdx). Check the release notes for explicit mixed-version support.
 
 ## Roll back
 
@@ -172,8 +163,7 @@ rolling back the database too.
   order above, and start the old binary. You lose any changes made after the
   upgrade.
 - **`proctor migrate down`** reverts a number of the newest migrations that you
-  give it, while every node is stopped. With the single pre-release baseline,
-  reverting it leaves an **empty schema** and drops every table and all data.
+  give it, while every node is stopped. Reverting the baseline leaves an **empty schema** and drops every table and all data.
   It is a reset, not a rollback that keeps your data. See the
   [CLI reference](../reference/command-line.mdx).
 

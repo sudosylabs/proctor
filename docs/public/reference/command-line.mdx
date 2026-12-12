@@ -105,8 +105,9 @@ nodes. Stop every node first. If a node crashed, wait for its lease to expire.
 While it reverts, the command holds the migration lock and the serving node
 lease fence, so no node can start serving or run migrations in the meantime.
 
-Proctor ships one pre-release baseline migration today, so `--steps 1` takes
-you back to version 0, which is an **empty schema**. Every Proctor table and
+Each step reverts one applied migration, newest first. Inspect the proposed
+versions before confirming. Reverting the baseline takes you back to
+version 0, which is an **empty schema**. Every Proctor table and
 all of its data is dropped. Only Morph's own `db_migrations` and `db_lock`
 bookkeeping tables remain, and only a database backup brings the data back.
 The command tells you this before it acts. A node you start afterwards applies

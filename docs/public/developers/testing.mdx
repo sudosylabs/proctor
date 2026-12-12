@@ -128,16 +128,35 @@ result to plan an installation.
 ```sh
 PROCTOR_CAPACITY_CANDIDATES=250 go test -tags=integration -count=1 \
   -parallel=8 -timeout=90m -run '^TestExamCapacity$' -v ./store/sqlstore
+PROCTOR_CAPACITY_CANDIDATES=250 go test -tags=integration -count=1 \
+  -parallel=8 -timeout=90m -run '^TestExamCapacitySealRace$' -v ./store/sqlstore
 go test -run '^$' -bench '^BenchmarkWebSocket(Upgrade|LargeFrame)$' \
   -benchmem -count=3 ./websocket
 ```
 
 All candidates share a Sitting. `-parallel` controls concurrent candidate
 workflows. It does not open one socket per candidate. Each candidate
-connects, renews, repeats the renewal and saves a file. Half submit
-voluntarily. The test closes the first pool after acknowledgements and
-checks that the peer can close the Sitting and seal exactly the remaining
-Attempts. A failed operation fails the run. Keep failed runs and the
+connects, renews, repeats the renewal and saves a file. Record the two
+workloads separately.
+
+- `TestExamCapacity` has half the candidates submit voluntarily. It closes
+  the first pool after acknowledgements and checks that the peer can close
+  the Sitting and automatically seal exactly the remaining Attempts.
+- `TestExamCapacitySealRace` admits a voluntary submission for every candidate
+  before closing. Then it starts two competing transactions for each Attempt
+  on separate pools. The automatic transaction must either create the only
+  Submission or return the voluntary winner's receipt. If the automatic
+  transaction wins, the voluntary submit must return an Attempt state conflict.
+  The test checks the acknowledged file digest and workspace cursor in the
+  retained Submission. The seal percentiles include conflicts and replays,
+  and the logs count each outcome. At most `-parallel` pairs run at once.
+
+The second workload starts a dedicated test process against its isolated
+database. It waits until that process has inserted a manifest and is blocked
+on its audit update. It then terminates that process, checks that PostgreSQL
+rolled the transaction back and races both seals for the interrupted Attempt
+first. Record process exit and rollback separately from peer recovery and
+verification. A failed assertion fails the run. Keep failed runs and the
 candidate counts with the successful results.
 
 Record hardware, database version and transport, pool settings, client
@@ -149,7 +168,7 @@ fixture clock advance. No worker drains the queue during this profile.
 
 The Store profile uses real transactions and synthetic file metadata.
 Measure identity-provider latency, full file transfers, worker throughput
-and a real node interruption separately. WebSocket benchmarks report
+and loss of a serving node with connected clients separately. WebSocket benchmarks report
 allocation and throughput. Measure retained heap with separate client and
 server processes before setting a per-connection budget.
 

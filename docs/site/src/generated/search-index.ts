@@ -1764,6 +1764,17 @@ export const searchEntries = [
     "searchText": "endaffiliation end an affiliation while retaining history ends one affiliation that is in effect, after checking that you may manage the user. the user's other affiliations stay in effect, and ending this one never revokes credentials or permissions. membership and progression delete /api/v1/affiliations/{affiliation_id} principal_required none authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.csrf.invalid authorization.denied authorization.request.invalid authorization.unavailable audit.unavailable request.invalid resource.not_found affiliation.student_has_active_enrollment affiliation.conflict administration.unavailable authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable"
   },
   {
+    "id": "operation:listAllowedActions",
+    "kind": "endpoint",
+    "group": "Roles and access",
+    "title": "Get the actions the caller may take on items",
+    "description": "Answers, for up to 20 items, which actions the caller may take on each one now, so a menu offers only what the server would accept. Each answer comes from the same decision the action's own operation makes, and also needs the item to be in a state the action applies to: `user.disable` an enabled User other than the caller, `user.enable` a disabled User, `user.mfa_reset` a User other than the caller when MFA is on, and `invitation.revoke` a pending Invitation. `role_binding.create` means the caller may grant roles at some scope and can see the User; the grant is checked at the scope it names. An item that is missing or hidden from the caller answers no actions, the same as one the caller may do nothing with. Nothing is changed or recorded, and an answer is not authority: each action is checked again when it runs.",
+    "href": "/api/reference/list-allowed-actions",
+    "method": "POST",
+    "path": "/api/v1/allowed-actions",
+    "searchText": "listallowedactions get the actions the caller may take on items answers, for up to 20 items, which actions the caller may take on each one now, so a menu offers only what the server would accept. each answer comes from the same decision the action's own operation makes, and also needs the item to be in a state the action applies to: `user.disable` an enabled user other than the caller, `user.enable` a disabled user, `user.mfa_reset` a user other than the caller when mfa is on, and `invitation.revoke` a pending invitation. `role_binding.create` means the caller may grant roles at some scope and can see the user; the grant is checked at the scope it names. an item that is missing or hidden from the caller answers no actions, the same as one the caller may do nothing with. nothing is changed or recorded, and an answer is not authority: each action is checked again when it runs. roles and access post /api/v1/allowed-actions principal_required none allowed_actions.invalid authorization.request.invalid authorization.unavailable request.invalid resource.not_found authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid"
+  },
+  {
     "id": "operation:listAssistantProfiles",
     "kind": "endpoint",
     "group": "Administration",
@@ -4803,12 +4814,12 @@ export const searchEntries = [
     "id": "operation:searchAccessible",
     "kind": "endpoint",
     "group": "Search",
-    "title": "Search Exams, Classes, and Users",
-    "description": "Finds Exams by Draft title, Classes by name or display name, and Users by directory fields. Each match contains the trimmed `q` as literal text, ignoring case. Each type is checked, audited and limited exactly as its own list is: active Exams the caller may see in the Exam catalog, unarchived Classes within the caller's class.view scope, and enabled Users visible in the User directory. A requested type the caller may not list adds no items. The request is denied only when the caller may list none of the requested types. Items are grouped by type in the order exam, class, user. Each group keeps its own list's order and holds at most `limit` items. Search returns a single page and never continues: `next_cursor` is always omitted and `cursor` is rejected. Email addresses are never returned, and the search text is kept out of logs and audit records.",
+    "title": "Search across Proctor",
+    "description": "Finds Users, Classes, Academic Units, Programmes, Programme Levels, Academic Periods, Roles, Invitations and CSV onboarding imports in one ranked list, and Exams when asked for by name. Matching ignores case, accents and punctuation, so `zoe o neil` finds \"Zoë O'Neil\" and `cs204` finds `cs-204`. Every word of `q` must match, or the whole of `q` must closely match the spelling of a word. Items rank best first: an exact name, username or email; then `q` at the start of a name; then every word at the start of a word; then every word anywhere; then a close spelling. Ties go by name. Exams match by their current Draft title and rank with words found anywhere. Each type shows only what its own list would show the caller. Archived items, expired or file-less imports, and disabled Users outside an Institution-wide directory never match. A type the caller may not list adds no items, and the request is denied only when the caller may list none of the requested types. Email matches only for a caller who sees the whole User directory, and an email address is never returned for a User. Each type has half a second; a slower type is left out and `partial` is true. Search returns a single page of at most 40 items and never continues. Each person may search 10 times a second, in bursts of 20, on each server; a faster caller gets `search.rate_limited` with Retry-After. Searching is recorded at most once a minute per person on each server, as a `search.run` decision without the text searched, and `q` is kept out of logs and traces.",
     "href": "/api/reference/search-accessible",
     "method": "GET",
     "path": "/api/v1/search",
-    "searchText": "searchaccessible search exams, classes, and users finds exams by draft title, classes by name or display name, and users by directory fields. each match contains the trimmed `q` as literal text, ignoring case. each type is checked, audited and limited exactly as its own list is: active exams the caller may see in the exam catalog, unarchived classes within the caller's class.view scope, and enabled users visible in the user directory. a requested type the caller may not list adds no items. the request is denied only when the caller may list none of the requested types. items are grouped by type in the order exam, class, user. each group keeps its own list's order and holds at most `limit` items. search returns a single page and never continues: `next_cursor` is always omitted and `cursor` is rejected. email addresses are never returned, and the search text is kept out of logs and audit records. search get /api/v1/search principal_required none authorization.denied authorization.request.invalid authorization.unavailable request.invalid search.query.invalid exam.invalid exam.unavailable administration.unavailable resource.not_found authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable"
+    "searchText": "searchaccessible search across proctor finds users, classes, academic units, programmes, programme levels, academic periods, roles, invitations and csv onboarding imports in one ranked list, and exams when asked for by name. matching ignores case, accents and punctuation, so `zoe o neil` finds \"zoë o'neil\" and `cs204` finds `cs-204`. every word of `q` must match, or the whole of `q` must closely match the spelling of a word. items rank best first: an exact name, username or email; then `q` at the start of a name; then every word at the start of a word; then every word anywhere; then a close spelling. ties go by name. exams match by their current draft title and rank with words found anywhere. each type shows only what its own list would show the caller. archived items, expired or file-less imports, and disabled users outside an institution-wide directory never match. a type the caller may not list adds no items, and the request is denied only when the caller may list none of the requested types. email matches only for a caller who sees the whole user directory, and an email address is never returned for a user. each type has half a second; a slower type is left out and `partial` is true. search returns a single page of at most 40 items and never continues. each person may search 10 times a second, in bursts of 20, on each server; a faster caller gets `search.rate_limited` with retry-after. searching is recorded at most once a minute per person on each server, as a `search.run` decision without the text searched, and `q` is kept out of logs and traces. search get /api/v1/search principal_required none authorization.denied authorization.request.invalid authorization.unavailable request.invalid search.query.invalid search.rate_limited exam.invalid exam.unavailable administration.unavailable resource.not_found authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable"
   },
   {
     "id": "operation:reportSecurityPreflight",
@@ -6850,6 +6861,15 @@ export const searchEntries = [
     "description": "A student Affiliation cannot end while the student has an open Class enrollment.",
     "href": "/problems/affiliation.student_has_active_enrollment",
     "searchText": "affiliation.student_has_active_enrollment affiliation student has active enrollment 409 a student affiliation cannot end while the student has an open class enrollment."
+  },
+  {
+    "id": "problem:allowed_actions.invalid",
+    "kind": "problem",
+    "group": "Error codes / Allowed actions",
+    "title": "allowed_actions.invalid",
+    "description": "The allowed actions request is invalid; fields.items marks an empty or oversized list, or an item with an unknown type or malformed ID.",
+    "href": "/problems/allowed_actions.invalid",
+    "searchText": "allowed_actions.invalid allowed actions invalid 400 the allowed actions request is invalid; `fields.items` marks an empty or oversized list, or an item with an unknown type or malformed id."
   },
   {
     "id": "problem:assistant_profile.invalid",
@@ -9991,6 +10011,15 @@ export const searchEntries = [
     "description": "A search parameter is invalid; fields names the rejected q, types, or limit.",
     "href": "/problems/search.query.invalid",
     "searchText": "search.query.invalid search query invalid 400 a search parameter is invalid; `fields` names the rejected `q`, `types`, or `limit`."
+  },
+  {
+    "id": "problem:search.rate_limited",
+    "kind": "problem",
+    "group": "Error codes / Search",
+    "title": "search.rate_limited",
+    "description": "The caller searched too often; retry after the Retry-After interval.",
+    "href": "/problems/search.rate_limited",
+    "searchText": "search.rate_limited search rate limited 429 the caller searched too often; retry after the `retry-after` interval."
   },
   {
     "id": "problem:server.internal",

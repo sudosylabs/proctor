@@ -28,7 +28,7 @@ import (
 )
 
 // TestSearchIntegrationScopesEveryTypeToTheCaller proves that one search
-// returns only the Exams, Classes, and Users the caller may already list, that
+// returns only the items the caller may already list, that
 // a type outside the caller's authority contributes nothing, and that a caller
 // with no authority for any requested type is denied.
 func TestSearchIntegrationScopesEveryTypeToTheCaller(t *testing.T) {
@@ -102,33 +102,57 @@ func TestSearchIntegrationScopesEveryTypeToTheCaller(t *testing.T) {
 	_, appErr = helper.App.ExamAuthoring.CreateExam(ctx, chemistCall, exam.CreateCommand{AcademicUnitID: chemistry.unit.ID, Title: "Orbital chemistry", IdempotencyKey: "search-chemistry-exam"})
 	require.NoError(t, appErr)
 
-	result, appErr := helper.App.Search.Search(ctx, physicistCall, search.Query{Query: "  ORBIT  "})
+	// ids groups a result's items by type.
+	ids := func(result search.Result) map[search.Type][]string {
+		grouped := map[search.Type][]string{}
+		for _, hit := range result.Items {
+			var id string
+			switch hit.Type {
+			case search.TypeExam:
+				id = hit.Exam.ID.String()
+			case search.TypeClass:
+				id = hit.Class.Class.ID.String()
+			case search.TypeUser:
+				id = hit.User.User.ID.String()
+				require.Empty(t, hit.User.User.Email, "scoped search exposes email")
+			default:
+				t.Fatalf("unexpected %s hit for %q", hit.Type, "orbit")
+			}
+			grouped[hit.Type] = append(grouped[hit.Type], id)
+		}
+		return grouped
+	}
+
+	result, appErr := helper.App.Search.Search(ctx, physicistCall, search.Query{Query: "  ORBIT  ",
+		Types: []search.Type{search.TypeExam, search.TypeClass, search.TypeUser}})
 	require.NoError(t, appErr)
-	require.Len(t, result.Exams, 1, "physicist Exams = %#v", result.Exams)
-	require.Equal(t, physicsExam.Exam.ID, result.Exams[0].ID)
-	require.Len(t, result.Classes, 1, "physicist Classes = %#v", result.Classes)
-	require.Equal(t, physics.class.ID, result.Classes[0].ID)
-	require.Len(t, result.Users, 1, "physicist Users = %#v", result.Users)
-	require.Equal(t, physicist.ID, result.Users[0].ID)
-	require.Empty(t, result.Users[0].Email, "scoped directory projection exposes email")
+	require.Equal(t, map[search.Type][]string{
+		search.TypeExam:  {physicsExam.Exam.ID.String()},
+		search.TypeClass: {physics.class.ID.String()},
+		search.TypeUser:  {physicist.ID.String()},
+	}, ids(result))
+	require.False(t, result.Partial)
+
+	// Exams are searched only when asked for by name.
+	everyType, appErr := helper.App.Search.Search(ctx, physicistCall, search.Query{Query: "orbit"})
+	require.NoError(t, appErr)
+	require.Equal(t, map[search.Type][]string{
+		search.TypeClass: {physics.class.ID.String()},
+		search.TypeUser:  {physicist.ID.String()},
+	}, ids(everyType))
 
 	limited, appErr := helper.App.Search.Search(ctx, physicistCall, search.Query{Query: "orbit", Types: []search.Type{search.TypeClass}, Limit: 1})
 	require.NoError(t, appErr)
-	require.Empty(t, limited.Exams)
-	require.Empty(t, limited.Users)
-	require.Len(t, limited.Classes, 1)
+	require.Equal(t, map[search.Type][]string{search.TypeClass: {physics.class.ID.String()}}, ids(limited))
 
 	// A caller holding only class.view at another Academic Unit sees that
-	// unit's Classes; the Exam and User types it may not list are empty.
+	// unit's Classes; the types it may not list add nothing.
 	classOnly, classOnlyCall := newCaller("search-class-only")
 	_, err = storetest.SaveRoleBinding(ctx, persistence, &model.RoleBinding{UserID: classOnly.ID, RoleID: classViewer.ID, ScopeType: model.RoleScopeAcademicUnit, ScopeID: chemistry.unit.ID.String(), StartsAt: startedAt})
 	require.NoError(t, err)
 	partial, appErr := helper.App.Search.Search(ctx, classOnlyCall, search.Query{Query: "orbit"})
 	require.NoError(t, appErr)
-	require.Empty(t, partial.Exams)
-	require.Empty(t, partial.Users)
-	require.Len(t, partial.Classes, 1)
-	require.Equal(t, chemistry.class.ID, partial.Classes[0].ID)
+	require.Equal(t, map[search.Type][]string{search.TypeClass: {chemistry.class.ID.String()}}, ids(partial))
 	_, appErr = helper.App.Search.Search(ctx, classOnlyCall, search.Query{Query: "orbit", Types: []search.Type{search.TypeExam, search.TypeUser}})
 	require.True(t, apperror.Is(appErr, "authorization.denied"), "unauthorized types error = %v", appErr)
 
@@ -141,7 +165,7 @@ func TestSearchIntegrationScopesEveryTypeToTheCaller(t *testing.T) {
 		{Query: strings.Repeat("a", 101)},
 		{Query: "orbit", Limit: 21},
 		{Query: "orbit", Types: []search.Type{"exam", "exam"}},
-		{Query: "orbit", Types: []search.Type{"programme"}},
+		{Query: "orbit", Types: []search.Type{"sitting"}},
 	} {
 		_, appErr = helper.App.Search.Search(ctx, physicistCall, query)
 		require.True(t, apperror.Is(appErr, "search.query.invalid"), "query %#v error = %v", query, appErr)

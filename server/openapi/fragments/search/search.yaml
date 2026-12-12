@@ -9,11 +9,31 @@ paths:
   /api/v1/search:
     get:
       operationId: searchAccessible
-      summary: Search Exams, Classes, and Users
+      summary: Search across Proctor
       tags:
         - Search
       description: >-
-        Finds Exams by Draft title, Classes by name or display name, and Users by directory fields. Each match contains the trimmed `q` as literal text, ignoring case. Each type is checked, audited and limited exactly as its own list is: active Exams the caller may see in the Exam catalog, unarchived Classes within the caller's class.view scope, and enabled Users visible in the User directory. A requested type the caller may not list adds no items. The request is denied only when the caller may list none of the requested types. Items are grouped by type in the order exam, class, user. Each group keeps its own list's order and holds at most `limit` items. Search returns a single page and never continues: `next_cursor` is always omitted and `cursor` is rejected. Email addresses are never returned, and the search text is kept out of logs and audit records.
+        Finds Users, Classes, Academic Units, Programmes, Programme Levels, Academic Periods, Roles, Invitations
+        and CSV onboarding imports in one ranked list, and Exams when asked for by name. Matching ignores case,
+        accents and punctuation, so `zoe o neil` finds "Zoë O'Neil" and `cs204` finds `cs-204`. Every word of
+        `q` must match, or the whole of `q` must closely match the spelling of a word. Items rank best first:
+        an exact name, username or email; then `q` at the start of a name; then every word at the start of a
+        word; then every word anywhere; then a close spelling. Ties go by name. Exams match by their current
+        Draft title and rank with words found anywhere.
+
+
+        Each type shows only what its own list would show the caller. Archived items, expired or file-less
+        imports, and disabled Users outside an Institution-wide directory never match. A type the caller may not
+        list adds no items, and the request is denied only when the caller may list none of the requested
+        types. Email matches only for a caller who sees the whole User directory, and an email address is
+        never returned for a User.
+
+
+        Each type has half a second; a slower type is left out and `partial` is true. Search returns a single
+        page of at most 40 items and never continues. Each person may search 10 times a second, in bursts of
+        20, on each server; a faster caller gets `search.rate_limited` with Retry-After. Searching is recorded
+        at most once a minute per person on each server, as a `search.run` decision without the text searched, and
+        `q` is kept out of logs and traces.
       x-proctor-auth: principal_required
       x-proctor-idempotency: none
       x-proctor-error-codes:
@@ -22,6 +42,7 @@ paths:
         - authorization.unavailable
         - request.invalid
         - search.query.invalid
+        - search.rate_limited
         - exam.invalid
         - exam.unavailable
         - administration.unavailable
@@ -41,7 +62,9 @@ paths:
         - name: q
           in: query
           required: true
-          description: The text to find, 2 to 100 characters after surrounding spaces are removed. It is matched literally, ignoring case.
+          description: >-
+            The text to find: 2 to 100 characters after surrounding spaces are removed, holding 1 to 8 words.
+            Anything but a letter or digit separates words.
           schema:
             type: string
             minLength: 2
@@ -51,18 +74,20 @@ paths:
           required: false
           style: form
           explode: true
-          description: The result types to search, repeated once per type, such as `types=exam&types=user`. Leave it out to search every type. A type may appear only once.
+          description: >-
+            The result types to search, repeated once per type, such as `types=class&types=user`. Leave it out to
+            search every type but `exam`. A type may appear only once.
           schema:
             type: array
             minItems: 1
-            maxItems: 3
+            maxItems: 10
             uniqueItems: true
             items:
               $ref: '#/components/schemas/SearchType'
         - name: limit
           in: query
           required: false
-          description: The most items to return for each type.
+          description: The most items to take from each type before the types are merged.
           schema:
             type: integer
             minimum: 1
@@ -87,6 +112,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         "404":
           $ref: '#/components/responses/NotFound'
+        "429":
+          $ref: '#/components/responses/SearchRateLimited'
         "500":
           $ref: '#/components/responses/InternalError'
         "503":
@@ -94,83 +121,170 @@ paths:
 components:
   responses:
     SearchOK:
-      description: Matches of each requested type that the caller could see in that type's own list.
+      description: The best matches across the requested types that the caller could see in each type's own list.
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/SearchResponse'
           example:
+            partial: false
             items:
-              - type: exam
-                id: nybc6xhg593upqice3sdeyro5k
-                title: Algorithms midterm
-                academic_unit_id: 14j8umgczgrdp95w77zuxmxfu9
               - type: class
                 id: 6xoche483hwrx5rpu8jzjoe7qg
+                matched: name
+                name: cs-204
                 display_name: Algorithms, group A
                 programme_level_id: p6y6sf8ac6m5if373fkkebj7j6
+                programme_name: BSc Computing
+                programme_level_name: Year 2
+                academic_period_id: sjebyge5cpbop1xwo4eds74ejb
+                academic_period_name: 2026-2027
               - type: user
                 id: dfa1x1n7mkthyoziwxnupsmyia
-                display_name: Ada Example
+                matched: display_name
                 username: ada.example
+                display_name: Ada Example
+                disabled: false
+                affiliations:
+                  - student
+                affiliations_more: 0
+                academic_units:
+                  - id: 14j8umgczgrdp95w77zuxmxfu9
+                    name: Computing
+                academic_units_more: 0
+    SearchRateLimited:
+      description: The caller searched faster than 10 times a second, beyond a burst of 20, on this server.
+      headers:
+        Retry-After:
+          description: Always 1. Wait at least this many seconds before searching again.
+          schema:
+            type: integer
+            minimum: 1
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
   schemas:
     SearchType:
       type: string
       enum:
-        - exam
-        - class
         - user
+        - class
+        - academic_unit
+        - programme
+        - programme_level
+        - academic_period
+        - role
+        - invitation
+        - onboarding_import
+        - exam
       description: The kind of search result.
     SearchResponse:
-      description: Up to `limit` matches of each requested type, grouped by type. Search never continues, so `next_cursor` is always omitted.
+      description: Up to 40 matches, best first. Search never continues, so `next_cursor` is always omitted.
       type: object
       additionalProperties: false
       required:
         - items
+        - partial
       properties:
         items:
           type: array
+          maxItems: 40
           items:
             $ref: '#/components/schemas/SearchItem'
-          description: The matches, Exams first, then Classes, then Users.
+          description: The matches, best first, then by name.
+        partial:
+          type: boolean
+          description: True when a type took too long and was left out of `items`.
         next_cursor:
           $ref: '#/components/schemas/NextCursor'
           description: Never present. Search does not continue past its single page.
     SearchItem:
       description: One search match, discriminated by type.
       oneOf:
-        - $ref: '#/components/schemas/SearchExamItem'
-        - $ref: '#/components/schemas/SearchClassItem'
         - $ref: '#/components/schemas/SearchUserItem'
+        - $ref: '#/components/schemas/SearchClassItem'
+        - $ref: '#/components/schemas/SearchAcademicUnitItem'
+        - $ref: '#/components/schemas/SearchProgrammeItem'
+        - $ref: '#/components/schemas/SearchProgrammeLevelItem'
+        - $ref: '#/components/schemas/SearchAcademicPeriodItem'
+        - $ref: '#/components/schemas/SearchRoleItem'
+        - $ref: '#/components/schemas/SearchInvitationItem'
+        - $ref: '#/components/schemas/SearchOnboardingImportItem'
+        - $ref: '#/components/schemas/SearchExamItem'
       discriminator:
         propertyName: type
         mapping:
-          exam: '#/components/schemas/SearchExamItem'
-          class: '#/components/schemas/SearchClassItem'
           user: '#/components/schemas/SearchUserItem'
-    SearchExamItem:
-      description: An Exam the caller may see in the Exam catalog, titled by its current Draft.
+          class: '#/components/schemas/SearchClassItem'
+          academic_unit: '#/components/schemas/SearchAcademicUnitItem'
+          programme: '#/components/schemas/SearchProgrammeItem'
+          programme_level: '#/components/schemas/SearchProgrammeLevelItem'
+          academic_period: '#/components/schemas/SearchAcademicPeriodItem'
+          role: '#/components/schemas/SearchRoleItem'
+          invitation: '#/components/schemas/SearchInvitationItem'
+          onboarding_import: '#/components/schemas/SearchOnboardingImportItem'
+          exam: '#/components/schemas/SearchExamItem'
+    SearchMatched:
+      type: string
+      description: >-
+        The field that matched, so a row can show it, such as `name`, `display_name`, `username`, `email`,
+        `file_name` or `title`. A close spelling names the field it was closest to.
+    SearchUserItem:
+      description: A User visible in the caller's User directory, with what its directory row shows. The email address is never included.
       type: object
       additionalProperties: false
       required:
         - type
         - id
-        - title
-        - academic_unit_id
+        - matched
+        - username
+        - display_name
+        - disabled
+        - affiliations
+        - affiliations_more
+        - academic_units
+        - academic_units_more
       properties:
         type:
           type: string
-          const: exam
-          description: Always `exam` for an Exam match.
+          const: user
+          description: Always `user`.
         id:
           $ref: '#/components/schemas/ID'
-          description: The Exam identifier.
-        title:
+        matched:
+          $ref: '#/components/schemas/SearchMatched'
+        username:
           type: string
-          description: The title of the Exam's current Draft.
-        academic_unit_id:
-          $ref: '#/components/schemas/ID'
-          description: The Academic Unit that owns the Exam.
+          description: The User's username.
+        display_name:
+          type: string
+          description: The User's name as shown to people.
+        disabled:
+          type: boolean
+          description: True for a disabled account, which only an Institution-wide directory shows. Disabled Users rank after enabled ones.
+        affiliations:
+          type: array
+          maxItems: 3
+          items:
+            $ref: '#/components/schemas/AffiliationKind'
+          description: The User's current affiliations, as the directory row shows them.
+        affiliations_more:
+          type: integer
+          minimum: 0
+          description: How many more affiliations there are.
+        academic_units:
+          type: array
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/UserDirectoryAcademicUnit'
+          description: The User's visible current Academic Units, by name.
+        academic_units_more:
+          type: integer
+          minimum: 0
+          description: How many more visible Academic Units there are.
     SearchClassItem:
       description: An unarchived Class within the caller's class.view scope.
       type: object
@@ -178,42 +292,324 @@ components:
       required:
         - type
         - id
+        - matched
+        - name
         - display_name
         - programme_level_id
+        - programme_name
+        - programme_level_name
+        - academic_period_id
+        - academic_period_name
       properties:
         type:
           type: string
           const: class
-          description: Always `class` for a Class match.
+          description: Always `class`.
         id:
           $ref: '#/components/schemas/ID'
-          description: The Class identifier.
+        matched:
+          $ref: '#/components/schemas/SearchMatched'
+        name:
+          type: string
+          description: The Class code, such as `cs-204`.
         display_name:
           type: string
           description: The Class name shown to people.
         programme_level_id:
           $ref: '#/components/schemas/ID'
           description: The Programme Level the Class belongs to.
-    SearchUserItem:
-      description: A User visible in the caller's User directory. The email address is never included.
+        programme_name:
+          type: string
+          description: The display name of the Class's Programme.
+        programme_level_name:
+          type: string
+          description: The display name of the Class's Programme Level.
+        academic_period_id:
+          $ref: '#/components/schemas/ID'
+          description: The Academic Period the Class runs in.
+        academic_period_name:
+          type: string
+          description: The display name of that Academic Period.
+    SearchAcademicUnitItem:
+      description: An unarchived Academic Unit within the caller's academic_unit.view scope.
       type: object
       additionalProperties: false
       required:
         - type
         - id
+        - matched
+        - name
         - display_name
-        - username
       properties:
         type:
           type: string
-          const: user
-          description: Always `user` for a User match.
+          const: academic_unit
+          description: Always `academic_unit`.
         id:
           $ref: '#/components/schemas/ID'
-          description: The User identifier.
+        matched:
+          $ref: '#/components/schemas/SearchMatched'
+        name:
+          type: string
+          description: The short name.
         display_name:
           type: string
-          description: The User's name as shown to people.
-        username:
+          description: The name shown to people.
+        parent_id:
+          $ref: '#/components/schemas/ID'
+          description: The parent Academic Unit, absent for a top-level one.
+        parent_name:
           type: string
-          description: The User's username.
+          description: The parent's display name, absent for a top-level one.
+    SearchProgrammeItem:
+      description: An unarchived Programme within the caller's programme.view scope.
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - id
+        - matched
+        - name
+        - display_name
+        - academic_unit_id
+        - academic_unit_name
+      properties:
+        type:
+          type: string
+          const: programme
+          description: Always `programme`.
+        id:
+          $ref: '#/components/schemas/ID'
+        matched:
+          $ref: '#/components/schemas/SearchMatched'
+        name:
+          type: string
+          description: The short name.
+        display_name:
+          type: string
+          description: The name shown to people.
+        academic_unit_id:
+          $ref: '#/components/schemas/ID'
+          description: The Academic Unit that owns the Programme.
+        academic_unit_name:
+          type: string
+          description: That Academic Unit's display name.
+    SearchProgrammeLevelItem:
+      description: An unarchived Programme Level within the caller's programme_level.view scope.
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - id
+        - matched
+        - name
+        - display_name
+        - programme_id
+        - programme_name
+      properties:
+        type:
+          type: string
+          const: programme_level
+          description: Always `programme_level`.
+        id:
+          $ref: '#/components/schemas/ID'
+        matched:
+          $ref: '#/components/schemas/SearchMatched'
+        name:
+          type: string
+          description: The short name.
+        display_name:
+          type: string
+          description: The name shown to people.
+        programme_id:
+          $ref: '#/components/schemas/ID'
+          description: The Programme the level belongs to.
+        programme_name:
+          type: string
+          description: That Programme's display name.
+    SearchAcademicPeriodItem:
+      description: An unarchived Academic Period the caller may list.
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - id
+        - matched
+        - name
+        - display_name
+        - start_at
+        - end_at
+        - current
+      properties:
+        type:
+          type: string
+          const: academic_period
+          description: Always `academic_period`.
+        id:
+          $ref: '#/components/schemas/ID'
+        matched:
+          $ref: '#/components/schemas/SearchMatched'
+        name:
+          type: string
+          description: The short name.
+        display_name:
+          type: string
+          description: The name shown to people.
+        start_at:
+          type: string
+          format: date-time
+          description: When the period starts, inclusive.
+        end_at:
+          type: string
+          format: date-time
+          description: When the period ends, exclusive.
+        current:
+          type: boolean
+          description: True when the request falls inside the period.
+    SearchRoleItem:
+      description: An unarchived Role, for a caller holding role.view across the Institution.
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - id
+        - matched
+        - name
+        - display_name
+        - built_in
+        - grantable_scope_types
+      properties:
+        type:
+          type: string
+          const: role
+          description: Always `role`.
+        id:
+          $ref: '#/components/schemas/ID'
+        matched:
+          $ref: '#/components/schemas/SearchMatched'
+        name:
+          type: string
+          description: The short name.
+        display_name:
+          type: string
+          description: The name shown to people.
+        built_in:
+          type: boolean
+          description: True for a Role Proctor ships with.
+        grantable_scope_types:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            enum: [institution, academic_unit, class]
+          description: The kinds of scope a Role Binding of this Role can name.
+    SearchInvitationItem:
+      description: An Invitation the caller may see in the Invitation list, matched by its address or suggested name.
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - id
+        - matched
+        - purpose
+        - state
+        - email
+        - scope
+        - created_at
+        - expires_at
+      properties:
+        type:
+          type: string
+          const: invitation
+          description: Always `invitation`.
+        id:
+          $ref: '#/components/schemas/ID'
+        matched:
+          $ref: '#/components/schemas/SearchMatched'
+        purpose:
+          type: string
+          enum: [student_class, teacher_academic_unit, academic_unit_role, institution_role]
+          description: What accepting the Invitation does.
+        state:
+          type: string
+          enum: [pending, accepted, revoked, expired, superseded]
+          description: Where the Invitation stands.
+        email:
+          type: string
+          description: The invited address, as the Invitation list shows it.
+        display_name:
+          type: string
+          description: The suggested display name, if one was given.
+        scope:
+          $ref: '#/components/schemas/ScopeRef'
+          description: Where the Invitation is for. The scope's display name is not included.
+        created_at:
+          type: string
+          format: date-time
+          description: When the Invitation was created.
+        expires_at:
+          type: string
+          format: date-time
+          description: When the Invitation stops being usable.
+    SearchOnboardingImportItem:
+      description: An unexpired CSV onboarding import the caller may list, matched by its file name.
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - id
+        - matched
+        - mode
+        - state
+        - file_name
+        - created_at
+      properties:
+        type:
+          type: string
+          const: onboarding_import
+          description: Always `onboarding_import`.
+        id:
+          $ref: '#/components/schemas/ID'
+        matched:
+          $ref: '#/components/schemas/SearchMatched'
+        mode:
+          type: string
+          enum: [student_class, teacher_academic_unit, institution]
+          description: What kind of import this is.
+        state:
+          type: string
+          enum: [uploading, parsing, preview_ready, executing, completed, completed_with_errors, canceled, failed]
+          description: Progress of the import.
+        file_name:
+          type: string
+          description: The uploaded file's name.
+        created_at:
+          type: string
+          format: date-time
+          description: When the import was uploaded.
+    SearchExamItem:
+      description: An Exam the caller may see in the Exam catalog, titled by its current Draft. Searched only when asked for by name.
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - id
+        - matched
+        - title
+        - academic_unit_id
+      properties:
+        type:
+          type: string
+          const: exam
+          description: Always `exam`.
+        id:
+          $ref: '#/components/schemas/ID'
+        matched:
+          $ref: '#/components/schemas/SearchMatched'
+        title:
+          type: string
+          description: The title of the Exam's current Draft.
+        academic_unit_id:
+          $ref: '#/components/schemas/ID'
+          description: The Academic Unit that owns the Exam.

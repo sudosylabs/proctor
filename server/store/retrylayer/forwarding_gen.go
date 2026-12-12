@@ -155,6 +155,8 @@ type retryStores struct {
 	servingNodeLeaseOnce           sync.Once
 	commandOutcome                 store.CommandOutcomeStore
 	commandOutcomeOnce             sync.Once
+	search                         store.SearchStore
+	searchOnce                     sync.Once
 }
 
 type institutionStore struct {
@@ -494,6 +496,11 @@ type servingNodeLeaseStore struct {
 
 type commandOutcomeStore struct {
 	store.CommandOutcomeStore
+	layer *Layer
+}
+
+type searchStore struct {
+	store.SearchStore
 	layer *Layer
 }
 
@@ -1175,6 +1182,16 @@ func (l *Layer) CommandOutcome() store.CommandOutcomeStore {
 		}
 	})
 	return l.stores.commandOutcome
+}
+
+func (l *Layer) Search() store.SearchStore {
+	l.stores.searchOnce.Do(func() {
+		next := l.Store.Search()
+		if next != nil {
+			l.stores.search = &searchStore{SearchStore: next, layer: l}
+		}
+	})
+	return l.stores.search
 }
 
 func (l *Layer) Ping(ctx context.Context) error {
@@ -2678,4 +2695,5 @@ var (
 	_ store.ClusterDiscoveryStore           = (*clusterDiscoveryStore)(nil)
 	_ store.ServingNodeLeaseStore           = (*servingNodeLeaseStore)(nil)
 	_ store.CommandOutcomeStore             = (*commandOutcomeStore)(nil)
+	_ store.SearchStore                     = (*searchStore)(nil)
 )

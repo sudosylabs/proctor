@@ -521,6 +521,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/allowed-actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get the actions the caller may take on items
+         * @description Answers, for up to 20 items, which actions the caller may take on each one now, so a menu offers only what the server would accept. Each answer comes from the same decision the action's own operation makes, and also needs the item to be in a state the action applies to: `user.disable` an enabled User other than the caller, `user.enable` a disabled User, `user.mfa_reset` a User other than the caller when MFA is on, and `invitation.revoke` a pending Invitation. `role_binding.create` means the caller may grant roles at some scope and can see the User; the grant is checked at the scope it names. An item that is missing or hidden from the caller answers no actions, the same as one the caller may do nothing with. Nothing is changed or recorded, and an answer is not authority: each action is checked again when it runs.
+         */
+        post: operations["listAllowedActions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assistant-profiles": {
         parameters: {
             query?: never;
@@ -6060,8 +6080,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Search Exams, Classes, and Users
-         * @description Finds Exams by Draft title, Classes by name or display name, and Users by directory fields. Each match contains the trimmed `q` as literal text, ignoring case. Each type is checked, audited and limited exactly as its own list is: active Exams the caller may see in the Exam catalog, unarchived Classes within the caller's class.view scope, and enabled Users visible in the User directory. A requested type the caller may not list adds no items. The request is denied only when the caller may list none of the requested types. Items are grouped by type in the order exam, class, user. Each group keeps its own list's order and holds at most `limit` items. Search returns a single page and never continues: `next_cursor` is always omitted and `cursor` is rejected. Email addresses are never returned, and the search text is kept out of logs and audit records.
+         * Search across Proctor
+         * @description Finds Users, Classes, Academic Units, Programmes, Programme Levels, Academic Periods, Roles, Invitations and CSV onboarding imports in one ranked list, and Exams when asked for by name. Matching ignores case, accents and punctuation, so `zoe o neil` finds "Zoë O'Neil" and `cs204` finds `cs-204`. Every word of `q` must match, or the whole of `q` must closely match the spelling of a word. Items rank best first: an exact name, username or email; then `q` at the start of a name; then every word at the start of a word; then every word anywhere; then a close spelling. Ties go by name. Exams match by their current Draft title and rank with words found anywhere.
+         *
+         *     Each type shows only what its own list would show the caller. Archived items, expired or file-less imports, and disabled Users outside an Institution-wide directory never match. A type the caller may not list adds no items, and the request is denied only when the caller may list none of the requested types. Email matches only for a caller who sees the whole User directory, and an email address is never returned for a User.
+         *
+         *     Each type has half a second; a slower type is left out and `partial` is true. Search returns a single page of at most 40 items and never continues. Each person may search 10 times a second, in bursts of 20, on each server; a faster caller gets `search.rate_limited` with Retry-After. Searching is recorded at most once a minute per person on each server, as a `search.run` decision without the text searched, and `q` is kept out of logs and traces.
          */
         get: operations["searchAccessible"];
         put?: never;
@@ -8713,6 +8737,36 @@ export interface components {
             /** @description The User who holds the Affiliation. */
             user_id: components["schemas"]["ID"];
         };
+        /**
+         * @description Something a client may offer to do with an item. The first four apply to Users, `class_member.create` to Classes and `invitation.revoke` to Invitations.
+         * @enum {string}
+         */
+        AllowedAction: "user.disable" | "user.enable" | "user.mfa_reset" | "role_binding.create" | "class_member.create" | "invitation.revoke";
+        AllowedActionItem: {
+            /** @description The item's identifier. */
+            id: components["schemas"]["ID"];
+            type: components["schemas"]["AllowedActionItemType"];
+        };
+        /**
+         * @description The kind of item an action applies to.
+         * @enum {string}
+         */
+        AllowedActionItemType: "user" | "class" | "invitation";
+        AllowedActionsItem: {
+            /** @description The actions the caller may take on the item now, possibly none. */
+            actions: components["schemas"]["AllowedAction"][];
+            /** @description The item's identifier. */
+            id: components["schemas"]["ID"];
+            type: components["schemas"]["AllowedActionItemType"];
+        };
+        AllowedActionsRequest: {
+            /** @description The items to ask about. */
+            items: components["schemas"]["AllowedActionItem"][];
+        };
+        AllowedActionsResponse: {
+            /** @description One answer per requested item, in request order. */
+            items: components["schemas"]["AllowedActionsItem"][];
+        };
         /** @description The corrected content for one open or paused Sitting. */
         ApplyExamSittingCorrectionRequest: {
             /** @description Whether candidates must acknowledge the correction. While an acknowledgement is pending, the operations in `affected_capabilities` are blocked for that candidate. */
@@ -9191,7 +9245,7 @@ export interface components {
          * @description Name of an audited action. Later versions may add values. Show your own label for each value, and a general message for one you don't recognize.
          * @enum {string}
          */
-        AuditAction: "academic.progression.manage" | "academic_audit.view" | "academic_period.manage" | "academic_period.view" | "academic_unit.manage" | "academic_unit.members.manage" | "academic_unit.members.view" | "academic_unit.view" | "access_policy.manage" | "access_policy.view" | "assistant_profile.manage" | "assistant_settings.manage" | "audit.view" | "authentication.administrator_mfa_reset" | "authentication.administrator_recovery" | "authentication.desktop_authorization" | "authentication.desktop_session_issue" | "authentication.email_change.undo" | "authentication.email_verification.complete" | "authentication.email_verification.request" | "authentication.external_login" | "authentication.external_provision" | "authentication.login" | "authentication.password_reset.complete" | "authentication.password_reset.request" | "authentication.public_registration" | "authentication.reauthenticate" | "authentication_settings.manage" | "cache_settings.manage" | "class.manage" | "class.members.manage" | "class.members.view" | "class.view" | "cluster_settings.manage" | "configuration.change" | "database_settings.manage" | "desktop_compatibility_policy.manage" | "desktop_registration.rename" | "desktop_registration.revoke" | "environment_profile.manage" | "exam.attempt.browser_activity.view" | "exam.create" | "exam.create.override" | "exam.manage" | "exam.manage.override" | "exam.publish" | "exam.publish.override" | "exam.records.complete" | "exam.records.complete.override" | "exam.records.export" | "exam.records.export.override" | "exam.records.hold" | "exam.records.hold.override" | "exam.sitting.create" | "exam.sitting.create.override" | "exam.sitting.manage" | "exam.sitting.manage.override" | "exam.sitting.participate" | "exam.sitting.view" | "exam.sitting.view.override" | "exam.view" | "exam.view.override" | "execution_settings.manage" | "external_identity.manage" | "file_content_settings.manage" | "file_storage_settings.manage" | "installation.bootstrap" | "institution.manage" | "invitation.accept" | "invitation.create" | "invitation.manage" | "invitation.view" | "job.manage" | "job.view" | "localization_settings.manage" | "log_settings.manage" | "mail.manage" | "mail.rekey" | "mail.view" | "mail_settings.manage" | "metrics_settings.manage" | "mfa.activate" | "mfa.challenge" | "mfa.disable" | "mfa.recovery_codes.regenerate" | "mfa.rekey" | "mfa.setup" | "onboarding_batch.manage" | "onboarding_batch.view" | "personal_access_token.create" | "personal_access_token.disable" | "personal_access_token.enable" | "personal_access_token.revoke" | "plugin.manage" | "plugins_settings.manage" | "programme.manage" | "programme.view" | "programme_level.manage" | "programme_level.view" | "retention_cleanup.manage" | "retention_hold.release" | "retention_policy.manage" | "retention_policy.view" | "role.manage" | "role.system_admin.reconcile" | "role.view" | "role_binding.manage" | "role_binding.view" | "server_settings.manage" | "session.manage" | "session.view" | "settings.view" | "submission.release" | "submission.release.override" | "submission.review" | "submission.review.override" | "submission.view" | "submission.view.override" | "system_activity.view" | "tracing_settings.manage" | "user.manage" | "user.mfa.reset" | "user.profile_picture.manage" | "user.search" | "user.settings.replace" | "user.view";
+        AuditAction: "academic.progression.manage" | "academic_audit.view" | "academic_period.manage" | "academic_period.view" | "academic_unit.manage" | "academic_unit.members.manage" | "academic_unit.members.view" | "academic_unit.view" | "access_policy.manage" | "access_policy.view" | "assistant_profile.manage" | "assistant_settings.manage" | "audit.view" | "authentication.administrator_mfa_reset" | "authentication.administrator_recovery" | "authentication.desktop_authorization" | "authentication.desktop_session_issue" | "authentication.email_change.undo" | "authentication.email_verification.complete" | "authentication.email_verification.request" | "authentication.external_login" | "authentication.external_provision" | "authentication.login" | "authentication.password_reset.complete" | "authentication.password_reset.request" | "authentication.public_registration" | "authentication.reauthenticate" | "authentication_settings.manage" | "cache_settings.manage" | "class.manage" | "class.members.manage" | "class.members.view" | "class.view" | "cluster_settings.manage" | "configuration.change" | "database_settings.manage" | "desktop_compatibility_policy.manage" | "desktop_registration.rename" | "desktop_registration.revoke" | "environment_profile.manage" | "exam.attempt.browser_activity.view" | "exam.create" | "exam.create.override" | "exam.manage" | "exam.manage.override" | "exam.publish" | "exam.publish.override" | "exam.records.complete" | "exam.records.complete.override" | "exam.records.export" | "exam.records.export.override" | "exam.records.hold" | "exam.records.hold.override" | "exam.sitting.create" | "exam.sitting.create.override" | "exam.sitting.manage" | "exam.sitting.manage.override" | "exam.sitting.participate" | "exam.sitting.view" | "exam.sitting.view.override" | "exam.view" | "exam.view.override" | "execution_settings.manage" | "external_identity.manage" | "file_content_settings.manage" | "file_storage_settings.manage" | "installation.bootstrap" | "institution.manage" | "invitation.accept" | "invitation.create" | "invitation.manage" | "invitation.view" | "job.manage" | "job.view" | "localization_settings.manage" | "log_settings.manage" | "mail.manage" | "mail.rekey" | "mail.view" | "mail_settings.manage" | "metrics_settings.manage" | "mfa.activate" | "mfa.challenge" | "mfa.disable" | "mfa.recovery_codes.regenerate" | "mfa.rekey" | "mfa.setup" | "onboarding_batch.manage" | "onboarding_batch.view" | "personal_access_token.create" | "personal_access_token.disable" | "personal_access_token.enable" | "personal_access_token.revoke" | "plugin.manage" | "plugins_settings.manage" | "programme.manage" | "programme.view" | "programme_level.manage" | "programme_level.view" | "retention_cleanup.manage" | "retention_hold.release" | "retention_policy.manage" | "retention_policy.view" | "role.manage" | "role.system_admin.reconcile" | "role.view" | "role_binding.manage" | "role_binding.view" | "search.run" | "server_settings.manage" | "session.manage" | "session.view" | "settings.view" | "submission.release" | "submission.release.override" | "submission.review" | "submission.review.override" | "submission.view" | "submission.view.override" | "system_activity.view" | "tracing_settings.manage" | "user.manage" | "user.mfa.reset" | "user.profile_picture.manage" | "user.search" | "user.settings.replace" | "user.view";
         /** @description One audit record you can see, without sensitive detail. */
         AuditEventResponse: {
             /** @description The action performed or checked, such as `class.members.manage`. */
@@ -12155,7 +12209,7 @@ export interface components {
          * @description Machine-readable error code. Later versions may add values. Show your own label for each value, and a general message for one you don't recognize.
          * @enum {string}
          */
-        ErrorCode: "academic_administration_preview.authorization_lost" | "academic_administration_preview.conflict" | "academic_administration_preview.expired" | "academic_administration_preview.target_conflict" | "academic_administration_preview.too_many_users" | "academic_period.conflict" | "academic_period.invalid" | "academic_unit.conflict" | "academic_unit.invalid" | "academic_unit_member.conflict" | "academic_unit_member.invalid" | "access_policy.blocked" | "access_policy.invalid" | "access_policy.revision_conflict" | "access_policy.unavailable" | "administration.unavailable" | "administrator_recovery.invalid" | "administrator_recovery.unavailable" | "affiliation.conflict" | "affiliation.invalid" | "affiliation.student_has_active_enrollment" | "assistant_profile.invalid" | "assistant_profile.limit_reached" | "assistant_profile.name_in_use" | "assistant_profile.not_found" | "assistant_profile.unavailable" | "assistant_provider.not_found" | "assistant_provider.unavailable" | "audit.export.expired" | "audit.export.limit" | "audit.export.not_found" | "audit.export.not_ready" | "audit.export.policy_unconfigured" | "audit.export.unavailable" | "audit.internal" | "audit.query.invalid" | "audit.unavailable" | "authentication.account_recovery.unavailable" | "authentication.account_token.invalid" | "authentication.client_type.invalid" | "authentication.credential_ambiguous" | "authentication.credentials_invalid" | "authentication.csrf.invalid" | "authentication.desktop_authorization.account_session_locked" | "authentication.desktop_authorization.disabled" | "authentication.desktop_authorization.incompatible" | "authentication.desktop_authorization.invalid" | "authentication.desktop_authorization.rejected" | "authentication.desktop_authorization.unavailable" | "authentication.desktop_reauthentication.denied" | "authentication.desktop_reauthentication.invalid" | "authentication.dpop.invalid" | "authentication.dpop.replayed" | "authentication.dpop.unavailable" | "authentication.dpop.use_nonce" | "authentication.email_change_undo.conflict" | "authentication.external.account_conflict" | "authentication.external.account_not_linked" | "authentication.external.invalid" | "authentication.external.provider_not_found" | "authentication.external.rejected" | "authentication.external.request.invalid" | "authentication.external.second_factor_expired" | "authentication.external.unavailable" | "authentication.internal" | "authentication.method.conflict" | "authentication.method.disabled" | "authentication.method.last_usable" | "authentication.method.not_found" | "authentication.method.provider_conflict" | "authentication.method.unavailable" | "authentication.mfa.code_invalid" | "authentication.mfa.conflict" | "authentication.mfa.disabled" | "authentication.mfa.enrollment_required" | "authentication.mfa.not_found" | "authentication.mfa.rekey.conflict" | "authentication.mfa.rekey.invalid" | "authentication.mfa.required" | "authentication.mfa.reset_invalid" | "authentication.mfa.unavailable" | "authentication.password.common_invalid" | "authentication.password.identity_invalid" | "authentication.password.invalid" | "authentication.password.pattern_invalid" | "authentication.password.reused" | "authentication.rate_limit_unavailable" | "authentication.rate_limited" | "authentication.reauthentication_method_required" | "authentication.reauthentication_required" | "authentication.registration.invalid" | "authentication.registration.invitation_required" | "authentication.registration.unavailable" | "authentication.required" | "authentication.session.invalid" | "authentication.session_required" | "authentication.sessions.maximum_reached" | "authentication.strong_required" | "authentication.token_invalid" | "authentication.user.conflict" | "authentication.user.invalid" | "authorization.denied" | "authorization.request.invalid" | "authorization.unavailable" | "class.conflict" | "class.enrollment_conflict" | "class.invalid" | "class_member.invalid" | "class_member.student_affiliation_required" | "desktop_compatibility_policy.invalid" | "desktop_compatibility_policy.revision_conflict" | "desktop_compatibility_policy.unavailable" | "desktop_registration.invalid" | "desktop_registration.revoked" | "desktop_registration.unavailable" | "environment_profile.invalid" | "environment_profile.limit_reached" | "environment_profile.name_in_use" | "environment_profile.not_found" | "environment_profile.unavailable" | "exam.archived" | "exam.assistant.disabled" | "exam.assistant.profile_unusable" | "exam.attempt.already_connected" | "exam.attempt.assistant_approval_conflict" | "exam.attempt.assistant_approval_not_found" | "exam.attempt.assistant_budget_exhausted" | "exam.attempt.assistant_busy" | "exam.attempt.assistant_disabled" | "exam.attempt.assistant_session_limit" | "exam.attempt.assistant_session_not_found" | "exam.attempt.assistant_turn_not_found" | "exam.attempt.assistant_unavailable" | "exam.attempt.browser_activity_conflict" | "exam.attempt.configuration_frozen" | "exam.attempt.configuration_required" | "exam.attempt.configuration_stale" | "exam.attempt.configuration_unsupported" | "exam.attempt.conflict" | "exam.attempt.connection_closed" | "exam.attempt.connection_lost" | "exam.attempt.continuity_invalid" | "exam.attempt.correction_conflict" | "exam.attempt.desktop_incompatible" | "exam.attempt.environment_changed" | "exam.attempt.environment_ended" | "exam.attempt.environment_not_found" | "exam.attempt.environment_not_running" | "exam.attempt.environment_unavailable" | "exam.attempt.focus_loss_conflict" | "exam.attempt.help_disabled" | "exam.attempt.help_limit_reached" | "exam.attempt.help_request_waiting" | "exam.attempt.invalid" | "exam.attempt.join_closed" | "exam.attempt.management_authority_conflict" | "exam.attempt.not_found" | "exam.attempt.preview_connection_ended" | "exam.attempt.preview_limit_reached" | "exam.attempt.preview_not_allowed" | "exam.attempt.preview_port_closed" | "exam.attempt.registered_desktop_required" | "exam.attempt.renewal_conflict" | "exam.attempt.revision_conflict" | "exam.attempt.screen_clip_incomplete" | "exam.attempt.screen_clip_limit_reached" | "exam.attempt.screen_clip_too_large" | "exam.attempt.screen_recording_off" | "exam.attempt.sitting_not_open" | "exam.attempt.state_conflict" | "exam.attempt.suspension_conflict" | "exam.attempt.terminal_exited" | "exam.attempt.terminal_limit_reached" | "exam.attempt.terminal_not_found" | "exam.attempt.unavailable" | "exam.attempt.workspace.content_conflict" | "exam.attempt.workspace.cursor_conflict" | "exam.attempt.workspace.directory_not_empty" | "exam.attempt.workspace.entry_conflict" | "exam.attempt.workspace.entry_limit" | "exam.attempt.workspace.object_conflict" | "exam.attempt.workspace.path_conflict" | "exam.attempt.workspace.rate_limited" | "exam.attempt.workspace.size_limit" | "exam.browser.source_budget_exhausted" | "exam.conflict" | "exam.delivery.append_rate_limited" | "exam.delivery.batch_conflict" | "exam.delivery.control_rate_limited" | "exam.delivery.declaration_conflict" | "exam.delivery.detail_budget_exhausted" | "exam.delivery.metadata_capacity" | "exam.delivery.pending_capacity" | "exam.delivery.replay_window_exceeded" | "exam.delivery.sequence_limit" | "exam.delivery.summary_rate_limited" | "exam.delivery.upload_expired" | "exam.draft.no_changes" | "exam.draft.revision_conflict" | "exam.execution.disabled" | "exam.execution.profile_unusable" | "exam.export.claim_lost" | "exam.export.conflict" | "exam.export.expired" | "exam.export.limit" | "exam.export.not_found" | "exam.export.not_ready" | "exam.export.policy_unconfigured" | "exam.export.scope_changed" | "exam.export.source_retired" | "exam.export.unavailable" | "exam.integrity_review.incomplete" | "exam.integrity_review.invalid" | "exam.integrity_review.not_found" | "exam.integrity_review.result_released" | "exam.integrity_review.revision_conflict" | "exam.integrity_review.state_conflict" | "exam.integrity_review.too_large" | "exam.integrity_review.unavailable" | "exam.integrity_review.upload_window_conflict" | "exam.invalid" | "exam.manager.candidate_conflict" | "exam.manager.exists" | "exam.manager.ineligible" | "exam.manager.not_found" | "exam.manager.owner_protected" | "exam.not_found" | "exam.owner.no_changes" | "exam.resource.conflict" | "exam.resource.content_invalid" | "exam.resource.invalid" | "exam.resource.limit" | "exam.resource.no_changes" | "exam.resource.not_found" | "exam.resource.order_invalid" | "exam.resource.revision_conflict" | "exam.resource.unavailable" | "exam.resource.upload_invalid" | "exam.revision.capacity_exceeded" | "exam.revision.no_changes" | "exam.revision_conflict" | "exam.security.attempt_not_ready" | "exam.security.catalog_missing" | "exam.security.configuration_unsupported" | "exam.security.control_conflict" | "exam.security.interaction_blocked" | "exam.security.policy_changed" | "exam.security.preflight_consumed" | "exam.security.preflight_expired" | "exam.security.preflight_rate_limited" | "exam.security.preflight_report_changed" | "exam.security.preflight_required" | "exam.security.preflight_superseded" | "exam.security.readiness_unmet" | "exam.security.resume_required" | "exam.security.session_changed" | "exam.security.unsupported_capability" | "exam.sitting.class_ineligible" | "exam.sitting.conflict" | "exam.sitting.correction.conflict" | "exam.sitting.correction.content_invalid" | "exam.sitting.correction.invalid" | "exam.sitting.correction.limit" | "exam.sitting.correction.manifest_conflict" | "exam.sitting.correction.no_changes" | "exam.sitting.correction.not_found" | "exam.sitting.correction.stage_conflict" | "exam.sitting.correction.unavailable" | "exam.sitting.deadline_reached" | "exam.sitting.extension_not_later" | "exam.sitting.invalid" | "exam.sitting.no_changes" | "exam.sitting.not_found" | "exam.sitting.revision_conflict" | "exam.sitting.schedule_not_future" | "exam.sitting.schedule_outside_period" | "exam.sitting.state_conflict" | "exam.sitting.unavailable" | "exam.starter_workspace.conflict" | "exam.starter_workspace.content_conflict" | "exam.starter_workspace.directory_not_empty" | "exam.starter_workspace.entry_kind" | "exam.starter_workspace.entry_limit" | "exam.starter_workspace.invalid" | "exam.starter_workspace.move_conflict" | "exam.starter_workspace.no_changes" | "exam.starter_workspace.not_found" | "exam.starter_workspace.object_conflict" | "exam.starter_workspace.parent_not_found" | "exam.starter_workspace.path_conflict" | "exam.starter_workspace.total_size_limit" | "exam.starter_workspace.unavailable" | "exam.starter_workspace.upload_expired" | "exam.unavailable" | "file.storage_moving" | "health.not_live" | "health.not_ready" | "idempotency.conflict" | "idempotency.in_progress" | "idempotency.key_invalid" | "idempotency.key_required" | "idempotency.not_supported" | "installation.already_initialized" | "installation.bootstrap_denied" | "installation.unavailable" | "institution.conflict" | "institution.invalid" | "invitation.address_mismatch" | "invitation.class_period_conflict" | "invitation.conflict" | "invitation.invalid" | "invitation.mail_unavailable" | "invitation.query.invalid" | "invitation.role_not_delegable" | "invitation.unavailable" | "invitation.user_invalid" | "job.cancel.unsupported" | "job.conflict" | "job.query.invalid" | "job.retry.unsupported" | "job.unavailable" | "mail.conflict" | "mail.query.invalid" | "mail.recipient_ineligible" | "mail.recipient_unverified" | "mail.rekey.conflict" | "mail.rekey.invalid" | "mail.test.rate_limited" | "mail.unavailable" | "mfa.required_by_policy" | "notification.unavailable" | "onboarding_batch.duplicate" | "onboarding_import.conflict" | "onboarding_import.file_invalid" | "onboarding_import.unavailable" | "personal_access_token.invalid" | "personal_access_token.maximum_reached" | "personal_access_token.unavailable" | "plugin.invalid" | "plugin.not_found" | "plugin.required" | "plugin.revision_conflict" | "plugin.unavailable" | "profile_picture.invalid" | "profile_picture.unavailable" | "programme.conflict" | "programme.invalid" | "programme_level.conflict" | "programme_level.invalid" | "request.invalid" | "request.too_large" | "resource.not_found" | "retention.conflict" | "retention.invalid" | "retention.unavailable" | "retention_policy.invalid" | "retention_policy.revision_conflict" | "retention_policy.unavailable" | "role.built_in.protected" | "role.conflict" | "role.invalid" | "role.permission.invalid" | "role_binding.conflict" | "role_binding.invalid" | "role_binding.last_system_admin" | "role_binding.scope_member_required" | "role_binding.system_admin_scope_invalid" | "route.method_not_allowed" | "route.not_found" | "search.query.invalid" | "server.internal" | "service.busy" | "session.desktop_named_by_registration" | "session.id.invalid" | "session.invalid" | "session.not_found" | "settings.data_key_conflict" | "settings.editing_unavailable" | "settings.invalid" | "settings.node_online" | "settings.not_found" | "settings.revision_conflict" | "settings.storage_move_conflict" | "settings.test.failed" | "settings.test.rate_limited" | "settings.unavailable" | "student_progression.conflict" | "student_progression.effective_date_conflict" | "student_progression.lineage_conflict" | "student_progression.roster_too_large" | "student_progression.target_conflict" | "student_progression.unavailable" | "user.conflict" | "user.invalid" | "user.last_system_admin" | "user_settings.format_unsupported" | "user_settings.invalid" | "user_settings.revision_conflict" | "user_settings.unavailable" | "websocket.action.unknown" | "websocket.internal" | "websocket.origin.invalid" | "websocket.rate_limited" | "websocket.request.invalid" | "websocket.subscription.invalid" | "websocket.subscription.limit" | "websocket.unavailable";
+        ErrorCode: "academic_administration_preview.authorization_lost" | "academic_administration_preview.conflict" | "academic_administration_preview.expired" | "academic_administration_preview.target_conflict" | "academic_administration_preview.too_many_users" | "academic_period.conflict" | "academic_period.invalid" | "academic_unit.conflict" | "academic_unit.invalid" | "academic_unit_member.conflict" | "academic_unit_member.invalid" | "access_policy.blocked" | "access_policy.invalid" | "access_policy.revision_conflict" | "access_policy.unavailable" | "administration.unavailable" | "administrator_recovery.invalid" | "administrator_recovery.unavailable" | "affiliation.conflict" | "affiliation.invalid" | "affiliation.student_has_active_enrollment" | "allowed_actions.invalid" | "assistant_profile.invalid" | "assistant_profile.limit_reached" | "assistant_profile.name_in_use" | "assistant_profile.not_found" | "assistant_profile.unavailable" | "assistant_provider.not_found" | "assistant_provider.unavailable" | "audit.export.expired" | "audit.export.limit" | "audit.export.not_found" | "audit.export.not_ready" | "audit.export.policy_unconfigured" | "audit.export.unavailable" | "audit.internal" | "audit.query.invalid" | "audit.unavailable" | "authentication.account_recovery.unavailable" | "authentication.account_token.invalid" | "authentication.client_type.invalid" | "authentication.credential_ambiguous" | "authentication.credentials_invalid" | "authentication.csrf.invalid" | "authentication.desktop_authorization.account_session_locked" | "authentication.desktop_authorization.disabled" | "authentication.desktop_authorization.incompatible" | "authentication.desktop_authorization.invalid" | "authentication.desktop_authorization.rejected" | "authentication.desktop_authorization.unavailable" | "authentication.desktop_reauthentication.denied" | "authentication.desktop_reauthentication.invalid" | "authentication.dpop.invalid" | "authentication.dpop.replayed" | "authentication.dpop.unavailable" | "authentication.dpop.use_nonce" | "authentication.email_change_undo.conflict" | "authentication.external.account_conflict" | "authentication.external.account_not_linked" | "authentication.external.invalid" | "authentication.external.provider_not_found" | "authentication.external.rejected" | "authentication.external.request.invalid" | "authentication.external.second_factor_expired" | "authentication.external.unavailable" | "authentication.internal" | "authentication.method.conflict" | "authentication.method.disabled" | "authentication.method.last_usable" | "authentication.method.not_found" | "authentication.method.provider_conflict" | "authentication.method.unavailable" | "authentication.mfa.code_invalid" | "authentication.mfa.conflict" | "authentication.mfa.disabled" | "authentication.mfa.enrollment_required" | "authentication.mfa.not_found" | "authentication.mfa.rekey.conflict" | "authentication.mfa.rekey.invalid" | "authentication.mfa.required" | "authentication.mfa.reset_invalid" | "authentication.mfa.unavailable" | "authentication.password.common_invalid" | "authentication.password.identity_invalid" | "authentication.password.invalid" | "authentication.password.pattern_invalid" | "authentication.password.reused" | "authentication.rate_limit_unavailable" | "authentication.rate_limited" | "authentication.reauthentication_method_required" | "authentication.reauthentication_required" | "authentication.registration.invalid" | "authentication.registration.invitation_required" | "authentication.registration.unavailable" | "authentication.required" | "authentication.session.invalid" | "authentication.session_required" | "authentication.sessions.maximum_reached" | "authentication.strong_required" | "authentication.token_invalid" | "authentication.user.conflict" | "authentication.user.invalid" | "authorization.denied" | "authorization.request.invalid" | "authorization.unavailable" | "class.conflict" | "class.enrollment_conflict" | "class.invalid" | "class_member.invalid" | "class_member.student_affiliation_required" | "desktop_compatibility_policy.invalid" | "desktop_compatibility_policy.revision_conflict" | "desktop_compatibility_policy.unavailable" | "desktop_registration.invalid" | "desktop_registration.revoked" | "desktop_registration.unavailable" | "environment_profile.invalid" | "environment_profile.limit_reached" | "environment_profile.name_in_use" | "environment_profile.not_found" | "environment_profile.unavailable" | "exam.archived" | "exam.assistant.disabled" | "exam.assistant.profile_unusable" | "exam.attempt.already_connected" | "exam.attempt.assistant_approval_conflict" | "exam.attempt.assistant_approval_not_found" | "exam.attempt.assistant_budget_exhausted" | "exam.attempt.assistant_busy" | "exam.attempt.assistant_disabled" | "exam.attempt.assistant_session_limit" | "exam.attempt.assistant_session_not_found" | "exam.attempt.assistant_turn_not_found" | "exam.attempt.assistant_unavailable" | "exam.attempt.browser_activity_conflict" | "exam.attempt.configuration_frozen" | "exam.attempt.configuration_required" | "exam.attempt.configuration_stale" | "exam.attempt.configuration_unsupported" | "exam.attempt.conflict" | "exam.attempt.connection_closed" | "exam.attempt.connection_lost" | "exam.attempt.continuity_invalid" | "exam.attempt.correction_conflict" | "exam.attempt.desktop_incompatible" | "exam.attempt.environment_changed" | "exam.attempt.environment_ended" | "exam.attempt.environment_not_found" | "exam.attempt.environment_not_running" | "exam.attempt.environment_unavailable" | "exam.attempt.focus_loss_conflict" | "exam.attempt.help_disabled" | "exam.attempt.help_limit_reached" | "exam.attempt.help_request_waiting" | "exam.attempt.invalid" | "exam.attempt.join_closed" | "exam.attempt.management_authority_conflict" | "exam.attempt.not_found" | "exam.attempt.preview_connection_ended" | "exam.attempt.preview_limit_reached" | "exam.attempt.preview_not_allowed" | "exam.attempt.preview_port_closed" | "exam.attempt.registered_desktop_required" | "exam.attempt.renewal_conflict" | "exam.attempt.revision_conflict" | "exam.attempt.screen_clip_incomplete" | "exam.attempt.screen_clip_limit_reached" | "exam.attempt.screen_clip_too_large" | "exam.attempt.screen_recording_off" | "exam.attempt.sitting_not_open" | "exam.attempt.state_conflict" | "exam.attempt.suspension_conflict" | "exam.attempt.terminal_exited" | "exam.attempt.terminal_limit_reached" | "exam.attempt.terminal_not_found" | "exam.attempt.unavailable" | "exam.attempt.workspace.content_conflict" | "exam.attempt.workspace.cursor_conflict" | "exam.attempt.workspace.directory_not_empty" | "exam.attempt.workspace.entry_conflict" | "exam.attempt.workspace.entry_limit" | "exam.attempt.workspace.object_conflict" | "exam.attempt.workspace.path_conflict" | "exam.attempt.workspace.rate_limited" | "exam.attempt.workspace.size_limit" | "exam.browser.source_budget_exhausted" | "exam.conflict" | "exam.delivery.append_rate_limited" | "exam.delivery.batch_conflict" | "exam.delivery.control_rate_limited" | "exam.delivery.declaration_conflict" | "exam.delivery.detail_budget_exhausted" | "exam.delivery.metadata_capacity" | "exam.delivery.pending_capacity" | "exam.delivery.replay_window_exceeded" | "exam.delivery.sequence_limit" | "exam.delivery.summary_rate_limited" | "exam.delivery.upload_expired" | "exam.draft.no_changes" | "exam.draft.revision_conflict" | "exam.execution.disabled" | "exam.execution.profile_unusable" | "exam.export.claim_lost" | "exam.export.conflict" | "exam.export.expired" | "exam.export.limit" | "exam.export.not_found" | "exam.export.not_ready" | "exam.export.policy_unconfigured" | "exam.export.scope_changed" | "exam.export.source_retired" | "exam.export.unavailable" | "exam.integrity_review.incomplete" | "exam.integrity_review.invalid" | "exam.integrity_review.not_found" | "exam.integrity_review.result_released" | "exam.integrity_review.revision_conflict" | "exam.integrity_review.state_conflict" | "exam.integrity_review.too_large" | "exam.integrity_review.unavailable" | "exam.integrity_review.upload_window_conflict" | "exam.invalid" | "exam.manager.candidate_conflict" | "exam.manager.exists" | "exam.manager.ineligible" | "exam.manager.not_found" | "exam.manager.owner_protected" | "exam.not_found" | "exam.owner.no_changes" | "exam.resource.conflict" | "exam.resource.content_invalid" | "exam.resource.invalid" | "exam.resource.limit" | "exam.resource.no_changes" | "exam.resource.not_found" | "exam.resource.order_invalid" | "exam.resource.revision_conflict" | "exam.resource.unavailable" | "exam.resource.upload_invalid" | "exam.revision.capacity_exceeded" | "exam.revision.no_changes" | "exam.revision_conflict" | "exam.security.attempt_not_ready" | "exam.security.catalog_missing" | "exam.security.configuration_unsupported" | "exam.security.control_conflict" | "exam.security.interaction_blocked" | "exam.security.policy_changed" | "exam.security.preflight_consumed" | "exam.security.preflight_expired" | "exam.security.preflight_rate_limited" | "exam.security.preflight_report_changed" | "exam.security.preflight_required" | "exam.security.preflight_superseded" | "exam.security.readiness_unmet" | "exam.security.resume_required" | "exam.security.session_changed" | "exam.security.unsupported_capability" | "exam.sitting.class_ineligible" | "exam.sitting.conflict" | "exam.sitting.correction.conflict" | "exam.sitting.correction.content_invalid" | "exam.sitting.correction.invalid" | "exam.sitting.correction.limit" | "exam.sitting.correction.manifest_conflict" | "exam.sitting.correction.no_changes" | "exam.sitting.correction.not_found" | "exam.sitting.correction.stage_conflict" | "exam.sitting.correction.unavailable" | "exam.sitting.deadline_reached" | "exam.sitting.extension_not_later" | "exam.sitting.invalid" | "exam.sitting.no_changes" | "exam.sitting.not_found" | "exam.sitting.revision_conflict" | "exam.sitting.schedule_not_future" | "exam.sitting.schedule_outside_period" | "exam.sitting.state_conflict" | "exam.sitting.unavailable" | "exam.starter_workspace.conflict" | "exam.starter_workspace.content_conflict" | "exam.starter_workspace.directory_not_empty" | "exam.starter_workspace.entry_kind" | "exam.starter_workspace.entry_limit" | "exam.starter_workspace.invalid" | "exam.starter_workspace.move_conflict" | "exam.starter_workspace.no_changes" | "exam.starter_workspace.not_found" | "exam.starter_workspace.object_conflict" | "exam.starter_workspace.parent_not_found" | "exam.starter_workspace.path_conflict" | "exam.starter_workspace.total_size_limit" | "exam.starter_workspace.unavailable" | "exam.starter_workspace.upload_expired" | "exam.unavailable" | "file.storage_moving" | "health.not_live" | "health.not_ready" | "idempotency.conflict" | "idempotency.in_progress" | "idempotency.key_invalid" | "idempotency.key_required" | "idempotency.not_supported" | "installation.already_initialized" | "installation.bootstrap_denied" | "installation.unavailable" | "institution.conflict" | "institution.invalid" | "invitation.address_mismatch" | "invitation.class_period_conflict" | "invitation.conflict" | "invitation.invalid" | "invitation.mail_unavailable" | "invitation.query.invalid" | "invitation.role_not_delegable" | "invitation.unavailable" | "invitation.user_invalid" | "job.cancel.unsupported" | "job.conflict" | "job.query.invalid" | "job.retry.unsupported" | "job.unavailable" | "mail.conflict" | "mail.query.invalid" | "mail.recipient_ineligible" | "mail.recipient_unverified" | "mail.rekey.conflict" | "mail.rekey.invalid" | "mail.test.rate_limited" | "mail.unavailable" | "mfa.required_by_policy" | "notification.unavailable" | "onboarding_batch.duplicate" | "onboarding_import.conflict" | "onboarding_import.file_invalid" | "onboarding_import.unavailable" | "personal_access_token.invalid" | "personal_access_token.maximum_reached" | "personal_access_token.unavailable" | "plugin.invalid" | "plugin.not_found" | "plugin.required" | "plugin.revision_conflict" | "plugin.unavailable" | "profile_picture.invalid" | "profile_picture.unavailable" | "programme.conflict" | "programme.invalid" | "programme_level.conflict" | "programme_level.invalid" | "request.invalid" | "request.too_large" | "resource.not_found" | "retention.conflict" | "retention.invalid" | "retention.unavailable" | "retention_policy.invalid" | "retention_policy.revision_conflict" | "retention_policy.unavailable" | "role.built_in.protected" | "role.conflict" | "role.invalid" | "role.permission.invalid" | "role_binding.conflict" | "role_binding.invalid" | "role_binding.last_system_admin" | "role_binding.scope_member_required" | "role_binding.system_admin_scope_invalid" | "route.method_not_allowed" | "route.not_found" | "search.query.invalid" | "search.rate_limited" | "server.internal" | "service.busy" | "session.desktop_named_by_registration" | "session.id.invalid" | "session.invalid" | "session.not_found" | "settings.data_key_conflict" | "settings.editing_unavailable" | "settings.invalid" | "settings.node_online" | "settings.not_found" | "settings.revision_conflict" | "settings.storage_move_conflict" | "settings.test.failed" | "settings.test.rate_limited" | "settings.unavailable" | "student_progression.conflict" | "student_progression.effective_date_conflict" | "student_progression.lineage_conflict" | "student_progression.roster_too_large" | "student_progression.target_conflict" | "student_progression.unavailable" | "user.conflict" | "user.invalid" | "user.last_system_admin" | "user_settings.format_unsupported" | "user_settings.invalid" | "user_settings.revision_conflict" | "user_settings.unavailable" | "websocket.action.unknown" | "websocket.internal" | "websocket.origin.invalid" | "websocket.rate_limited" | "websocket.request.invalid" | "websocket.subscription.invalid" | "websocket.subscription.limit" | "websocket.unavailable";
         /** @description An Attempt Connection. */
         ExamAttemptConnectionResponse: {
             /** @description Why the Connection closed. Present only when state is closed. */
@@ -17631,56 +17685,241 @@ export interface components {
              */
             uploads: "requested_and_flagged_ranges_only";
         };
+        /** @description An unarchived Academic Period the caller may list. */
+        SearchAcademicPeriodItem: {
+            /** @description True when the request falls inside the period. */
+            current: boolean;
+            /** @description The name shown to people. */
+            display_name: string;
+            /**
+             * Format: date-time
+             * @description When the period ends, exclusive.
+             */
+            end_at: string;
+            id: components["schemas"]["ID"];
+            matched: components["schemas"]["SearchMatched"];
+            /** @description The short name. */
+            name: string;
+            /**
+             * Format: date-time
+             * @description When the period starts, inclusive.
+             */
+            start_at: string;
+            /**
+             * @description Always `academic_period`. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "academic_period";
+        };
+        /** @description An unarchived Academic Unit within the caller's academic_unit.view scope. */
+        SearchAcademicUnitItem: {
+            /** @description The name shown to people. */
+            display_name: string;
+            id: components["schemas"]["ID"];
+            matched: components["schemas"]["SearchMatched"];
+            /** @description The short name. */
+            name: string;
+            /** @description The parent Academic Unit, absent for a top-level one. */
+            parent_id?: components["schemas"]["ID"];
+            /** @description The parent's display name, absent for a top-level one. */
+            parent_name?: string;
+            /**
+             * @description Always `academic_unit`. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "academic_unit";
+        };
         /** @description An unarchived Class within the caller's class.view scope. */
         SearchClassItem: {
+            /** @description The Academic Period the Class runs in. */
+            academic_period_id: components["schemas"]["ID"];
+            /** @description The display name of that Academic Period. */
+            academic_period_name: string;
             /** @description The Class name shown to people. */
             display_name: string;
-            /** @description The Class identifier. */
             id: components["schemas"]["ID"];
+            matched: components["schemas"]["SearchMatched"];
+            /** @description The Class code, such as `cs-204`. */
+            name: string;
             /** @description The Programme Level the Class belongs to. */
             programme_level_id: components["schemas"]["ID"];
+            /** @description The display name of the Class's Programme Level. */
+            programme_level_name: string;
+            /** @description The display name of the Class's Programme. */
+            programme_name: string;
             /**
-             * @description Always `class` for a Class match. (enum property replaced by openapi-typescript)
+             * @description Always `class`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "class";
         };
-        /** @description An Exam the caller may see in the Exam catalog, titled by its current Draft. */
+        /** @description An Exam the caller may see in the Exam catalog, titled by its current Draft. Searched only when asked for by name. */
         SearchExamItem: {
             /** @description The Academic Unit that owns the Exam. */
             academic_unit_id: components["schemas"]["ID"];
-            /** @description The Exam identifier. */
             id: components["schemas"]["ID"];
+            matched: components["schemas"]["SearchMatched"];
             /** @description The title of the Exam's current Draft. */
             title: string;
             /**
-             * @description Always `exam` for an Exam match. (enum property replaced by openapi-typescript)
+             * @description Always `exam`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "exam";
         };
+        /** @description An Invitation the caller may see in the Invitation list, matched by its address or suggested name. */
+        SearchInvitationItem: {
+            /**
+             * Format: date-time
+             * @description When the Invitation was created.
+             */
+            created_at: string;
+            /** @description The suggested display name, if one was given. */
+            display_name?: string;
+            /** @description The invited address, as the Invitation list shows it. */
+            email: string;
+            /**
+             * Format: date-time
+             * @description When the Invitation stops being usable.
+             */
+            expires_at: string;
+            id: components["schemas"]["ID"];
+            matched: components["schemas"]["SearchMatched"];
+            /**
+             * @description What accepting the Invitation does.
+             * @enum {string}
+             */
+            purpose: "student_class" | "teacher_academic_unit" | "academic_unit_role" | "institution_role";
+            /** @description Where the Invitation is for. The scope's display name is not included. */
+            scope: components["schemas"]["ScopeRef"];
+            /**
+             * @description Where the Invitation stands.
+             * @enum {string}
+             */
+            state: "pending" | "accepted" | "revoked" | "expired" | "superseded";
+            /**
+             * @description Always `invitation`. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "invitation";
+        };
         /** @description One search match, discriminated by type. */
-        SearchItem: components["schemas"]["SearchExamItem"] | components["schemas"]["SearchClassItem"] | components["schemas"]["SearchUserItem"];
-        /** @description Up to `limit` matches of each requested type, grouped by type. Search never continues, so `next_cursor` is always omitted. */
+        SearchItem: components["schemas"]["SearchUserItem"] | components["schemas"]["SearchClassItem"] | components["schemas"]["SearchAcademicUnitItem"] | components["schemas"]["SearchProgrammeItem"] | components["schemas"]["SearchProgrammeLevelItem"] | components["schemas"]["SearchAcademicPeriodItem"] | components["schemas"]["SearchRoleItem"] | components["schemas"]["SearchInvitationItem"] | components["schemas"]["SearchOnboardingImportItem"] | components["schemas"]["SearchExamItem"];
+        /** @description The field that matched, so a row can show it, such as `name`, `display_name`, `username`, `email`, `file_name` or `title`. A close spelling names the field it was closest to. */
+        SearchMatched: string;
+        /** @description An unexpired CSV onboarding import the caller may list, matched by its file name. */
+        SearchOnboardingImportItem: {
+            /**
+             * Format: date-time
+             * @description When the import was uploaded.
+             */
+            created_at: string;
+            /** @description The uploaded file's name. */
+            file_name: string;
+            id: components["schemas"]["ID"];
+            matched: components["schemas"]["SearchMatched"];
+            /**
+             * @description What kind of import this is.
+             * @enum {string}
+             */
+            mode: "student_class" | "teacher_academic_unit" | "institution";
+            /**
+             * @description Progress of the import.
+             * @enum {string}
+             */
+            state: "uploading" | "parsing" | "preview_ready" | "executing" | "completed" | "completed_with_errors" | "canceled" | "failed";
+            /**
+             * @description Always `onboarding_import`. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "onboarding_import";
+        };
+        /** @description An unarchived Programme within the caller's programme.view scope. */
+        SearchProgrammeItem: {
+            /** @description The Academic Unit that owns the Programme. */
+            academic_unit_id: components["schemas"]["ID"];
+            /** @description That Academic Unit's display name. */
+            academic_unit_name: string;
+            /** @description The name shown to people. */
+            display_name: string;
+            id: components["schemas"]["ID"];
+            matched: components["schemas"]["SearchMatched"];
+            /** @description The short name. */
+            name: string;
+            /**
+             * @description Always `programme`. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "programme";
+        };
+        /** @description An unarchived Programme Level within the caller's programme_level.view scope. */
+        SearchProgrammeLevelItem: {
+            /** @description The name shown to people. */
+            display_name: string;
+            id: components["schemas"]["ID"];
+            matched: components["schemas"]["SearchMatched"];
+            /** @description The short name. */
+            name: string;
+            /** @description The Programme the level belongs to. */
+            programme_id: components["schemas"]["ID"];
+            /** @description That Programme's display name. */
+            programme_name: string;
+            /**
+             * @description Always `programme_level`. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "programme_level";
+        };
+        /** @description Up to 40 matches, best first. Search never continues, so `next_cursor` is always omitted. */
         SearchResponse: {
-            /** @description The matches, Exams first, then Classes, then Users. */
+            /** @description The matches, best first, then by name. */
             items: components["schemas"]["SearchItem"][];
             /** @description Never present. Search does not continue past its single page. */
             next_cursor?: components["schemas"]["NextCursor"];
+            /** @description True when a type took too long and was left out of `items`. */
+            partial: boolean;
+        };
+        /** @description An unarchived Role, for a caller holding role.view across the Institution. */
+        SearchRoleItem: {
+            /** @description True for a Role Proctor ships with. */
+            built_in: boolean;
+            /** @description The name shown to people. */
+            display_name: string;
+            /** @description The kinds of scope a Role Binding of this Role can name. */
+            grantable_scope_types: ("institution" | "academic_unit" | "class")[];
+            id: components["schemas"]["ID"];
+            matched: components["schemas"]["SearchMatched"];
+            /** @description The short name. */
+            name: string;
+            /**
+             * @description Always `role`. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "role";
         };
         /**
          * @description The kind of search result.
          * @enum {string}
          */
-        SearchType: "exam" | "class" | "user";
-        /** @description A User visible in the caller's User directory. The email address is never included. */
+        SearchType: "user" | "class" | "academic_unit" | "programme" | "programme_level" | "academic_period" | "role" | "invitation" | "onboarding_import" | "exam";
+        /** @description A User visible in the caller's User directory, with what its directory row shows. The email address is never included. */
         SearchUserItem: {
+            /** @description The User's visible current Academic Units, by name. */
+            academic_units: components["schemas"]["UserDirectoryAcademicUnit"][];
+            /** @description How many more visible Academic Units there are. */
+            academic_units_more: number;
+            /** @description The User's current affiliations, as the directory row shows them. */
+            affiliations: components["schemas"]["AffiliationKind"][];
+            /** @description How many more affiliations there are. */
+            affiliations_more: number;
+            /** @description True for a disabled account, which only an Institution-wide directory shows. Disabled Users rank after enabled ones. */
+            disabled: boolean;
             /** @description The User's name as shown to people. */
             display_name: string;
-            /** @description The User identifier. */
             id: components["schemas"]["ID"];
+            matched: components["schemas"]["SearchMatched"];
             /**
-             * @description Always `user` for a User match. (enum property replaced by openapi-typescript)
+             * @description Always `user`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "user";
@@ -20059,6 +20298,34 @@ export interface components {
                  *     }
                  */
                 "application/json": components["schemas"]["AffiliationListResponse"];
+            };
+        };
+        /** @description Each requested item with the actions the caller may take on it now, in request order. */
+        AllowedActionsOK: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "items": [
+                 *         {
+                 *           "actions": [
+                 *             "user.disable",
+                 *             "role_binding.create"
+                 *           ],
+                 *           "id": "dfa1x1n7mkthyoziwxnupsmyia",
+                 *           "type": "user"
+                 *         },
+                 *         {
+                 *           "actions": [],
+                 *           "id": "6xoche483hwrx5rpu8jzjoe7qg",
+                 *           "type": "class"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["AllowedActionsResponse"];
             };
         };
         /** @description The models the provider serves. */
@@ -26753,7 +27020,7 @@ export interface components {
                 "application/json": components["schemas"]["ScreenClipUploadResponse"];
             };
         };
-        /** @description Matches of each requested type that the caller could see in that type's own list. */
+        /** @description The best matches across the requested types that the caller could see in each type's own list. */
         SearchOK: {
             headers: {
                 [name: string]: unknown;
@@ -26763,27 +27030,53 @@ export interface components {
                  * @example {
                  *       "items": [
                  *         {
-                 *           "academic_unit_id": "14j8umgczgrdp95w77zuxmxfu9",
-                 *           "id": "nybc6xhg593upqice3sdeyro5k",
-                 *           "title": "Algorithms midterm",
-                 *           "type": "exam"
-                 *         },
-                 *         {
+                 *           "academic_period_id": "sjebyge5cpbop1xwo4eds74ejb",
+                 *           "academic_period_name": "2026-2027",
                  *           "display_name": "Algorithms, group A",
                  *           "id": "6xoche483hwrx5rpu8jzjoe7qg",
+                 *           "matched": "name",
+                 *           "name": "cs-204",
                  *           "programme_level_id": "p6y6sf8ac6m5if373fkkebj7j6",
+                 *           "programme_level_name": "Year 2",
+                 *           "programme_name": "BSc Computing",
                  *           "type": "class"
                  *         },
                  *         {
+                 *           "academic_units": [
+                 *             {
+                 *               "id": "14j8umgczgrdp95w77zuxmxfu9",
+                 *               "name": "Computing"
+                 *             }
+                 *           ],
+                 *           "academic_units_more": 0,
+                 *           "affiliations": [
+                 *             "student"
+                 *           ],
+                 *           "affiliations_more": 0,
+                 *           "disabled": false,
                  *           "display_name": "Ada Example",
                  *           "id": "dfa1x1n7mkthyoziwxnupsmyia",
+                 *           "matched": "display_name",
                  *           "type": "user",
                  *           "username": "ada.example"
                  *         }
-                 *       ]
+                 *       ],
+                 *       "partial": false
                  *     }
                  */
                 "application/json": components["schemas"]["SearchResponse"];
+            };
+        };
+        /** @description The caller searched faster than 10 times a second, beyond a burst of 20, on this server. */
+        SearchRateLimited: {
+            headers: {
+                "Cache-Control": components["headers"]["NoStore"];
+                /** @description Always 1. Wait at least this many seconds before searching again. */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetails"];
             };
         };
         /** @description The exact retained active security receipt and frozen configuration for its owning registered Desktop Session. */
@@ -30533,6 +30826,43 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listAllowedActions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The items to answer for, at most 20, each named by type and identifier. */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "items": [
+                 *         {
+                 *           "id": "dfa1x1n7mkthyoziwxnupsmyia",
+                 *           "type": "user"
+                 *         },
+                 *         {
+                 *           "id": "6xoche483hwrx5rpu8jzjoe7qg",
+                 *           "type": "class"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["AllowedActionsRequest"];
+            };
+        };
+        responses: {
+            200: components["responses"]["AllowedActionsOK"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -38286,11 +38616,11 @@ export interface operations {
     searchAccessible: {
         parameters: {
             query: {
-                /** @description The text to find, 2 to 100 characters after surrounding spaces are removed. It is matched literally, ignoring case. */
+                /** @description The text to find: 2 to 100 characters after surrounding spaces are removed, holding 1 to 8 words. Anything but a letter or digit separates words. */
                 q: string;
-                /** @description The result types to search, repeated once per type, such as `types=exam&types=user`. Leave it out to search every type. A type may appear only once. */
+                /** @description The result types to search, repeated once per type, such as `types=class&types=user`. Leave it out to search every type but `exam`. A type may appear only once. */
                 types?: components["schemas"]["SearchType"][];
-                /** @description The most items to return for each type. */
+                /** @description The most items to take from each type before the types are merged. */
                 limit?: number;
                 /** @description Not accepted. Search returns a single page and never issues `next_cursor`, so any cursor is rejected with `request.invalid`. */
                 cursor?: string;
@@ -38306,6 +38636,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["SearchRateLimited"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };

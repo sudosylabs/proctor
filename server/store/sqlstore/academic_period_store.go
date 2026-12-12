@@ -272,52 +272,7 @@ func (s SQLAcademicPeriodStore) ListVisible(
 	}
 
 	query := s.academicPeriodsQuery.Where(sq.Eq{"academic_periods.archived_at": nil})
-	if visibility.InstitutionWide {
-		query = query.Where(`(
-				(academic_periods.owner_type = ? AND academic_periods.institution_id = ?)
-				OR (
-					academic_periods.owner_type = ?
-					AND academic_periods.academic_unit_id IN (
-						SELECT id
-						FROM academic_units
-						WHERE institution_id = ?
-							AND archived_at IS NULL
-					)
-				)
-			)`, model.ResourceInstitution, visibility.InstitutionID, model.ResourceAcademicUnit, visibility.InstitutionID)
-	} else if len(visibility.AcademicUnitRootIDs) > 0 {
-		query = query.Where(
-			`(
-				(academic_periods.owner_type = ? AND academic_periods.institution_id = ?)
-				OR (
-					academic_periods.owner_type = ?
-					AND academic_periods.academic_unit_id IN (
-						WITH RECURSIVE visible_units AS (
-							SELECT id
-							FROM academic_units
-							WHERE id = ANY(?)
-								AND institution_id = ?
-								AND archived_at IS NULL
-							UNION ALL
-							SELECT child.id
-							FROM academic_units child
-							JOIN visible_units parent ON child.parent_id = parent.id
-							WHERE child.archived_at IS NULL
-						)
-						SELECT id
-						FROM visible_units
-					)
-				)
-			)`,
-			model.ResourceInstitution,
-			visibility.InstitutionID,
-			model.ResourceAcademicUnit,
-			pq.Array(idStrings(visibility.AcademicUnitRootIDs)),
-			visibility.InstitutionID,
-		)
-	} else {
-		query = query.Where("FALSE")
-	}
+	query = filterAcademicPeriodVisibility(query, visibility)
 
 	if term := strings.TrimSpace(options.Term); term != "" {
 		pattern := directorySearchPattern(term)
@@ -634,4 +589,57 @@ func validAcademicPeriodOwnerFilter(ownerType model.ResourceType, ownerID string
 		return ownerID == "" || model.AcademicUnitID(ownerID).IsValid()
 	}
 	return false
+}
+
+// filterAcademicPeriodVisibility restricts a selection from academic_periods
+// to a visibility: every period of the institution, or its own periods and
+// those of the units under the visible roots.
+func filterAcademicPeriodVisibility(query sq.SelectBuilder, visibility store.AcademicPeriodVisibilityScope) sq.SelectBuilder {
+	if visibility.InstitutionWide {
+		query = query.Where(`(
+				(academic_periods.owner_type = ? AND academic_periods.institution_id = ?)
+				OR (
+					academic_periods.owner_type = ?
+					AND academic_periods.academic_unit_id IN (
+						SELECT id
+						FROM academic_units
+						WHERE institution_id = ?
+							AND archived_at IS NULL
+					)
+				)
+			)`, model.ResourceInstitution, visibility.InstitutionID, model.ResourceAcademicUnit, visibility.InstitutionID)
+	} else if len(visibility.AcademicUnitRootIDs) > 0 {
+		query = query.Where(
+			`(
+				(academic_periods.owner_type = ? AND academic_periods.institution_id = ?)
+				OR (
+					academic_periods.owner_type = ?
+					AND academic_periods.academic_unit_id IN (
+						WITH RECURSIVE visible_units AS (
+							SELECT id
+							FROM academic_units
+							WHERE id = ANY(?)
+								AND institution_id = ?
+								AND archived_at IS NULL
+							UNION ALL
+							SELECT child.id
+							FROM academic_units child
+							JOIN visible_units parent ON child.parent_id = parent.id
+							WHERE child.archived_at IS NULL
+						)
+						SELECT id
+						FROM visible_units
+					)
+				)
+			)`,
+			model.ResourceInstitution,
+			visibility.InstitutionID,
+			model.ResourceAcademicUnit,
+			pq.Array(idStrings(visibility.AcademicUnitRootIDs)),
+			visibility.InstitutionID,
+		)
+	} else {
+		query = query.Where("FALSE")
+	}
+	return query
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/access/security"
 	"github.com/sudosylabs/proctor/server/app/administration"
+	"github.com/sudosylabs/proctor/server/app/allowedaction"
 	"github.com/sudosylabs/proctor/server/app/configuration"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
@@ -209,10 +210,11 @@ func New(deps Dependencies) (*App, error) {
 	}
 
 	searches := search.New(search.Dependencies{
-		Exams:              exams.authoring,
-		Users:              users,
-		ClassAuthorization: authorizer,
-		Classes:            deps.Store.Class(),
+		Authorizer: authorizer,
+		Store:      deps.Store.Search(),
+		Users:      deps.Store.User(),
+		Exams:      exams.authoring,
+		Now:        time.Now,
 	})
 	counts := administration.NewCounts(administrationCountsDependencies(onboardingPorts, runtime, identities))
 
@@ -274,13 +276,16 @@ func New(deps Dependencies) (*App, error) {
 		StarterWorkspaces:    exams.starterWorkspaces,
 		Users:                users,
 		Search:               searches,
-		Counts:               counts,
-		Realtime:             shared.realtime,
-		ExamChanges:          shared.examChanges,
-		RealtimeAdmission:    realtimeAdmission,
-		Jobs:                 runtime.operations,
-		Mail:                 runtime.mail,
-		jobEngine:            runtime.engine,
+		AllowedActions: allowedaction.New(allowedaction.Dependencies{
+			Authorizer: authorizer, Users: deps.Store.User(), Invitations: deps.Store.Invitation(), MFAEnabled: deps.MFA.Enabled,
+		}),
+		Counts:            counts,
+		Realtime:          shared.realtime,
+		ExamChanges:       shared.examChanges,
+		RealtimeAdmission: realtimeAdmission,
+		Jobs:              runtime.operations,
+		Mail:              runtime.mail,
+		jobEngine:         runtime.engine,
 	}, nil
 }
 

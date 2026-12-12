@@ -94,6 +94,8 @@ var openAPIDTOs = map[string]reflect.Type{
 	"AddExamManagerRequest":                          reflect.TypeOf(addExamManagerRequest{}),
 	"AdmittedSecurity":                               reflect.TypeOf(model.AdmittedSecurity{}),
 	"AffiliationResponse":                            reflect.TypeOf(affiliationResponse{}),
+	"AllowedActionsRequest":                          reflect.TypeOf(allowedActionsRequest{}),
+	"AllowedActionsResponse":                         reflect.TypeOf(allowedActionsResponse{}),
 	"ApplyExamSittingCorrectionRequest":              reflect.TypeOf(applyExamSittingCorrectionRequest{}),
 	"ArchiveAcademicRequest":                         reflect.TypeOf(archiveAcademicRequest{}),
 	"ArchiveExamRequest":                             reflect.TypeOf(archiveExamRequest{}),

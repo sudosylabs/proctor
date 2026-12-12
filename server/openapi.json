@@ -3474,6 +3474,33 @@
         },
         "description": "One page of the User's Affiliations."
       },
+      "AllowedActionsOK": {
+        "content": {
+          "application/json": {
+            "example": {
+              "items": [
+                {
+                  "actions": [
+                    "user.disable",
+                    "role_binding.create"
+                  ],
+                  "id": "dfa1x1n7mkthyoziwxnupsmyia",
+                  "type": "user"
+                },
+                {
+                  "actions": [],
+                  "id": "6xoche483hwrx5rpu8jzjoe7qg",
+                  "type": "class"
+                }
+              ]
+            },
+            "schema": {
+              "$ref": "#/components/schemas/AllowedActionsResponse"
+            }
+          }
+        },
+        "description": "Each requested item with the actions the caller may take on it now, in request order."
+      },
       "AssistantModelListOK": {
         "content": {
           "application/json": {
@@ -11099,31 +11126,67 @@
             "example": {
               "items": [
                 {
-                  "academic_unit_id": "14j8umgczgrdp95w77zuxmxfu9",
-                  "id": "nybc6xhg593upqice3sdeyro5k",
-                  "title": "Algorithms midterm",
-                  "type": "exam"
-                },
-                {
+                  "academic_period_id": "sjebyge5cpbop1xwo4eds74ejb",
+                  "academic_period_name": "2026-2027",
                   "display_name": "Algorithms, group A",
                   "id": "6xoche483hwrx5rpu8jzjoe7qg",
+                  "matched": "name",
+                  "name": "cs-204",
                   "programme_level_id": "p6y6sf8ac6m5if373fkkebj7j6",
+                  "programme_level_name": "Year 2",
+                  "programme_name": "BSc Computing",
                   "type": "class"
                 },
                 {
+                  "academic_units": [
+                    {
+                      "id": "14j8umgczgrdp95w77zuxmxfu9",
+                      "name": "Computing"
+                    }
+                  ],
+                  "academic_units_more": 0,
+                  "affiliations": [
+                    "student"
+                  ],
+                  "affiliations_more": 0,
+                  "disabled": false,
                   "display_name": "Ada Example",
                   "id": "dfa1x1n7mkthyoziwxnupsmyia",
+                  "matched": "display_name",
                   "type": "user",
                   "username": "ada.example"
                 }
-              ]
+              ],
+              "partial": false
             },
             "schema": {
               "$ref": "#/components/schemas/SearchResponse"
             }
           }
         },
-        "description": "Matches of each requested type that the caller could see in that type's own list."
+        "description": "The best matches across the requested types that the caller could see in each type's own list."
+      },
+      "SearchRateLimited": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        },
+        "description": "The caller searched faster than 10 times a second, beyond a burst of 20, on this server.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "Retry-After": {
+            "description": "Always 1. Wait at least this many seconds before searching again.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        }
       },
       "SecurityPolicyRecoveryOK": {
         "content": {
@@ -14223,6 +14286,105 @@
         ],
         "type": "object"
       },
+      "AllowedAction": {
+        "description": "Something a client may offer to do with an item. The first four apply to Users, `class_member.create` to Classes and `invitation.revoke` to Invitations.",
+        "enum": [
+          "user.disable",
+          "user.enable",
+          "user.mfa_reset",
+          "role_binding.create",
+          "class_member.create",
+          "invitation.revoke"
+        ],
+        "type": "string"
+      },
+      "AllowedActionItem": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The item's identifier."
+          },
+          "type": {
+            "$ref": "#/components/schemas/AllowedActionItemType"
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ],
+        "type": "object"
+      },
+      "AllowedActionItemType": {
+        "description": "The kind of item an action applies to.",
+        "enum": [
+          "user",
+          "class",
+          "invitation"
+        ],
+        "type": "string"
+      },
+      "AllowedActionsItem": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "description": "The actions the caller may take on the item now, possibly none.",
+            "items": {
+              "$ref": "#/components/schemas/AllowedAction"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
+          "id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The item's identifier."
+          },
+          "type": {
+            "$ref": "#/components/schemas/AllowedActionItemType"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "actions"
+        ],
+        "type": "object"
+      },
+      "AllowedActionsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "The items to ask about.",
+            "items": {
+              "$ref": "#/components/schemas/AllowedActionItem"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "AllowedActionsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "One answer per requested item, in request order.",
+            "items": {
+              "$ref": "#/components/schemas/AllowedActionsItem"
+            },
+            "maxItems": 20,
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "ApplyExamSittingCorrectionRequest": {
         "additionalProperties": false,
         "description": "The corrected content for one open or paused Sitting.",
@@ -15820,6 +15982,7 @@
           "role.view",
           "role_binding.manage",
           "role_binding.view",
+          "search.run",
           "server_settings.manage",
           "session.manage",
           "session.view",
@@ -23812,6 +23975,7 @@
           "affiliation.conflict",
           "affiliation.invalid",
           "affiliation.student_has_active_enrollment",
+          "allowed_actions.invalid",
           "assistant_profile.invalid",
           "assistant_profile.limit_reached",
           "assistant_profile.name_in_use",
@@ -24161,6 +24325,7 @@
           "route.method_not_allowed",
           "route.not_found",
           "search.query.invalid",
+          "search.rate_limited",
           "server.internal",
           "service.busy",
           "session.desktop_named_by_registration",
@@ -38022,47 +38187,168 @@
         ],
         "type": "object"
       },
-      "SearchClassItem": {
+      "SearchAcademicPeriodItem": {
         "additionalProperties": false,
-        "description": "An unarchived Class within the caller's class.view scope.",
+        "description": "An unarchived Academic Period the caller may list.",
         "properties": {
+          "current": {
+            "description": "True when the request falls inside the period.",
+            "type": "boolean"
+          },
           "display_name": {
-            "description": "The Class name shown to people.",
+            "description": "The name shown to people.",
+            "type": "string"
+          },
+          "end_at": {
+            "description": "When the period ends, exclusive.",
+            "format": "date-time",
             "type": "string"
           },
           "id": {
-            "$ref": "#/components/schemas/ID",
-            "description": "The Class identifier."
+            "$ref": "#/components/schemas/ID"
           },
-          "programme_level_id": {
-            "$ref": "#/components/schemas/ID",
-            "description": "The Programme Level the Class belongs to."
+          "matched": {
+            "$ref": "#/components/schemas/SearchMatched"
+          },
+          "name": {
+            "description": "The short name.",
+            "type": "string"
+          },
+          "start_at": {
+            "description": "When the period starts, inclusive.",
+            "format": "date-time",
+            "type": "string"
           },
           "type": {
-            "const": "class",
-            "description": "Always `class` for a Class match.",
+            "const": "academic_period",
+            "description": "Always `academic_period`.",
             "type": "string"
           }
         },
         "required": [
           "type",
           "id",
+          "matched",
+          "name",
           "display_name",
-          "programme_level_id"
+          "start_at",
+          "end_at",
+          "current"
+        ],
+        "type": "object"
+      },
+      "SearchAcademicUnitItem": {
+        "additionalProperties": false,
+        "description": "An unarchived Academic Unit within the caller's academic_unit.view scope.",
+        "properties": {
+          "display_name": {
+            "description": "The name shown to people.",
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ID"
+          },
+          "matched": {
+            "$ref": "#/components/schemas/SearchMatched"
+          },
+          "name": {
+            "description": "The short name.",
+            "type": "string"
+          },
+          "parent_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The parent Academic Unit, absent for a top-level one."
+          },
+          "parent_name": {
+            "description": "The parent's display name, absent for a top-level one.",
+            "type": "string"
+          },
+          "type": {
+            "const": "academic_unit",
+            "description": "Always `academic_unit`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "matched",
+          "name",
+          "display_name"
+        ],
+        "type": "object"
+      },
+      "SearchClassItem": {
+        "additionalProperties": false,
+        "description": "An unarchived Class within the caller's class.view scope.",
+        "properties": {
+          "academic_period_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The Academic Period the Class runs in."
+          },
+          "academic_period_name": {
+            "description": "The display name of that Academic Period.",
+            "type": "string"
+          },
+          "display_name": {
+            "description": "The Class name shown to people.",
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ID"
+          },
+          "matched": {
+            "$ref": "#/components/schemas/SearchMatched"
+          },
+          "name": {
+            "description": "The Class code, such as `cs-204`.",
+            "type": "string"
+          },
+          "programme_level_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The Programme Level the Class belongs to."
+          },
+          "programme_level_name": {
+            "description": "The display name of the Class's Programme Level.",
+            "type": "string"
+          },
+          "programme_name": {
+            "description": "The display name of the Class's Programme.",
+            "type": "string"
+          },
+          "type": {
+            "const": "class",
+            "description": "Always `class`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "matched",
+          "name",
+          "display_name",
+          "programme_level_id",
+          "programme_name",
+          "programme_level_name",
+          "academic_period_id",
+          "academic_period_name"
         ],
         "type": "object"
       },
       "SearchExamItem": {
         "additionalProperties": false,
-        "description": "An Exam the caller may see in the Exam catalog, titled by its current Draft.",
+        "description": "An Exam the caller may see in the Exam catalog, titled by its current Draft. Searched only when asked for by name.",
         "properties": {
           "academic_unit_id": {
             "$ref": "#/components/schemas/ID",
             "description": "The Academic Unit that owns the Exam."
           },
           "id": {
-            "$ref": "#/components/schemas/ID",
-            "description": "The Exam identifier."
+            "$ref": "#/components/schemas/ID"
+          },
+          "matched": {
+            "$ref": "#/components/schemas/SearchMatched"
           },
           "title": {
             "description": "The title of the Exam's current Draft.",
@@ -38070,15 +38356,88 @@
           },
           "type": {
             "const": "exam",
-            "description": "Always `exam` for an Exam match.",
+            "description": "Always `exam`.",
             "type": "string"
           }
         },
         "required": [
           "type",
           "id",
+          "matched",
           "title",
           "academic_unit_id"
+        ],
+        "type": "object"
+      },
+      "SearchInvitationItem": {
+        "additionalProperties": false,
+        "description": "An Invitation the caller may see in the Invitation list, matched by its address or suggested name.",
+        "properties": {
+          "created_at": {
+            "description": "When the Invitation was created.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "display_name": {
+            "description": "The suggested display name, if one was given.",
+            "type": "string"
+          },
+          "email": {
+            "description": "The invited address, as the Invitation list shows it.",
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "When the Invitation stops being usable.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ID"
+          },
+          "matched": {
+            "$ref": "#/components/schemas/SearchMatched"
+          },
+          "purpose": {
+            "description": "What accepting the Invitation does.",
+            "enum": [
+              "student_class",
+              "teacher_academic_unit",
+              "academic_unit_role",
+              "institution_role"
+            ],
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScopeRef",
+            "description": "Where the Invitation is for. The scope's display name is not included."
+          },
+          "state": {
+            "description": "Where the Invitation stands.",
+            "enum": [
+              "pending",
+              "accepted",
+              "revoked",
+              "expired",
+              "superseded"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "const": "invitation",
+            "description": "Always `invitation`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "matched",
+          "purpose",
+          "state",
+          "email",
+          "scope",
+          "created_at",
+          "expires_at"
         ],
         "type": "object"
       },
@@ -38086,69 +38445,344 @@
         "description": "One search match, discriminated by type.",
         "discriminator": {
           "mapping": {
+            "academic_period": "#/components/schemas/SearchAcademicPeriodItem",
+            "academic_unit": "#/components/schemas/SearchAcademicUnitItem",
             "class": "#/components/schemas/SearchClassItem",
             "exam": "#/components/schemas/SearchExamItem",
+            "invitation": "#/components/schemas/SearchInvitationItem",
+            "onboarding_import": "#/components/schemas/SearchOnboardingImportItem",
+            "programme": "#/components/schemas/SearchProgrammeItem",
+            "programme_level": "#/components/schemas/SearchProgrammeLevelItem",
+            "role": "#/components/schemas/SearchRoleItem",
             "user": "#/components/schemas/SearchUserItem"
           },
           "propertyName": "type"
         },
         "oneOf": [
           {
-            "$ref": "#/components/schemas/SearchExamItem"
+            "$ref": "#/components/schemas/SearchUserItem"
           },
           {
             "$ref": "#/components/schemas/SearchClassItem"
           },
           {
-            "$ref": "#/components/schemas/SearchUserItem"
+            "$ref": "#/components/schemas/SearchAcademicUnitItem"
+          },
+          {
+            "$ref": "#/components/schemas/SearchProgrammeItem"
+          },
+          {
+            "$ref": "#/components/schemas/SearchProgrammeLevelItem"
+          },
+          {
+            "$ref": "#/components/schemas/SearchAcademicPeriodItem"
+          },
+          {
+            "$ref": "#/components/schemas/SearchRoleItem"
+          },
+          {
+            "$ref": "#/components/schemas/SearchInvitationItem"
+          },
+          {
+            "$ref": "#/components/schemas/SearchOnboardingImportItem"
+          },
+          {
+            "$ref": "#/components/schemas/SearchExamItem"
           }
         ]
       },
+      "SearchMatched": {
+        "description": "The field that matched, so a row can show it, such as `name`, `display_name`, `username`, `email`, `file_name` or `title`. A close spelling names the field it was closest to.",
+        "type": "string"
+      },
+      "SearchOnboardingImportItem": {
+        "additionalProperties": false,
+        "description": "An unexpired CSV onboarding import the caller may list, matched by its file name.",
+        "properties": {
+          "created_at": {
+            "description": "When the import was uploaded.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "file_name": {
+            "description": "The uploaded file's name.",
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ID"
+          },
+          "matched": {
+            "$ref": "#/components/schemas/SearchMatched"
+          },
+          "mode": {
+            "description": "What kind of import this is.",
+            "enum": [
+              "student_class",
+              "teacher_academic_unit",
+              "institution"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "description": "Progress of the import.",
+            "enum": [
+              "uploading",
+              "parsing",
+              "preview_ready",
+              "executing",
+              "completed",
+              "completed_with_errors",
+              "canceled",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "const": "onboarding_import",
+            "description": "Always `onboarding_import`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "matched",
+          "mode",
+          "state",
+          "file_name",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "SearchProgrammeItem": {
+        "additionalProperties": false,
+        "description": "An unarchived Programme within the caller's programme.view scope.",
+        "properties": {
+          "academic_unit_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The Academic Unit that owns the Programme."
+          },
+          "academic_unit_name": {
+            "description": "That Academic Unit's display name.",
+            "type": "string"
+          },
+          "display_name": {
+            "description": "The name shown to people.",
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ID"
+          },
+          "matched": {
+            "$ref": "#/components/schemas/SearchMatched"
+          },
+          "name": {
+            "description": "The short name.",
+            "type": "string"
+          },
+          "type": {
+            "const": "programme",
+            "description": "Always `programme`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "matched",
+          "name",
+          "display_name",
+          "academic_unit_id",
+          "academic_unit_name"
+        ],
+        "type": "object"
+      },
+      "SearchProgrammeLevelItem": {
+        "additionalProperties": false,
+        "description": "An unarchived Programme Level within the caller's programme_level.view scope.",
+        "properties": {
+          "display_name": {
+            "description": "The name shown to people.",
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ID"
+          },
+          "matched": {
+            "$ref": "#/components/schemas/SearchMatched"
+          },
+          "name": {
+            "description": "The short name.",
+            "type": "string"
+          },
+          "programme_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The Programme the level belongs to."
+          },
+          "programme_name": {
+            "description": "That Programme's display name.",
+            "type": "string"
+          },
+          "type": {
+            "const": "programme_level",
+            "description": "Always `programme_level`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "matched",
+          "name",
+          "display_name",
+          "programme_id",
+          "programme_name"
+        ],
+        "type": "object"
+      },
       "SearchResponse": {
         "additionalProperties": false,
-        "description": "Up to `limit` matches of each requested type, grouped by type. Search never continues, so `next_cursor` is always omitted.",
+        "description": "Up to 40 matches, best first. Search never continues, so `next_cursor` is always omitted.",
         "properties": {
           "items": {
-            "description": "The matches, Exams first, then Classes, then Users.",
+            "description": "The matches, best first, then by name.",
             "items": {
               "$ref": "#/components/schemas/SearchItem"
             },
+            "maxItems": 40,
             "type": "array"
           },
           "next_cursor": {
             "$ref": "#/components/schemas/NextCursor",
             "description": "Never present. Search does not continue past its single page."
+          },
+          "partial": {
+            "description": "True when a type took too long and was left out of `items`.",
+            "type": "boolean"
           }
         },
         "required": [
-          "items"
+          "items",
+          "partial"
+        ],
+        "type": "object"
+      },
+      "SearchRoleItem": {
+        "additionalProperties": false,
+        "description": "An unarchived Role, for a caller holding role.view across the Institution.",
+        "properties": {
+          "built_in": {
+            "description": "True for a Role Proctor ships with.",
+            "type": "boolean"
+          },
+          "display_name": {
+            "description": "The name shown to people.",
+            "type": "string"
+          },
+          "grantable_scope_types": {
+            "description": "The kinds of scope a Role Binding of this Role can name.",
+            "items": {
+              "enum": [
+                "institution",
+                "academic_unit",
+                "class"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "id": {
+            "$ref": "#/components/schemas/ID"
+          },
+          "matched": {
+            "$ref": "#/components/schemas/SearchMatched"
+          },
+          "name": {
+            "description": "The short name.",
+            "type": "string"
+          },
+          "type": {
+            "const": "role",
+            "description": "Always `role`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "matched",
+          "name",
+          "display_name",
+          "built_in",
+          "grantable_scope_types"
         ],
         "type": "object"
       },
       "SearchType": {
         "description": "The kind of search result.",
         "enum": [
-          "exam",
+          "user",
           "class",
-          "user"
+          "academic_unit",
+          "programme",
+          "programme_level",
+          "academic_period",
+          "role",
+          "invitation",
+          "onboarding_import",
+          "exam"
         ],
         "type": "string"
       },
       "SearchUserItem": {
         "additionalProperties": false,
-        "description": "A User visible in the caller's User directory. The email address is never included.",
+        "description": "A User visible in the caller's User directory, with what its directory row shows. The email address is never included.",
         "properties": {
+          "academic_units": {
+            "description": "The User's visible current Academic Units, by name.",
+            "items": {
+              "$ref": "#/components/schemas/UserDirectoryAcademicUnit"
+            },
+            "maxItems": 2,
+            "type": "array"
+          },
+          "academic_units_more": {
+            "description": "How many more visible Academic Units there are.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "affiliations": {
+            "description": "The User's current affiliations, as the directory row shows them.",
+            "items": {
+              "$ref": "#/components/schemas/AffiliationKind"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "affiliations_more": {
+            "description": "How many more affiliations there are.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "disabled": {
+            "description": "True for a disabled account, which only an Institution-wide directory shows. Disabled Users rank after enabled ones.",
+            "type": "boolean"
+          },
           "display_name": {
             "description": "The User's name as shown to people.",
             "type": "string"
           },
           "id": {
-            "$ref": "#/components/schemas/ID",
-            "description": "The User identifier."
+            "$ref": "#/components/schemas/ID"
+          },
+          "matched": {
+            "$ref": "#/components/schemas/SearchMatched"
           },
           "type": {
             "const": "user",
-            "description": "Always `user` for a User match.",
+            "description": "Always `user`.",
             "type": "string"
           },
           "username": {
@@ -38159,8 +38793,14 @@
         "required": [
           "type",
           "id",
+          "matched",
+          "username",
           "display_name",
-          "username"
+          "disabled",
+          "affiliations",
+          "affiliations_more",
+          "academic_units",
+          "academic_units_more"
         ],
         "type": "object"
       },
@@ -45274,6 +45914,91 @@
           "$ref": "#/components/parameters/AffiliationID"
         }
       ]
+    },
+    "/api/v1/allowed-actions": {
+      "post": {
+        "description": "Answers, for up to 20 items, which actions the caller may take on each one now, so a menu offers only what the server would accept. Each answer comes from the same decision the action's own operation makes, and also needs the item to be in a state the action applies to: `user.disable` an enabled User other than the caller, `user.enable` a disabled User, `user.mfa_reset` a User other than the caller when MFA is on, and `invitation.revoke` a pending Invitation. `role_binding.create` means the caller may grant roles at some scope and can see the User; the grant is checked at the scope it names. An item that is missing or hidden from the caller answers no actions, the same as one the caller may do nothing with. Nothing is changed or recorded, and an answer is not authority: each action is checked again when it runs.",
+        "operationId": "listAllowedActions",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "items": [
+                  {
+                    "id": "dfa1x1n7mkthyoziwxnupsmyia",
+                    "type": "user"
+                  },
+                  {
+                    "id": "6xoche483hwrx5rpu8jzjoe7qg",
+                    "type": "class"
+                  }
+                ]
+              },
+              "schema": {
+                "$ref": "#/components/schemas/AllowedActionsRequest"
+              }
+            }
+          },
+          "description": "The items to answer for, at most 20, each named by type and identifier.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AllowedActionsOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get the actions the caller may take on items",
+        "tags": [
+          "Roles and access"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "allowed_actions.invalid",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid"
+        ],
+        "x-proctor-idempotency": "none"
+      }
     },
     "/api/v1/assistant-profiles": {
       "get": {
@@ -69075,11 +69800,11 @@
     },
     "/api/v1/search": {
       "get": {
-        "description": "Finds Exams by Draft title, Classes by name or display name, and Users by directory fields. Each match contains the trimmed `q` as literal text, ignoring case. Each type is checked, audited and limited exactly as its own list is: active Exams the caller may see in the Exam catalog, unarchived Classes within the caller's class.view scope, and enabled Users visible in the User directory. A requested type the caller may not list adds no items. The request is denied only when the caller may list none of the requested types. Items are grouped by type in the order exam, class, user. Each group keeps its own list's order and holds at most `limit` items. Search returns a single page and never continues: `next_cursor` is always omitted and `cursor` is rejected. Email addresses are never returned, and the search text is kept out of logs and audit records.",
+        "description": "Finds Users, Classes, Academic Units, Programmes, Programme Levels, Academic Periods, Roles, Invitations and CSV onboarding imports in one ranked list, and Exams when asked for by name. Matching ignores case, accents and punctuation, so `zoe o neil` finds \"Zoë O'Neil\" and `cs204` finds `cs-204`. Every word of `q` must match, or the whole of `q` must closely match the spelling of a word. Items rank best first: an exact name, username or email; then `q` at the start of a name; then every word at the start of a word; then every word anywhere; then a close spelling. Ties go by name. Exams match by their current Draft title and rank with words found anywhere.\n\nEach type shows only what its own list would show the caller. Archived items, expired or file-less imports, and disabled Users outside an Institution-wide directory never match. A type the caller may not list adds no items, and the request is denied only when the caller may list none of the requested types. Email matches only for a caller who sees the whole User directory, and an email address is never returned for a User.\n\nEach type has half a second; a slower type is left out and `partial` is true. Search returns a single page of at most 40 items and never continues. Each person may search 10 times a second, in bursts of 20, on each server; a faster caller gets `search.rate_limited` with Retry-After. Searching is recorded at most once a minute per person on each server, as a `search.run` decision without the text searched, and `q` is kept out of logs and traces.",
         "operationId": "searchAccessible",
         "parameters": [
           {
-            "description": "The text to find, 2 to 100 characters after surrounding spaces are removed. It is matched literally, ignoring case.",
+            "description": "The text to find: 2 to 100 characters after surrounding spaces are removed, holding 1 to 8 words. Anything but a letter or digit separates words.",
             "in": "query",
             "name": "q",
             "required": true,
@@ -69090,7 +69815,7 @@
             }
           },
           {
-            "description": "The result types to search, repeated once per type, such as `types=exam\u0026types=user`. Leave it out to search every type. A type may appear only once.",
+            "description": "The result types to search, repeated once per type, such as `types=class\u0026types=user`. Leave it out to search every type but `exam`. A type may appear only once.",
             "explode": true,
             "in": "query",
             "name": "types",
@@ -69099,7 +69824,7 @@
               "items": {
                 "$ref": "#/components/schemas/SearchType"
               },
-              "maxItems": 3,
+              "maxItems": 10,
               "minItems": 1,
               "type": "array",
               "uniqueItems": true
@@ -69107,7 +69832,7 @@
             "style": "form"
           },
           {
-            "description": "The most items to return for each type.",
+            "description": "The most items to take from each type before the types are merged.",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -69146,6 +69871,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "429": {
+            "$ref": "#/components/responses/SearchRateLimited"
+          },
           "500": {
             "$ref": "#/components/responses/InternalError"
           },
@@ -69164,7 +69892,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Search Exams, Classes, and Users",
+        "summary": "Search across Proctor",
         "tags": [
           "Search"
         ],
@@ -69175,6 +69903,7 @@
           "authorization.unavailable",
           "request.invalid",
           "search.query.invalid",
+          "search.rate_limited",
           "exam.invalid",
           "exam.unavailable",
           "administration.unavailable",

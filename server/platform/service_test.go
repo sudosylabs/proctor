@@ -424,6 +424,7 @@ func (testStore) Installation() store.InstallationStore             { return nil
 func (testStore) ClusterDiscovery() store.ClusterDiscoveryStore     { return nil }
 func (testStore) ServingNodeLease() store.ServingNodeLeaseStore     { return nil }
 func (testStore) CommandOutcome() store.CommandOutcomeStore         { return nil }
+func (testStore) Search() store.SearchStore                         { return nil }
 func (testStore) Ping(context.Context) error                        { return nil }
 func (testStore) GetDBSchemaVersion(context.Context) (int, error)   { return 0, nil }
 func (testStore) GetLocalSchemaVersion() (int, error)               { return 0, nil }

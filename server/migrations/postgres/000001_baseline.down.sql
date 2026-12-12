@@ -185,3 +185,4 @@ DROP TABLE IF EXISTS institutions;
 
 DROP FUNCTION IF EXISTS cancel_referenced_audit_expiry();
 DROP FUNCTION IF EXISTS reject_change();
+DROP FUNCTION IF EXISTS proctor_fold(text);

@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,29 +21,35 @@ import (
 	"github.com/sudosylabs/proctor/server/app/exam"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/app/search"
-	"github.com/sudosylabs/proctor/server/app/user"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// searchFixture is the real search.Service over the real Exam catalog and
-// User directory, all deciding with one real authorizer. A handler test
-// asserts what each requested type asked of its Store.
+// searchFixture is the real search.Service over the real Exam catalog, all
+// deciding with one real authorizer. A handler test asserts what each
+// searched type asked of its Store.
 type searchFixture struct {
 	access  *accesstest.Fixture
 	exams   *searchExamRecords
-	classes *searchClassRecords
+	records *searchRecords
 	users   *directoryUserStore
+	clock   *searchClock
 	service *search.Service
 }
+
+// searchClock is the search admission clock, moved by hand.
+type searchClock struct{ at time.Time }
+
+func (c *searchClock) now() time.Time { return c.at }
 
 // newSearchFixture builds the fixture with the caller's grants.
 func newSearchFixture(t *testing.T, grants ...accesstest.Grant) *searchFixture {
 	t.Helper()
 	fixture := &searchFixture{
 		exams:   &searchExamRecords{},
-		classes: &searchClassRecords{},
+		records: &searchRecords{},
 		users:   &directoryUserStore{byID: map[model.UserID]*model.User{}},
+		clock:   &searchClock{at: time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)},
 	}
 	fixture.access = accesstest.New(t, accesstest.Options{Grants: grants, Users: fixture.users})
 	publisher := &realtimetest.Publisher{}
@@ -55,29 +62,17 @@ func newSearchFixture(t *testing.T, grants ...accesstest.Grant) *searchFixture {
 	})
 	require.NoError(t, err)
 
-	directory := &userFixture{
-		users: fixture.users, roles: &directoryRoleStore{}, bindings: &directoryBindingStore{},
-		files: &pictureFileStore{}, pictures: &pictureContent{}, settings: &settingsDocumentStore{},
-	}
-	users, err := user.New(user.Dependencies{
-		Store:      userCatalog{fixture: directory},
-		Authorizer: fixture.access.Authorizer,
-		Auditor:    fixture.access.Auditor,
-		Publisher:  publisher,
-		Pictures:   directory.pictures,
-		Now:        time.Now,
-	})
-	require.NoError(t, err)
-
 	fixture.service = search.New(search.Dependencies{
-		Exams: authoring, Users: users, ClassAuthorization: fixture.access.Authorizer, Classes: fixture.classes,
+		Authorizer: fixture.access.Authorizer, Store: fixture.records, Users: fixture.users, Exams: authoring, Now: fixture.clock.now,
 	})
 	return fixture
 }
 
-// storeReads is how many reads the three searched Stores answered.
+// storeReads is how many reads the searched Stores answered.
 func (f *searchFixture) storeReads() int {
-	return len(f.exams.lists) + len(f.classes.searches) + len(f.users.listOptions)
+	f.records.mu.Lock()
+	defer f.records.mu.Unlock()
+	return len(f.exams.lists) + len(f.records.searched)
 }
 
 // searchExamRecords is the Exam catalog: it answers the Exams a test lists
@@ -101,17 +96,85 @@ func (s *searchExamRecords) List(_ context.Context, options store.ExamListOption
 	return slices.Clone(s.listed), nil
 }
 
-// searchClassRecords answers the Classes a test lists to every visible
-// Class search and records each one.
-type searchClassRecords struct {
-	store.ClassStore
-	listed   []*model.Class
-	searches []store.ClassSearchOptions
+// searchRecords answers each type's hits a test sets and records which
+// types were searched, with what query and visibility. Types run at once,
+// so it locks.
+type searchRecords struct {
+	store.SearchStore
+	mu              sync.Mutex
+	searched        []string
+	queries         []store.SearchQuery
+	userVisibility  []store.UserVisibilityScope
+	classVisibility []store.ClassVisibilityScope
+	users           []store.UserSearchHit
+	classes         []store.ClassSearchHit
+	roles           []store.RoleSearchHit
+	periods         []store.AcademicPeriodSearchHit
+	// slow makes the named type wait for its deadline.
+	slow string
 }
 
-func (s *searchClassRecords) SearchVisible(_ context.Context, options store.ClassSearchOptions) ([]*model.Class, error) {
-	s.searches = append(s.searches, options)
-	return slices.Clone(s.listed), nil
+func (s *searchRecords) record(ctx context.Context, kind string, query store.SearchQuery) error {
+	s.mu.Lock()
+	s.searched = append(s.searched, kind)
+	s.queries = append(s.queries, query)
+	slow := s.slow == kind
+	s.mu.Unlock()
+	if slow {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return nil
+}
+
+func (s *searchRecords) types() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	types := slices.Clone(s.searched)
+	slices.Sort(types)
+	return types
+}
+
+func (s *searchRecords) SearchUsers(ctx context.Context, query store.SearchQuery, visibility store.UserVisibilityScope) ([]store.UserSearchHit, error) {
+	s.mu.Lock()
+	s.userVisibility = append(s.userVisibility, visibility)
+	s.mu.Unlock()
+	return slices.Clone(s.users), s.record(ctx, "user", query)
+}
+
+func (s *searchRecords) SearchClasses(ctx context.Context, query store.SearchQuery, visibility store.ClassVisibilityScope) ([]store.ClassSearchHit, error) {
+	s.mu.Lock()
+	s.classVisibility = append(s.classVisibility, visibility)
+	s.mu.Unlock()
+	return slices.Clone(s.classes), s.record(ctx, "class", query)
+}
+
+func (s *searchRecords) SearchAcademicUnits(ctx context.Context, query store.SearchQuery, _ store.AcademicSubtreeScope) ([]store.AcademicUnitSearchHit, error) {
+	return nil, s.record(ctx, "academic_unit", query)
+}
+
+func (s *searchRecords) SearchProgrammes(ctx context.Context, query store.SearchQuery, _ store.AcademicSubtreeScope) ([]store.ProgrammeSearchHit, error) {
+	return nil, s.record(ctx, "programme", query)
+}
+
+func (s *searchRecords) SearchProgrammeLevels(ctx context.Context, query store.SearchQuery, _ store.AcademicSubtreeScope) ([]store.ProgrammeLevelSearchHit, error) {
+	return nil, s.record(ctx, "programme_level", query)
+}
+
+func (s *searchRecords) SearchAcademicPeriods(ctx context.Context, query store.SearchQuery, _ store.AcademicPeriodVisibilityScope) ([]store.AcademicPeriodSearchHit, error) {
+	return slices.Clone(s.periods), s.record(ctx, "academic_period", query)
+}
+
+func (s *searchRecords) SearchRoles(ctx context.Context, query store.SearchQuery) ([]store.RoleSearchHit, error) {
+	return slices.Clone(s.roles), s.record(ctx, "role", query)
+}
+
+func (s *searchRecords) SearchInvitations(ctx context.Context, query store.SearchQuery, _ store.InvitationVisibilityScope) ([]store.InvitationSearchHit, error) {
+	return nil, s.record(ctx, "invitation", query)
+}
+
+func (s *searchRecords) SearchOnboardingImports(ctx context.Context, query store.SearchQuery, _ store.OnboardingImportVisibilityScope) ([]store.OnboardingImportSearchHit, error) {
+	return nil, s.record(ctx, "onboarding_import", query)
 }
 
 // The Exam catalog reads none of these when it lists.

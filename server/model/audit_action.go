@@ -32,6 +32,7 @@ const (
 	ActionRoleSystemAdminReconcile                Action = "role.system_admin.reconcile"
 	ActionInvitationAccept                        Action = "invitation.accept"
 	ActionUserSearch                              Action = "user.search"
+	ActionSearch                                  Action = "search.run"
 	ActionUserSettingsReplace                     Action = "user.settings.replace"
 	ActionDesktopRegistrationRename               Action = "desktop_registration.rename"
 	ActionPersonalAccessTokenCreate               Action = "personal_access_token.create"

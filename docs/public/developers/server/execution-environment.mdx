@@ -263,7 +263,8 @@ extended for a wait.
 - **Hosts** stay in configuration, with their addresses, certificate
   authorities and tokens. Their capacity comes from execenv's host watch.
 - **Placement** picks the host with the most free resources for the profile,
-  and tries the next on `ErrCapacity`.
+  and tries the next on `ErrCapacity`. The placement keeps the host
+  configuration revision used to obtain the grant, including after a retry.
 - **Templates.** Every host builds a template per image and profile shape.
 - **Seeds (deferred).** When a Sitting opens, the Revision's Starter
   Workspace is to be put to each host as a seed, once, so an environment
@@ -289,6 +290,23 @@ ended.
   others.
 - Everything a new owner needs is in the Attempt Environment row, so it
   continues from the stored cursors.
+
+When replacing a machine, the owner saves the old grant ID, host,
+configuration revision and incarnation in `retired_execution_grants` in the
+same transaction that advances the incarnation. It then tries to revoke
+that grant. A background worker retries even after the Attempt ends. Only
+confirmation from the original host clears the matching entry.
+
+To find a host that needs attention, group outstanding revocations by
+host and configuration revision. A persistent backlog warrants checking
+connectivity to that host and access to its historical settings.
+
+```sql
+SELECT host, host_revision, count(*) AS pending, min(retry_at) AS next_retry
+FROM retired_execution_grants
+GROUP BY host, host_revision
+ORDER BY next_retry;
+```
 
 ### Sync in both directions
 
@@ -325,21 +343,22 @@ should not lose its last second. A *settle* runs before every seal:
 3. Freeze the guest, when the environment is to be frozen. execenv serves no
    observation once a machine is frozen, so the drain comes first.
 
-A settle is asked through the environment's row, so the owner answers it on
-whichever node holds the lease: the seal subscribes to the owner's completion
-signal, counts one more requested settle, wakes the owner, reads the row once,
-and waits for the signal, confirming it with one more read. The signal is a
-cluster message carrying only the Attempt ID; a lost one costs the wait its
-budget, never a false gap. A voluntary submit and a manager end settle, then
-seal; a replay settles nothing. A closing Sitting asks every environment of
-the Sitting to settle, and its sealing Job waits the settle budget before it
-runs. Each automatic seal then asks for no new settle: it waits only what is
-left of the budget of the settle still pending, so a Sitting of unreachable
-hosts seals without spending a budget per Attempt. Each settle has 5 seconds
-from when it was asked. Past that, or with the host unreachable, the seal
-records a *settle gap* (`{"gap": "settle_incomplete"}`, by the current
-incarnation's `settle` stream) and goes ahead. A voluntary seal's expected cursor fences only the
-candidate's own changes, so what the settle harvested is sealed.
+The environment row records both the request and its completion. An owner
+that inherits a running machine must drain it before confirming the settle.
+A cluster message carrying only the Attempt ID wakes the waiter, which
+checks the row again even if the message is lost.
+
+A voluntary submit or manager end requests a settle before sealing. A replay
+skips the request. The expected cursor on a voluntary seal fences only the
+candidate's own changes, so the seal includes the harvest.
+
+Closing a Sitting requests settles for its live environments in the closing
+transaction. The closing event wakes the owners. All Attempts share the same
+five-second budget, so a delayed event or an unreachable host cannot add a
+fresh wait per Attempt. Each automatic seal checks for unfinished work in
+its own transaction. If a settle is still incomplete, the seal must record a
+`settle_incomplete` gap with the settle number in the current incarnation's
+`settle` stream. If the evidence write fails, the seal rolls back.
 
 Only Attempt Workspace content counts. Terminal output, shell history, the
 scratch home and ignored paths never do.
@@ -369,6 +388,10 @@ scratch home and ignored paths never do.
 - **Several attachers** may read one terminal, such as the candidate on two
   windows. Input is accepted only from the process's author, and the
   attachers share one input offset.
+- **Stopping an assistant session** records the request before signaling
+  the process. A frozen or unreachable host leaves the request pending and
+  the session's reservation in place. The owner checks pending stops on
+  subsequent passes, including when a connection change wake was lost.
 - **The socket** is a binary WebSocket whose frames carry output at an
   offset, truncation, the exit, input at an offset with the offset it reached,
   the window and the screen; the operation's description in the API reference

@@ -264,7 +264,7 @@ func (h *Hub) Accept(
 		locale = localization.PreferredLocale(request.Header.Get("Accept-Language"), h.localizer.SupportedLocales())
 	}
 
-	connection, resumed := h.register(
+	connection, _ := h.register(
 		request.Context(),
 		socket,
 		principal,
@@ -291,7 +291,6 @@ func (h *Hub) Accept(
 		h.recorder.ConnectionOpened("success")
 	}
 
-	connection.enqueueHello(resumed, connectionID != "" && !resumed)
 	connection.run(request.Context())
 	h.unregister(connection)
 	if h.recorder != nil {
@@ -367,6 +366,9 @@ func (h *Hub) register(
 	connection.commands = h.commands
 	connection.recorder = h.recorder
 	attachFrameBudgetLocked(shard, connection, principal)
+	// Replay is already queued. Add hello and any resync marker before
+	// concurrent live publishers can see the new connection.
+	connection.enqueueHello(resume.resumed, requestedID != "" && !resume.resumed)
 	shard.conns[resume.connectionID] = connection
 	if h.recorder != nil {
 		if requestedID != "" {

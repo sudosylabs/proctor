@@ -77,14 +77,16 @@ func (s *Server) runShutdown(plan stopPlan, endRun context.CancelFunc) error {
 		// Turns end before the stores they record into close.
 		func(ctx context.Context) error { return s.components.assistant.Close(ctx) },
 		draining(s.components.jobs),
-		draining(s.components.environments),
 		func(ctx context.Context) error {
 			if s.components.stopRealtimeHints == nil {
 				return nil
 			}
 			return s.components.stopRealtimeHints(ctx)
 		},
+		// Terminal and preview callbacks must release their execution clients
+		// and finish recording evidence before these dependencies close.
 		draining(s.components.websocket),
+		draining(s.components.environments),
 		closing(s.components.transport),
 		func(ctx context.Context) error {
 			if s.components.pluginReconciler == nil {

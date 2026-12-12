@@ -353,3 +353,25 @@ func TestShutdownSlowDrainingStepCannotExtendTheSharedBudget(t *testing.T) {
 		})
 	}
 }
+
+type lifecycleEnvironments struct{ events *lifecycleEvents }
+
+func (l *lifecycleEnvironments) Start(context.Context) error { return nil }
+func (l *lifecycleEnvironments) Close(context.Context) error {
+	l.events.record("environments-close")
+	return nil
+}
+
+func TestShutdownJoinsSocketsBeforeExecutionAndPlatformClose(t *testing.T) {
+	t.Parallel()
+	events := &lifecycleEvents{}
+	node := newLifecycleTestServer(t, runtimeComponents{
+		platform: &lifecyclePlatform{events: events},
+		websocket: &lifecycleWebSocket{events: events, onClose: func(context.Context) {
+			events.record("callback-finalized")
+		}},
+		environments: &lifecycleEnvironments{events: events},
+	})
+	require.NoError(t, node.Close())
+	assertLifecycleEvents(t, events, "websocket-close", "callback-finalized", "environments-close", "platform-close")
+}

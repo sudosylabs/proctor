@@ -10,6 +10,7 @@ package websocket
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"sync"
 	"time"
@@ -39,6 +40,7 @@ var ErrBinarySocketText = errors.New("binary socket received a text message")
 type BinarySocket struct {
 	conn    *gorilla.Conn
 	cancel  context.CancelFunc
+	done    chan struct{}
 	writeMu sync.Mutex
 }
 
@@ -125,10 +127,7 @@ func (h *Hub) ServeBinary(
 	maxMessageBytes int64,
 	serve func(ctx context.Context, socket *BinarySocket) BinarySocketOutcome,
 ) error {
-	h.mu.RLock()
-	started, stop := h.state == hubStarted, h.stop
-	h.mu.RUnlock()
-	if !started {
+	if !h.Started() {
 		return apperror.New("websocket.unavailable")
 	}
 	if !h.OriginAllowed(request.Header.Get("Origin"), allowMissingOrigin) {
@@ -151,7 +150,21 @@ func (h *Hub) ServeBinary(
 
 	ctx, cancel := context.WithCancel(request.Context())
 	defer cancel()
-	socket := &BinarySocket{conn: conn, cancel: cancel}
+	socket := &BinarySocket{conn: conn, cancel: cancel, done: make(chan struct{})}
+	h.mu.Lock()
+	if h.state != hubStarted {
+		h.mu.Unlock()
+		_ = conn.Close()
+		return nil
+	}
+	h.binary[socket] = struct{}{}
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		delete(h.binary, socket)
+		close(socket.done)
+		h.mu.Unlock()
+	}()
 	conn.SetReadLimit(maxMessageBytes)
 	_ = conn.SetReadDeadline(time.Now().Add(pongWait))
 	conn.SetPongHandler(func(string) error { return conn.SetReadDeadline(time.Now().Add(pongWait)) })
@@ -167,8 +180,6 @@ func (h *Hub) ServeBinary(
 				// Unblock a Read the server is waiting in.
 				_ = conn.SetReadDeadline(time.Now())
 				return
-			case <-stop:
-				cancel()
 			case <-ticker.C:
 				if socket.ping() != nil {
 					cancel()
@@ -177,16 +188,33 @@ func (h *Hub) ServeBinary(
 		}
 	}()
 
-	outcome := serve(ctx, socket)
-	cancel()
-	<-keepalive
-	switch outcome {
+	code := gorilla.CloseInternalServerErr
+	defer func() {
+		cancel()
+		<-keepalive
+		socket.close(code)
+	}()
+	switch serve(ctx, socket) {
 	case BinarySocketAccessEnded:
-		socket.close(CloseBinaryAccessEnded)
-	case BinarySocketFailed:
-		socket.close(gorilla.CloseInternalServerErr)
-	default:
-		socket.close(gorilla.CloseNormalClosure)
+		code = CloseBinaryAccessEnded
+	case BinarySocketDone:
+		code = gorilla.CloseNormalClosure
 	}
 	return nil
+}
+
+// joinBinary waits for terminal evidence and other callback-owned work
+// before the server may close its stores. Expiry is reported even though
+// releasing those dependencies still requires joining the callback.
+func joinBinary(ctx context.Context, sockets map[*BinarySocket]struct{}) error {
+	var err error
+	for socket := range sockets {
+		select {
+		case <-socket.done:
+		case <-ctx.Done():
+			err = fmt.Errorf("binary WebSocket finalization exceeded shutdown budget: %w", ctx.Err())
+			<-socket.done
+		}
+	}
+	return err
 }

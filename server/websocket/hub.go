@@ -93,6 +93,7 @@ type Hub struct {
 	mu           sync.RWMutex
 	state        hubState
 	shards       []*shard
+	binary       map[*BinarySocket]struct{}
 	stop         chan struct{}
 	done         chan struct{}
 	closeOnce    sync.Once
@@ -157,6 +158,7 @@ func NewHub(
 		hashSeed:     maphash.MakeSeed(),
 		state:        hubCreated,
 		shards:       make([]*shard, shardCount),
+		binary:       make(map[*BinarySocket]struct{}),
 	}
 	for index := range hub.shards {
 		hub.shards[index] = &shard{
@@ -677,15 +679,15 @@ func (h *Hub) closeMatching(
 }
 
 // Close stops admission, closes sockets and waits for connection work,
-// including binding finalization, until ctx ends; ctx's deadline
-// bounds every finalization. An ended ctx cancels finalization and its error
-// is returned to concurrent and repeated callers too.
+// including binding finalization. The context bounds graceful draining.
+// Binary callbacks must release their dependencies even if that budget
+// expires. All callers receive the same shutdown error.
 func (h *Hub) Close(ctx context.Context) error {
 	h.closeOnce.Do(func() { h.closeErr = h.shutdown(ctx) })
 	return h.closeErr
 }
 
-func (h *Hub) shutdown(ctx context.Context) error {
+func (h *Hub) shutdown(ctx context.Context) (result error) {
 	deadline, bounded := ctx.Deadline()
 	shutdownError := func() error {
 		if err := ctx.Err(); err != nil {
@@ -713,7 +715,19 @@ func (h *Hub) shutdown(ctx context.Context) error {
 		h.state = hubStopped
 		close(h.stop)
 		done := h.done
+		// Transfer ownership under the same lock used to admit callbacks.
+		binary := h.binary
+		h.binary = nil
 		h.mu.Unlock()
+		for socket := range binary {
+			socket.cancel()
+			_ = socket.conn.Close() // interrupt a blocked ping, read or write
+		}
+		defer func() {
+			if err := joinBinary(ctx, binary); err != nil {
+				result = errors.Join(result, err)
+			}
+		}()
 		var connections []*Conn
 		for _, shard := range h.shards {
 			shard.mu.Lock()

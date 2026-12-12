@@ -6,13 +6,15 @@
 # fixture services, secrets, state, and backups are private to this process.
 set -eu
 umask 077
-if [ "$#" -ne 3 ]; then
-    echo "usage: rehearse-release PACKAGE_DIR PTOOL TEST_COMPOSE_FILE" >&2
+if [ "$#" -ne 4 ]; then
+    echo "usage: rehearse-release local|signed PACKAGE_OR_ARCHIVE PTOOL TEST_COMPOSE_FILE" >&2
     exit 2
 fi
-package=$(cd "$1" && pwd)
-ptool=$2
-compose_file=$3
+mode=$1
+package=$2
+ptool=$3
+compose_file=$4
+root=$(cd "$(dirname "$0")/../.." && pwd)
 test -x "$ptool"
 test -f "$compose_file"
 sandbox=$(mktemp -d "${TMPDIR:-/tmp}/proctor-release.XXXXXXXX")
@@ -42,16 +44,51 @@ finish() {
 trap finish EXIT
 trap 'exit 130' HUP INT TERM
 mkdir "$sandbox/installed" "$sandbox/vfs"
-tar -cf "$sandbox/native.tar" -C "$package" .
-tar -xf "$sandbox/native.tar" -C "$sandbox/installed"
+# Authenticate the archive before extraction. Copy to private storage first
+# so the bytes selected for extraction are exactly those we checked.
+trust="$root/deploy/proctor-release.pub"
+openssl pkey -pubin -in "$trust" -outform DER > "$sandbox/public.der"
+openssl dgst -sha256 "$sandbox/public.der" | grep -q '6f3f3af7a1f9ff01cfe5c93f61920990d56f573c54583c7f043e3e1f146b9166$'
+case "$mode" in
+    local)
+        "$ptool" release archive --source "$package" --output "$sandbox/native.tar.gz" --prefix proctor --epoch 0
+        archive="$sandbox/native.tar.gz"
+        ;;
+    signed)
+        name=$(basename "$package")
+        directory=$(dirname "$package")
+        case "$name" in
+            proctor-*-linux-amd64.tar.gz|proctor-*-linux-arm64.tar.gz) ;;
+            *) echo "Expected a Proctor Linux release archive" >&2; exit 2 ;;
+        esac
+        cp "$directory/SHA256SUMS" "$directory/SHA256SUMS.sigstore.json" "$package" "$sandbox/"
+        cosign verify-blob --key "$trust" --insecure-ignore-tlog \
+            --bundle "$sandbox/SHA256SUMS.sigstore.json" "$sandbox/SHA256SUMS"
+        archive="$sandbox/$name"
+        digest=$(openssl dgst -sha256 -r "$archive" | cut -d ' ' -f1)
+        grep -Fxq "$digest  $name" "$sandbox/SHA256SUMS" || {
+            echo "Archive absent from signed checksums or hash mismatch" >&2
+            exit 1
+        }
+        ;;
+    *) echo "Choose local or signed explicitly" >&2; exit 2 ;;
+esac
+tar -xzf "$archive" --strip-components=1 -C "$sandbox/installed"
 cd "$sandbox/installed"
 for example in compose.yaml .env.example proctor.env.example; do
     test -s "deploy/compose/$example"
 done
 test -s deploy/systemd/proctor.service
-openssl pkey -pubin -in deploy/proctor-release.pub -outform DER > "$sandbox/public.der"
-openssl dgst -sha256 "$sandbox/public.der" | grep -q '6f3f3af7a1f9ff01cfe5c93f61920990d56f573c54583c7f043e3e1f146b9166$'
-./proctor version --json | grep -qF "$(sed -n 's/^commit=//p' BUILD_METADATA)"
+cmp "$trust" deploy/proctor-release.pub
+commit=$(sed -n 's/^commit=//p' BUILD_METADATA)
+test -n "$commit"
+if [ "$mode" = signed ]; then
+    test "$commit" = "$(git -C "$root" rev-parse HEAD)" || {
+        echo "Rehearse from the release's source revision" >&2
+        exit 1
+    }
+fi
+./proctor version --json | grep -qF "$commit"
 compose up --detach --wait postgres redis mailpit
 openssl rand -hex 32 > "$sandbox/bootstrap"
 export PROCTOR_SETTINGS_KEY
@@ -111,5 +148,13 @@ configure VFS.Local.Root "$sandbox/restored"
 start_node
 exercise
 stop_node
+# Exercise an actual submission and restore its receipt on two other,
+# test-owned databases. The installed catalog remains untouched.
+(
+    cd "$root/server"
+    PROCTOR_REHEARSAL_POSTGRES_ID="$(compose ps -q postgres)" \
+    PROCTOR_TEST_DATABASE_URL="$PROCTOR_DATABASE" PROCTOR_REHEARSAL_BINARY="$sandbox/installed/proctor" \
+        "${GO:-go}" test -tags=integration -count=1 -run '^TestReleaseExamRestore$' ./integration
+)
 test "$(compose exec -T redis redis-cli GET unrelated:sentinel)" = preserve
 echo "Restored fixtures verified. The unrelated Redis key survived."

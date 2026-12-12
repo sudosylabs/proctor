@@ -54,6 +54,11 @@ import (
 func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 	dataSource := os.Getenv("PROCTOR_TEST_DATABASE_URL")
 	require.NotEmpty(t, dataSource, "PROCTOR_TEST_DATABASE_URL is not set")
+	runDesktopExamAttempt(t, dataSource)
+}
+
+func runDesktopExamAttempt(t *testing.T, dataSource string) *model.ExamSubmission {
+	t.Helper()
 	persistence := openAuthenticationStore(t, dataSource)
 	const origin = "https://proctor.example.edu"
 	build := model.DesktopBuildTuple{
@@ -422,6 +427,10 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 			require.Equal(t, model.ScreenClipFailureAttemptEnded, clip.Failure)
 		}
 	}
+	sealed, err := persistence.ExamSubmission().Get(ctx, receipt.SubmissionID)
+	require.NoError(t, err)
+	require.Equal(t, receipt.ReceiptCode, sealed.ReceiptCode)
+	return sealed
 }
 
 // storePrepared is what Desktop keeps of a prepared preflight.

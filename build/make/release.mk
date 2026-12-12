@@ -84,4 +84,11 @@ clean-dist: ## Remove release output only.
 .PHONY: package-rehearse
 package-rehearse: package-verify ## Exercise a native release and restore a private synthetic installation.
 	$(GO) build $(GOFLAGS) -o "$(abspath $(PACKAGE_DIR)).ptool" ./server/cmd/ptool
-	@"$(ROOT_DIR)/build/scripts/rehearse-release" "$(abspath $(PACKAGE_DIR))" "$(abspath $(PACKAGE_DIR)).ptool" "$(SERVER_DIR)/compose.yaml"
+	@"$(ROOT_DIR)/build/scripts/rehearse-release" local "$(abspath $(PACKAGE_DIR))" "$(abspath $(PACKAGE_DIR)).ptool" "$(SERVER_DIR)/compose.yaml"
+
+.PHONY: release-rehearse
+release-rehearse: ## Rehearse a signed Linux archive and restore at its source revision.
+	@test -f "$(RELEASE_ARCHIVE)" || { echo "Set RELEASE_ARCHIVE to the native Linux release archive" >&2; exit 2; }
+	@mkdir -p "$(BUILD_DIR)/bin"
+	$(GO) build $(GOFLAGS) -o "$(BUILD_DIR)/bin/rehearsal-ptool" ./server/cmd/ptool
+	@"$(ROOT_DIR)/build/scripts/rehearse-release" signed "$(abspath $(RELEASE_ARCHIVE))" "$(BUILD_DIR)/bin/rehearsal-ptool" "$(SERVER_DIR)/compose.yaml"

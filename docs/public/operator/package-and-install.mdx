@@ -41,15 +41,29 @@ any checkout into a supported release.
 
 ## Rehearse a local package
 
-From a clean source checkout with Docker Compose available, run
-`make package-rehearse PACKAGE_DIR="$(mktemp -d)/proctor"`. This builds a
-native package, extracts it into a private directory and checks its bundled
-trust anchor and build identity. The fixture client creates 15 synthetic
-accounts and schedules four Exams over loopback. The rehearsal stops the
-node, backs up PostgreSQL and local files, then checks the restored fixtures
-with a new database, storage root and Redis namespace. It checks an unrelated
-Redis key before removing the temporary services. For signed releases,
-verify the signed manifest separately before running any executable.
+Use a clean checkout with Docker Compose and OpenSSL. For a local build run
+`make package-rehearse PACKAGE_DIR="$(mktemp -d)/proctor"`. This prepares
+a native archive and checks the bundled trust anchor and build identity.
+
+To exercise the exact signed archive on a matching Linux host, install
+Cosign and check out the trusted source revision for the release. Put
+`SHA256SUMS` and `SHA256SUMS.sigstore.json` beside the archive and run
+`make release-rehearse RELEASE_ARCHIVE=/path/to/proctor-VERSION-linux-amd64.tar.gz`.
+The rehearsal verifies the manifest against the pinned key, checks the
+selected file before extraction and compares the build commit with the checkout.
+
+Both paths start an isolated installation. The fixture client creates 15
+synthetic accounts and schedules four Exams over loopback. The rehearsal
+stops the node, backs up PostgreSQL and local files, then checks the restored
+fixtures with a new database, storage root and Redis namespace. It checks
+that an unrelated Redis key survived.
+
+A separate pair of private databases exercises the packaged migrator and
+the application services at that revision. A synthetic Desktop completes a
+recorded Attempt. The test restores the database dump and compares the
+sealed Submission, including the receipt and manifest digest. This fixture
+uses the test server's Desktop catalog. The release catalog stays intact.
+Qualify real Desktop admission separately with a verified build.
 
 ## Verify a release you received
 

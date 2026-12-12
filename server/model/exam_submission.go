@@ -510,15 +510,20 @@ func sealUnresolvedAttempt(
 	}
 
 	at = TimeUTC(at)
-	if at.IsZero() || at.Before(attempt.UpdatedAt) || at.Before(participation.StartedAt) || at.Before(connection.OpenedAt) ||
-		(participation.State == AttemptParticipationEnded && at.Before(participation.UpdatedAt)) {
+	// A delayed worker may have persisted an earlier loss after the
+	// automatic receipt was prepared. Its observation predates the seal.
+	priorLoss := endReason == AttemptParticipationEndSittingClosed &&
+		participation.EndReason == AttemptParticipationEndLeaseExpired && participation.LeaseExpiresAt.Before(at)
+	if at.IsZero() || at.Before(participation.StartedAt) || at.Before(connection.OpenedAt) ||
+		(!priorLoss && (at.Before(attempt.UpdatedAt) ||
+			(participation.State == AttemptParticipationEnded && at.Before(participation.UpdatedAt)))) {
 		return invalidModelError("sealUnresolvedAttempt", "exam_submission", "", "invalid terminal Exam Submission time", "")
 	}
 
 	// A genuine renewal can commit while the manager waits for final
 	// settlement. Keep the receipt at its admission instant but never close
 	// the active episode before its last accepted renewal.
-	terminalAt := laterTime(participation.UpdatedAt, at)
+	terminalAt := laterTime(attempt.UpdatedAt, laterTime(participation.UpdatedAt, at))
 	attemptCandidate, participationCandidate, connectionCandidate := *attempt, *participation, *connection
 	attemptCandidate.State = ExamAttemptSubmitted
 	attemptCandidate.SubmittedAt = OptionalTimeFrom(at)

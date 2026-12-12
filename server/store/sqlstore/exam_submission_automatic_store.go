@@ -160,7 +160,7 @@ type automaticExamSubmissionRow struct {
 	AttemptSubmittedAt  sql.NullTime   `db:"attempt_submitted_at"`
 	AttemptRevision     int64          `db:"attempt_revision"`
 	SittingState        string         `db:"sitting_state"`
-	ScheduledEndAt      time.Time      `db:"scheduled_end_at"`
+	SittingEndAt        time.Time      `db:"sitting_end_at"`
 	WorkspaceCursor     int64          `db:"workspace_cursor"`
 	ParticipationState  string         `db:"participation_state"`
 	RenewalSequence     int64          `db:"renewal_sequence"`
@@ -309,16 +309,16 @@ func sealAutomaticExamSubmission(
 		return nil, invalidPersistedState("exam_submission_manifest", "value", err)
 	}
 
-	attempt, participation, connection, err := row.domain(target)
+	sealAt := model.TimeUTC(input.AuditAt)
+	if sealAt.After(databaseNow) {
+		return nil, store.NewErrConflict("exam_submission", "seal_time", nil)
+	}
+	attempt, participation, connection, err := row.resolveSealEpisode(ctx, tx, target, sealAt)
 	if err != nil {
 		return nil, err
 	}
 
 	beforeParticipation, beforeConnection := participation.State, connection.State
-	sealAt := model.TimeUTC(input.AuditAt)
-	if sealAt.After(databaseNow) {
-		return nil, store.NewErrConflict("exam_submission", "seal_time", nil)
-	}
 	if err = model.SealExamAttemptForSittingClose(attempt, participation, connection, sealAt); err != nil {
 		return nil, store.NewErrConflict("exam_attempt", "exam_attempt_state", err)
 	}
@@ -395,7 +395,7 @@ func sealAutomaticExamSubmission(
 		return nil, err
 	}
 
-	return automaticExamSubmissionSealResult(outcome, beforeConnection == model.AttemptConnectionOpen)
+	return automaticExamSubmissionSealResult(outcome, row.ConnectionState == string(model.AttemptConnectionOpen))
 }
 
 // automaticExamSubmissionSealable reports whether the locked attempt is an
@@ -536,13 +536,21 @@ func lockAutomaticExamSubmission(
 	attemptID model.ExamAttemptID,
 ) (automaticExamSubmissionRow, error) {
 	var row automaticExamSubmissionRow
+	// Read the latest generation only after serializing with an in-flight
+	// expiry. The worker takes the same sitting-before-attempt lock order.
+	if _, err := tx.Exec(ctx, `SELECT s.id `+attemptSittingFrom+` WHERE a.id = ? FOR SHARE OF s`, attemptID.String()); err != nil {
+		return row, fmt.Errorf("lock sitting for terminal submission: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT id FROM exam_attempts WHERE id = ? FOR UPDATE`, attemptID.String()); err != nil {
+		return row, fmt.Errorf("lock attempt for terminal submission: %w", err)
+	}
 	err := tx.Get(ctx, &row, `SELECT a.exam_id, a.exam_sitting_id, s.class_id, e.academic_unit_id,
 			a.candidate_user_id AS candidate_id, a.id AS attempt_id, w.id AS workspace_id,
 			s.exam_revision_id AS current_revision_id, p.id AS participation_id, p.generation,
 			c.id AS connection_id, a.admission_revision_id, a.state AS attempt_state,
 			a.created_at AS attempt_created_at, a.updated_at AS attempt_updated_at,
 			a.submitted_at AS attempt_submitted_at, a.revision AS attempt_revision,
-			s.state AS sitting_state, s.scheduled_end_at, w.cursor AS workspace_cursor,
+			s.state AS sitting_state, `+effectiveSittingEnd+` AS sitting_end_at, w.cursor AS workspace_cursor,
 			p.state AS participation_state, p.renewal_sequence, p.continuity_credential_hash,
 			p.started_at AS participation_started_at, p.updated_at AS participation_updated_at,
 			p.lease_expires_at, p.ended_at AS participation_ended_at,
@@ -572,7 +580,7 @@ func lockAutomaticExamSubmission(
 			LIMIT 1
 		) c ON true
 		WHERE a.id = ?
-		FOR UPDATE OF a, s, w, p, c
+		FOR UPDATE OF a, w, p, c
 		FOR SHARE OF e, r`, attemptID.String())
 	if err != nil {
 		return row, translateError("exam_attempt", attemptID.String(), err)
@@ -666,6 +674,46 @@ func lockAutomaticExamSubmissionIntegrity(
 	}
 
 	return result, nil
+}
+
+// resolveSealEpisode runs with the sitting, attempt and current episode
+// locked. Only a genuine lapse before both the admission and sitting cutoff
+// is a loss. A worker that already ended this generation owns its cause.
+func (row automaticExamSubmissionRow) resolveSealEpisode(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	target store.ExamSubmissionAutomaticSealTarget,
+	sealAt time.Time,
+) (*model.ExamAttempt, *model.AttemptParticipation, *model.AttemptConnection, error) {
+	attempt, participation, connection, err := row.domain(target)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if participation.State != model.AttemptParticipationActive ||
+		!participation.LeaseExpiresAt.Before(row.SittingEndAt) || !participation.LeaseExpiresAt.Before(sealAt) {
+		return attempt, participation, connection, nil
+	}
+
+	// Both effects share the command's single new revision. Record the
+	// suspension against that revision without publishing a transient
+	// suspended state or consuming an extra manager revision.
+	suspended := *attempt
+	change, err := buildParticipationExpiry(&store.ExamAttemptParticipationExpiry{
+		AttemptID: attempt.ID, ParticipationID: participation.ID, Generation: participation.Generation,
+		FlagID: model.NewIntegrityFlagID(), EvidenceID: model.NewIntegrityEvidenceID(), SuspensionID: model.NewAttemptSuspensionID(),
+	}, &suspended, participation, sealAt)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if connection.State == model.AttemptConnectionOpen {
+		if err = connection.Close(model.AttemptConnectionCloseLeaseExpired, sealAt); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	if err = persistParticipationLoss(ctx, tx, change); err != nil {
+		return nil, nil, nil, err
+	}
+	return attempt, participation, connection, nil
 }
 
 func (row automaticExamSubmissionRow) domain(

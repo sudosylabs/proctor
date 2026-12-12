@@ -346,6 +346,7 @@ func TestExamSubmissionStore(t *testing.T, ss store.Store, submissions store.Exa
 	testExamSubmissionAccessFences(t, ctx, ss, submissions)
 	testExamCorrectionAcknowledgement(t, ctx, ss, submissions)
 	testManagerEndedExamSubmission(t, ctx, ss, submissions)
+	testSubmissionParticipationExpiry(t, ctx, ss, submissions)
 	testEnvironmentChangesBeforeTheSeal(t, ctx, ss, submissions, probes...)
 	testAutomaticExamSubmissionSealing(t, ctx, ss, submissions, probes...)
 

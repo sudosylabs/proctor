@@ -491,7 +491,7 @@ func expireParticipation(
 	if err != nil {
 		return nil, err
 	}
-	if err = persistParticipationExpiry(ctx, tx, input, row, change); err != nil {
+	if err = persistParticipationExpiry(ctx, tx, row.AttemptRevision, change); err != nil {
 		return nil, err
 	}
 
@@ -561,10 +561,21 @@ func prepareParticipationExpiry(
 	if err != nil {
 		return change, err
 	}
-	if err = attempt.Suspend(row.DatabaseNow); err != nil {
+	return buildParticipationExpiry(input, attempt, participation, model.TimeUTC(databaseNow))
+}
+
+func buildParticipationExpiry(
+	input *store.ExamAttemptParticipationExpiry,
+	attempt *model.ExamAttempt,
+	participation *model.AttemptParticipation,
+	recordedAt time.Time,
+) (participationExpiryChange, error) {
+	var change participationExpiryChange
+	var err error
+	if err = attempt.Suspend(recordedAt); err != nil {
 		return change, fmt.Errorf("suspend Exam Attempt: %w", err)
 	}
-	if err = participation.End(model.AttemptParticipationEndLeaseExpired, row.DatabaseNow); err != nil {
+	if err = participation.End(model.AttemptParticipationEndLeaseExpired, recordedAt); err != nil {
 		return change, fmt.Errorf("end expired Attempt Participation: %w", err)
 	}
 
@@ -574,7 +585,7 @@ func prepareParticipationExpiry(
 		input.AttemptID,
 		input.Generation,
 		model.IntegrityPolicyConnectionLoss,
-		row.DatabaseNow,
+		recordedAt,
 	); err != nil {
 		return change, err
 	}
@@ -585,8 +596,8 @@ func prepareParticipationExpiry(
 		input.ParticipationID,
 		input.FlagID,
 		input.Generation,
-		row.LeaseExpiresAt,
-		row.DatabaseNow,
+		participation.LeaseExpiresAt,
+		recordedAt,
 	); err != nil {
 		return change, err
 	}
@@ -598,7 +609,7 @@ func prepareParticipationExpiry(
 		input.FlagID,
 		input.Generation,
 		model.IntegrityPolicyConnectionLoss,
-		row.DatabaseNow,
+		recordedAt,
 	); err != nil {
 		return change, err
 	}
@@ -647,16 +658,21 @@ func endParticipation(
 func persistParticipationExpiry(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
-	input *store.ExamAttemptParticipationExpiry,
-	row participationExpiryLockRow,
+	priorRevision int64,
 	change participationExpiryChange,
 ) error {
-	attempt, participation, flag, evidence, suspension := change.attempt, change.participation, change.flag, change.evidence, change.suspension
-	if err := persistPolicySuspendedAttempt(ctx, tx, attempt, row.AttemptRevision); err != nil {
+	if err := persistPolicySuspendedAttempt(ctx, tx, change.attempt, priorRevision); err != nil {
 		return err
 	}
+	return persistParticipationLoss(ctx, tx, change)
+}
 
-	if err := endParticipation(ctx, tx, participation, model.DeliveryClosedParticipation, row.LeaseExpiresAt); err != nil {
+// The expiry worker and a terminal command use the same end fence, event,
+// delivery cutoff and integrity records. The attempt row is written once
+// by the caller, suspended for the worker or submitted for a terminal seal.
+func persistParticipationLoss(ctx context.Context, tx *sqlxTxWrapper, change participationExpiryChange) error {
+	attempt, participation, flag, evidence, suspension := change.attempt, change.participation, change.flag, change.evidence, change.suspension
+	if err := endParticipation(ctx, tx, participation, model.DeliveryClosedParticipation, participation.LeaseExpiresAt); err != nil {
 		return err
 	}
 
@@ -664,7 +680,7 @@ func persistParticipationExpiry(
 		SET state = 'closed', closed_at = ?, close_reason = 'lease_expired'
 		WHERE exam_attempt_id = ?
 			AND participation_id = ?
-			AND state = 'open'`, row.DatabaseNow, input.AttemptID.String(), input.ParticipationID.String()); err != nil {
+			AND state = 'open'`, participation.EndedAt.Time, attempt.ID.String(), participation.ID.String()); err != nil {
 		return fmt.Errorf("close expired Attempt Connection: %w", err)
 	}
 

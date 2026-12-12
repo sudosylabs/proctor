@@ -99,7 +99,7 @@ func (s *SQLExamSubmissionStore) PrepareManagerEnd(ctx context.Context,
 
 		if !model.ExamAttemptState(row.AttemptState).IsUnresolved() ||
 			(row.SittingState != string(model.ExamSittingOpen) && row.SittingState != string(model.ExamSittingPaused)) ||
-			!sealAt.Before(row.ScheduledEndAt) {
+			!sealAt.Before(row.SittingEndAt) {
 			return nil, store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
 		}
 
@@ -240,7 +240,7 @@ func endExamAttemptByManager(
 	}
 
 	databaseNow = model.TimeUTC(databaseNow)
-	if sealAt.After(databaseNow) || !databaseNow.Before(row.ScheduledEndAt) {
+	if sealAt.After(databaseNow) || !databaseNow.Before(row.SittingEndAt) {
 		return zero, store.NewErrConflict("exam_sitting", "exam_sitting_deadline_reached", nil)
 	}
 
@@ -293,7 +293,7 @@ func endExamAttemptByManager(
 		return zero, invalidPersistedState("exam_submission_manifest", "value", err)
 	}
 
-	attempt, participation, connection, err := row.domain(target)
+	attempt, participation, connection, err := row.resolveSealEpisode(ctx, tx, target, sealAt)
 	if err != nil {
 		return zero, err
 	}
@@ -356,7 +356,7 @@ func endExamAttemptByManager(
 	if err = bindAssistantDigest(ctx, tx, &outcome); err != nil {
 		return zero, err
 	}
-	outcome.ConnectionClosed = beforeConnection == model.AttemptConnectionOpen
+	outcome.ConnectionClosed = row.ConnectionState == string(model.AttemptConnectionOpen)
 	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
 		examSubmissionAudit(outcome, false, ""),
 	); err != nil {

@@ -10,6 +10,7 @@
 package sqlstore
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/job"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/settings"
@@ -252,4 +254,25 @@ func TestSettingsDataKeyFinishWaitsForOldLiveNodesUsingDatabaseClock(t *testing.
 	require.Len(t, live, 1)
 	require.Equal(t, store.SettingsNodeOffline, live[0].State)
 	require.NoError(t, persistence.FinishSettingsDataKey(ctx, rotation))
+}
+
+func completeSettingsRekey(t *testing.T, db *SQLStore, descriptor job.Descriptor) json.RawMessage {
+	t.Helper()
+	ctx := t.Context()
+	token, err := model.NewJobClaimToken()
+	require.NoError(t, err)
+	claim, err := db.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{descriptor.Type}, NodeID: "settings-rekey", ClaimToken: token, LeaseDuration: time.Minute})
+	require.NoError(t, err)
+	execution := job.NewExecution(claim.Job, claim.Attempt, func(ctx context.Context, value job.CheckpointValue) error {
+		_, checkpointErr := db.Job().Checkpoint(ctx, &store.JobCheckpoint{
+			AttemptID: claim.Attempt.ID, ClaimToken: token, Progress: value.Progress, Checkpoint: value.Document,
+		})
+		return checkpointErr
+	}, nil)
+	outcome := descriptor.Handler.Run(ctx, execution)
+	require.Equal(t, job.OutcomeSucceeded, outcome.Kind, "%v", outcome.Err)
+	result := outcome.Result
+	_, err = db.Job().Complete(ctx, &store.JobCompletion{AttemptID: claim.Attempt.ID, ClaimToken: token, Kind: store.JobCompletionSucceeded, Result: result})
+	require.NoError(t, err)
+	return result
 }

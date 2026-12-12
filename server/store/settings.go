@@ -62,7 +62,7 @@ type SettingsSave struct {
 	// Ring opens submitted Authentication or Mail documents for the
 	// transactional key usage check. It is never persisted with the change.
 	Ring *settings.SettingsSealer `json:"-"`
-	// RetiringMFAKeyID requires a successful rekey proof for this fallback.
+	// RetiringMFAKeyID names the fallback to remove after a proven rekey and a live usage check.
 	RetiringMFAKeyID  string
 	PendingID         string
 	Category          string

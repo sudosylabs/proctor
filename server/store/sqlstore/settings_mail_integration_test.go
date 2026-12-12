@@ -17,7 +17,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/sudosylabs/proctor/server/app/job"
 	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/mail"
 	"github.com/sudosylabs/proctor/server/config"
@@ -248,25 +247,11 @@ func (r mailRotation) startRekey(t *testing.T) {
 
 func (r mailRotation) completeRekey(t *testing.T) {
 	t.Helper()
-	ctx, db := t.Context(), r.db
-	token := clusteredMailRekeyClaimToken(t)
-	claim, err := db.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{model.JobTypeMailRekey}, NodeID: "mail-proof", ClaimToken: token, LeaseDuration: time.Minute})
-	require.NoError(t, err)
-	execution := job.NewExecution(claim.Job, claim.Attempt, func(ctx context.Context, value job.CheckpointValue) error {
-		_, checkpointErr := db.Job().Checkpoint(ctx, &store.JobCheckpoint{
-			AttemptID: claim.Attempt.ID, ClaimToken: token, Progress: value.Progress, Checkpoint: value.Document,
-		})
-		return checkpointErr
-	}, nil)
-	outcome := jobs.NewMailRekey(db.Mail(), r.primary).Descriptor.Handler.Run(ctx, execution)
-	require.Equal(t, job.OutcomeSucceeded, outcome.Kind, "%v", outcome.Err)
-	result := outcome.Result
+	result := completeSettingsRekey(t, r.db, jobs.NewMailRekey(r.db.Mail(), r.primary).Descriptor)
 	proof, err := mail.DecodeRekeyResult(result)
 	require.NoError(t, err)
 	require.True(t, proof.RetirementSafe)
 	require.Zero(t, proof.NonPrimaryReferences)
-	_, err = db.Job().Complete(ctx, &store.JobCompletion{AttemptID: claim.Attempt.ID, ClaimToken: token, Kind: store.JobCompletionSucceeded, Result: result})
-	require.NoError(t, err)
 }
 
 func TestMailSettingsMovePrimaryOnlyAfterRekeyProof(t *testing.T) {

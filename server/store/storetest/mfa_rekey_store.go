@@ -43,7 +43,7 @@ func testMFARekeyStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.Empty(t, state.RequiredPrimaryKeyID)
 
-	first := mfaRekeyStartFixture(t, ctx, ss, operator, institution, mfaRekeyFixturePrimary, mfaRekeyFixtureRetiring)
+	first := MFARekeyStartFixture(t, ctx, ss, operator, institution, mfaRekeyFixturePrimary, mfaRekeyFixtureRetiring)
 	started, err := ss.MFA().StartRekey(ctx, first)
 	require.NoError(t, err)
 	require.Equal(t, store.MFARekeyOperation{JobID: first.Job.ID, PrimaryKeyID: first.PrimaryKeyID,
@@ -54,7 +54,7 @@ func testMFARekeyStore(t *testing.T, ss store.Store) {
 	require.Equal(t, mfaRekeyFixturePrimary, state.RequiredPrimaryKeyID)
 	require.Equal(t, first.Job.ID, state.ActiveRekeyJobID)
 
-	concurrent := mfaRekeyStartFixture(t, ctx, ss, operator, institution, mfaRekeyFixtureNext, mfaRekeyFixturePrimary)
+	concurrent := MFARekeyStartFixture(t, ctx, ss, operator, institution, mfaRekeyFixtureNext, mfaRekeyFixturePrimary)
 	_, err = ss.MFA().StartRekey(ctx, concurrent)
 	require.True(t, store.IsConflict(err), "a second rekey while one is queued: error = %v", err)
 	assertRekeyAttemptPending(t, ctx, ss, concurrent.AuditEventID)
@@ -86,13 +86,13 @@ func testMFARekeyStore(t *testing.T, ss store.Store) {
 
 	// A failed rekey proves nothing: the fence may not move to another primary.
 	completeMFARekeyJob(t, ctx, ss, first.Job.ID, store.JobCompletionPermanentFailure, nil)
-	unproven := mfaRekeyStartFixture(t, ctx, ss, operator, institution, mfaRekeyFixtureNext, mfaRekeyFixturePrimary)
+	unproven := MFARekeyStartFixture(t, ctx, ss, operator, institution, mfaRekeyFixtureNext, mfaRekeyFixturePrimary)
 	_, err = ss.MFA().StartRekey(ctx, unproven)
 	require.True(t, store.IsConflict(err), "promotion after a failed rekey: error = %v", err)
 	assertRekeyAttemptPending(t, ctx, ss, unproven.AuditEventID)
 
 	// Rerunning with the same primary is always allowed and can prove it.
-	rerun := mfaRekeyStartFixture(t, ctx, ss, operator, institution, mfaRekeyFixturePrimary, mfaRekeyFixtureRetiring)
+	rerun := MFARekeyStartFixture(t, ctx, ss, operator, institution, mfaRekeyFixturePrimary, mfaRekeyFixtureRetiring)
 	_, err = ss.MFA().StartRekey(ctx, rerun)
 	require.NoError(t, err)
 	_, err = ss.MFA().ReplaceRekeyTarget(ctx, replacement)
@@ -114,7 +114,7 @@ func testMFARekeyStore(t *testing.T, ss store.Store) {
 		sealedWithPrimary = usage.Credentials
 	}
 	require.GreaterOrEqual(t, sealedWithPrimary, int64(2))
-	next := mfaRekeyStartFixture(t, ctx, ss, operator, institution, mfaRekeyFixtureNext, mfaRekeyFixturePrimary)
+	next := MFARekeyStartFixture(t, ctx, ss, operator, institution, mfaRekeyFixtureNext, mfaRekeyFixturePrimary)
 	_, err = ss.MFA().StartRekey(ctx, next)
 	require.NoError(t, err, "promotion after a proven rekey")
 	page, err = ss.MFA().ListRekeyTargets(ctx, &store.MFARekeyTargetPageRequest{JobID: next.Job.ID, PrimaryKeyID: next.PrimaryKeyID, Limit: 1})
@@ -174,7 +174,8 @@ func assertRekeyAttemptPending(t *testing.T, ctx context.Context, ss store.Store
 	require.Equal(t, model.AuditStatusAttempt, event.Status)
 }
 
-func mfaRekeyStartFixture(t *testing.T, ctx context.Context, ss store.Store, user *model.User, institution *model.Institution, primaryKeyID, retiringKeyID string) *store.MFARekeyStart {
+// MFARekeyStartFixture prepares an audited rekey of the indicated key pair.
+func MFARekeyStartFixture(t *testing.T, ctx context.Context, ss store.Store, user *model.User, institution *model.Institution, primaryKeyID, retiringKeyID string) *store.MFARekeyStart {
 	t.Helper()
 	input := newMFARekeyStartFixture(t, primaryKeyID, retiringKeyID, DatabaseNow(t, ss))
 	attempt, err := ss.Audit().Save(ctx, &model.AuditEvent{ActorID: user.ID, Action: string(model.ActionMFARekey),

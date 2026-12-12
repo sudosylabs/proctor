@@ -20,7 +20,7 @@ import (
 )
 
 // RotateMFAKey lets a host operator promote a generated primary or retire
-// just the fallback named in a completed rekey proof. The secrets stay inside
+// an unused fallback after a proven rekey. The secrets stay inside
 // the configuration service. The settings revision and operator audit commit
 // together with the new primary fence.
 func (s *Service) RotateMFAKey(ctx context.Context, inv invocation.Invocation, retire string) (store.SettingsCategory, error) {

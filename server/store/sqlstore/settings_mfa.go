@@ -59,9 +59,10 @@ func guardMFASettings(ctx context.Context, tx *sqlxTxWrapper, ring *settings.Set
 		if decodeStrictRekeyDocument(json.RawMessage(job.Command), &command) != nil {
 			return store.NewErrConflict("settings", "MFA key in use", nil)
 		}
-		proved := completedMFARekeyProves(job, fence.Required.String)
-		if (retire != "" && (!proved || command.RetiringKeyID != retire)) ||
-			(!proved && (keys.PrimaryKeyID() != fence.Required.String || !keys.HasKey(command.RetiringKeyID))) {
+		// The proof establishes the current primary. CoveredBy checks all
+		// live references under this lock, including older fallback keys.
+		if !completedMFARekeyProves(job, fence.Required.String) &&
+			(retire != "" || keys.PrimaryKeyID() != fence.Required.String || !keys.HasKey(command.RetiringKeyID)) {
 			return store.NewErrConflict("settings", "MFA key in use", nil)
 		}
 	}

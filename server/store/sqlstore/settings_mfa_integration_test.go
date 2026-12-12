@@ -11,16 +11,19 @@ package sqlstore
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/secretseal"
 	"github.com/sudosylabs/proctor/server/settings"
 	"github.com/sudosylabs/proctor/server/settings/runtime"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/storetest"
 )
 
 func TestSettingsRefuseToRetireAKeyNeededByNewEnrollment(t *testing.T) {
@@ -110,4 +113,79 @@ func raceMFASettingsAndEnrollment(t *testing.T, saveFirst bool) {
 	require.NoError(t, err)
 	require.True(t, state.CoveredBy(persisted.HasKey))
 	require.Equal(t, !saveFirst, persisted.HasKey(old.PrimaryKeyID()))
+}
+
+func TestRetireMFAFallbackAfterAnotherRotation(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := openTestStore(t)
+	resetTestStore(t, db)
+	institution, err := db.SeedInstitution(ctx, &model.Institution{Name: "mfa-rotation", DisplayName: "MFA Rotation"})
+	require.NoError(t, err)
+	user := saveIntegrationUser(t, ctx, db, &model.User{Username: "mfa-rotate", Email: "mfa-rotate@example.edu"})
+	seed := newSettingsSeed(t)
+	_, err = db.Settings().Seed(ctx, seed)
+	require.NoError(t, err)
+	copies, err := db.Settings().ListKeys(ctx)
+	require.NoError(t, err)
+	ring, err := store.OpenSettingsKeyRing(copies, seed.WrappingKey)
+	require.NoError(t, err)
+	initial, err := runtime.Load(ctx, db.Settings(), ring)
+	require.NoError(t, err)
+	cfg := initial.Config.Clone()
+	mfa := &cfg.Authentication.MFA
+	save := func(retire string) {
+		t.Helper()
+		value, sealErr := ring.SealCategory("Authentication", cfg)
+		require.NoError(t, sealErr)
+		revs := readSettingsRevisions(t, db.Settings())
+		_, saveErr := db.Settings().Save(ctx, &store.SettingsSave{
+			Category: "Authentication", Ring: ring, Value: value, ExpectedRevision: revs["Authentication"], ExpectedRevisions: revs,
+			Author:       store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: seed.OSUser},
+			ChangedPaths: []string{"Authentication.MFA.DecryptionKeys"}, RetiringMFAKeyID: retire,
+		})
+		require.NoError(t, saveErr)
+	}
+	first, err := secretseal.NewMFASealer(*mfa)
+	require.NoError(t, err)
+	secret, err := first.Seal(secretseal.Binding{Purpose: jobs.MFASealingPurpose, Owner: user.ID.String()}, []byte("synthetic secret"))
+	require.NoError(t, err)
+	document, err := json.Marshal(secret)
+	require.NoError(t, err)
+	now := storetest.DatabaseNow(t, db)
+	_, err = db.SeedPendingMFA(ctx, &model.MFACredential{UserID: user.ID, State: model.MFAStatePending,
+		EncryptedSecret: string(document), EncryptionKeyID: first.PrimaryKeyID(), CreatedAt: now,
+		PendingExpiresAt: model.OptionalTimeFrom(now.Add(10 * time.Minute))})
+	require.NoError(t, err)
+	rotate := func(previous *secretseal.Sealer) *secretseal.Sealer {
+		t.Helper()
+		mfa.DecryptionKeys = append(mfa.DecryptionKeys, mfa.EncryptionKey)
+		key, keyErr := settings.GenerateSettingsSecret()
+		require.NoError(t, keyErr)
+		mfa.EncryptionKey = key
+		save("")
+		next, openErr := secretseal.NewMFASealer(*mfa)
+		require.NoError(t, openErr)
+		start := storetest.MFARekeyStartFixture(t, ctx, db, user, institution, next.PrimaryKeyID(), previous.PrimaryKeyID())
+		_, startErr := db.MFA().StartRekey(ctx, start)
+		require.NoError(t, startErr)
+		result := completeSettingsRekey(t, db, jobs.NewMFARekey(db.MFA(), next).Descriptor)
+		proof, proofErr := jobs.DecodeMFARekeyResult(result)
+		require.NoError(t, proofErr)
+		require.True(t, proof.RetirementSafe)
+		require.Equal(t, int64(1), proof.Resealed)
+		return next
+	}
+	second := rotate(first)
+	third := rotate(second)
+	for _, fallback := range []*secretseal.Sealer{first, second} {
+		mfa.DecryptionKeys = mfa.DecryptionKeys[1:]
+		save(fallback.PrimaryKeyID())
+	}
+	final, err := runtime.Load(ctx, db.Settings(), ring)
+	require.NoError(t, err)
+	require.Empty(t, final.Config.Authentication.MFA.DecryptionKeys)
+	credential, err := db.MFA().GetByUser(ctx, user.ID)
+	require.NoError(t, err)
+	require.Equal(t, third.PrimaryKeyID(), credential.EncryptionKeyID)
 }

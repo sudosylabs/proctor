@@ -85,7 +85,9 @@ paths in the settings history and audit.
    `retiring_references: 0` and `retirement_safe: true`, and
    `GET /api/v1/mfa/keys` must list only the new key under `active`. Only then
    run `proctor keys rotate-mfa --retire <old-key-id>` on a host. This
-   removes only the named fallback after checking the matching proof.
+   removes only the named fallback. You can also retire an older fallback
+   this way. Proctor checks the completed rekey for the current primary
+   and verifies that no live credential still needs the key being removed.
    Verify the new settings revision on every node.
 
 Proctor refuses a second rekey while one is queued or running. The fence moves

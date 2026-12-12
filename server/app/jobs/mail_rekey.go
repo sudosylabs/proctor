@@ -77,6 +77,10 @@ func (h mailRekeyHandler) Run(ctx context.Context, execution job.Execution) job.
 		return job.PermanentFailure("mail.rekey.invariant_failed", errors.New("mail rekey progress exceeds its bound"))
 	}
 
+	// A late fallback write can sort before the saved cursor. Start each
+	// attempt at the beginning of the remaining non-primary rows. Already
+	// reencrypted rows leave that set, so progress counts survive retries.
+	checkpoint.AfterKind, checkpoint.AfterID = "", ""
 	progressTotal := checkpoint.Processed + initialProof.NonPrimaryReferences
 	for {
 		page, listErr := h.mail.ListRekeyTargets(ctx, &store.MailRekeyTargetPageRequest{
@@ -109,7 +113,11 @@ func (h mailRekeyHandler) Run(ctx context.Context, execution job.Execution) job.
 			}
 
 			checkpoint.AfterKind, checkpoint.AfterID = target.Kind, target.ID
+			if checkpoint.Processed == math.MaxInt64 {
+				return job.PermanentFailure("mail.rekey.invariant_failed", errors.New("mail rekey progress exceeds its bound"))
+			}
 			checkpoint.Processed++
+			progressTotal = max(progressTotal, checkpoint.Processed)
 			if applied {
 				checkpoint.Reencrypted++
 			}

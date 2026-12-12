@@ -104,9 +104,11 @@ again under the same node identity. This doesn't use up the Job's failure
 budget, and a node with the new primary finishes the work.
 
 For the next rotation, PostgreSQL checks the last rekey proof and the keys
-still in use before accepting another primary. A committed promotion takes
-effect for new writes immediately. A node still using the old primary must
-reload before it can store new encrypted mail.
+still in use before accepting another primary. During reload a node can
+still seal a receipt with the previous primary while it remains in the ring.
+Retirement waits for in-flight writes and checks the live references again.
+If a late write prevents retirement, confirm every node has reloaded and
+run the rekey Job again before removing the old key.
 
 Back up the key ring together with the database it protects, as described in
 [Back up and restore Proctor](./backup-restore-and-upgrade.mdx).

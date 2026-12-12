@@ -17,6 +17,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/job"
+	"github.com/sudosylabs/proctor/server/app/jobs"
+	"github.com/sudosylabs/proctor/server/app/mail"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/secretseal"
@@ -190,9 +193,15 @@ func promoteMailKey(t *testing.T) mailRotation {
 	resetTestStore(t, db)
 	institution, err := db.SeedInstitution(ctx, &model.Institution{Name: "mail-proof", DisplayName: "Mail Proof"})
 	require.NoError(t, err)
+	return promoteMailKeyFor(t, db, institution)
+}
+
+func promoteMailKeyFor(t *testing.T, db *SQLStore, institution *model.Institution) mailRotation {
+	t.Helper()
+	ctx := t.Context()
 	user := saveIntegrationUser(t, ctx, db, &model.User{Username: "mail-proof", Email: "mail-proof@example.edu"})
 	seed := newSettingsSeed(t)
-	_, err = db.Settings().Seed(ctx, seed)
+	_, err := db.Settings().Seed(ctx, seed)
 	require.NoError(t, err)
 	copies, err := db.Settings().ListKeys(ctx)
 	require.NoError(t, err)
@@ -223,6 +232,7 @@ func promoteMailKey(t *testing.T) mailRotation {
 		})
 		return saveErr
 	}
+	require.NoError(t, save(), "enable mail with the original primary")
 	primary := promote()
 	require.NoError(t, save())
 	return mailRotation{db: db, seed: seed, user: user, institution: institution, cfg: &cfg,
@@ -238,19 +248,23 @@ func (r mailRotation) startRekey(t *testing.T) {
 
 func (r mailRotation) completeRekey(t *testing.T) {
 	t.Helper()
-	ctx, db, primary, old := t.Context(), r.db, r.primary, r.old
+	ctx, db := t.Context(), r.db
 	token := clusteredMailRekeyClaimToken(t)
 	claim, err := db.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{model.JobTypeMailRekey}, NodeID: "mail-proof", ClaimToken: token, LeaseDuration: time.Minute})
 	require.NoError(t, err)
-	proof, err := db.Mail().ProveRekey(ctx, &store.MailRekeyProofRequest{JobID: claim.Job.ID, PrimaryKeyID: primary.PrimaryKeyID(), RetiringKeyID: old.PrimaryKeyID()})
+	execution := job.NewExecution(claim.Job, claim.Attempt, func(ctx context.Context, value job.CheckpointValue) error {
+		_, checkpointErr := db.Job().Checkpoint(ctx, &store.JobCheckpoint{
+			AttemptID: claim.Attempt.ID, ClaimToken: token, Progress: value.Progress, Checkpoint: value.Document,
+		})
+		return checkpointErr
+	}, nil)
+	outcome := jobs.NewMailRekey(db.Mail(), r.primary).Descriptor.Handler.Run(ctx, execution)
+	require.Equal(t, job.OutcomeSucceeded, outcome.Kind, "%v", outcome.Err)
+	result := outcome.Result
+	proof, err := mail.DecodeRekeyResult(result)
 	require.NoError(t, err)
 	require.True(t, proof.RetirementSafe)
 	require.Zero(t, proof.NonPrimaryReferences)
-	result, err := json.Marshal(map[string]any{
-		"primary_key_id": proof.PrimaryKeyID, "retiring_key_id": proof.RetiringKeyID, "non_primary_references": proof.NonPrimaryReferences,
-		"retiring_references": proof.RetiringReferences, "retirement_safe": proof.RetirementSafe,
-	})
-	require.NoError(t, err)
 	_, err = db.Job().Complete(ctx, &store.JobCompletion{AttemptID: claim.Attempt.ID, ClaimToken: token, Kind: store.JobCompletionSucceeded, Result: result})
 	require.NoError(t, err)
 }
@@ -288,4 +302,53 @@ func TestMailSeedCannotRestoreRetiredKey(t *testing.T) {
 	var count int
 	require.NoError(t, r.db.GetMaster().Get(ctx, &count, "SELECT count(*) FROM category_settings WHERE category = 'Mail'"))
 	require.Zero(t, count)
+}
+
+func TestSubmissionReceiptDuringMailRotation(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := openTestStore(t)
+	resetTestStore(t, db)
+	input, command := storetest.NewSubmissionSealFixture(t, ctx, db)
+	// Finish the fixture announcement before installing the receipt key ring.
+	var occurrence string
+	require.NoError(t, db.GetMaster().Get(ctx, &occurrence, "SELECT id FROM mail_fanout_bundles"))
+	_, err := db.ExamSitting().CompleteMailExpansion(ctx, &store.ExamSittingMailExpansionCompletion{OccurrenceID: model.MailOccurrenceID(occurrence)})
+	require.NoError(t, err)
+	institution, err := db.Institution().GetSingleton(ctx)
+	require.NoError(t, err)
+	r := promoteMailKeyFor(t, db, institution)
+	r.startRekey(t)
+
+	// A node awaiting reload prepares the receipt with the previous primary.
+	delivery := input.Notice.Delivery
+	binding := secretseal.Binding{Purpose: mail.DeliverySealingPurpose, Owner: delivery.ID.String()}
+	envelope, err := r.old.Seal(binding, []byte("synthetic receipt"))
+	require.NoError(t, err)
+	delivery.EncryptedPayload, err = json.Marshal(envelope)
+	require.NoError(t, err)
+	sealed, err := r.db.ExamSubmission().Seal(ctx, input, command)
+	require.NoError(t, err)
+	require.Equal(t, input.SubmissionID, sealed.Receipt.SubmissionID)
+	read := func() secretseal.Envelope {
+		t.Helper()
+		stored, loadErr := r.db.Mail().GetDelivery(ctx, delivery.ID)
+		require.NoError(t, loadErr)
+		require.Equal(t, model.MailDeliveryQueued, stored.State)
+		var payload secretseal.Envelope
+		require.NoError(t, json.Unmarshal(stored.EncryptedPayload, &payload))
+		return payload
+	}
+	require.Equal(t, r.old.PrimaryKeyID(), read().KeyID)
+	r.cfg.Mail.SecretSealing.DecryptionKeys = nil
+	require.True(t, store.IsSettingsMailKeyConflict(r.save()), "the receipt still needs K1")
+	r.completeRekey(t)
+	require.NoError(t, r.save())
+	rotated := read()
+	require.Equal(t, r.primary.PrimaryKeyID(), rotated.KeyID)
+	remaining, err := secretseal.NewMailSealer(r.cfg.Mail)
+	require.NoError(t, err)
+	plaintext, err := remaining.Open(binding, rotated)
+	require.NoError(t, err)
+	require.Equal(t, "synthetic receipt", string(plaintext))
 }

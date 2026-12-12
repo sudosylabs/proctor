@@ -935,6 +935,9 @@ CREATE TABLE mail_fanout_bundles (
 -- when a later operation promotes the same primary again.
 CREATE TABLE mail_key_state (
     singleton boolean PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    settings_fallback_key_ids varchar(32)[] NOT NULL DEFAULT '{}'
+        CHECK (cardinality(settings_fallback_key_ids) <= 8 AND
+               array_position(settings_fallback_key_ids, NULL) IS NULL),
     settings_primary_key_id varchar(32)
         CHECK (settings_primary_key_id = '' OR settings_primary_key_id ~ '^[0-9a-f]{32}$'),
     required_primary_key_id char(32)

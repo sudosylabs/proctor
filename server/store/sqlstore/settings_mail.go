@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/lib/pq"
+
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/secretseal"
 	"github.com/sudosylabs/proctor/server/settings"
@@ -21,7 +23,7 @@ import (
 
 // guardMailSettings serializes a settings save with every payload insert and
 // rekey. An earlier insert is visible to the coverage check. A later one
-// must use the new primary, even on a node still awaiting reload.
+// must use a key that the committed ring still covers.
 func guardMailSettings(ctx context.Context, tx *sqlxTxWrapper, ring *settings.SettingsSealer, value json.RawMessage, at time.Time, restoring bool) error {
 	cfg := config.Default()
 	if ring == nil || ring.OpenCategory("Mail", value, &cfg) != nil {
@@ -65,6 +67,7 @@ func guardMailSettings(ctx context.Context, tx *sqlxTxWrapper, ring *settings.Se
 	if !cfg.Mail.Enabled {
 		primary = ""
 	}
-	_, err = tx.Exec(ctx, `UPDATE mail_key_state SET settings_primary_key_id = ?, updated_at = GREATEST(updated_at, ?) WHERE singleton`, primary, at)
+	_, err = tx.Exec(ctx, `UPDATE mail_key_state SET settings_primary_key_id = ?, settings_fallback_key_ids = ?,
+		updated_at = GREATEST(updated_at, ?) WHERE singleton`, primary, pq.Array(keys.FallbackKeyIDs()), at)
 	return err
 }

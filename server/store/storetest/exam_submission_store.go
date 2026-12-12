@@ -96,6 +96,27 @@ func submissionReceiptNotice(t *testing.T, candidate *model.User, submissionID m
 	return &store.PreparedMail{Occurrence: occurrence, Delivery: delivery, Job: job}
 }
 
+// NewSubmissionSealFixture prepares a voluntary seal with a queued receipt.
+// The caller supplies the encrypted payload for the delivery ID.
+func NewSubmissionSealFixture(t *testing.T, ctx context.Context, ss store.Store) (*store.ExamSubmissionSeal, *store.CommandIdempotency) {
+	t.Helper()
+	fixture := newExamAttemptFixture(t, ctx, ss)
+	connected, focus := connectFocusLossFixture(t, ctx, ss, fixture, "receipt-connect")
+	input := &store.ExamSubmissionSeal{
+		SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(),
+		Access:       submissionAccess(focus, fixture.sitting.ExamRevisionID, connected.Workspace.Cursor, 0),
+		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss),
+	}
+	attachSubmissionReceipt(t, ctx, ss, fixture.candidate, input)
+	delivery := input.Notice.Delivery
+	delivery.State, delivery.PublicFailureCode = model.MailDeliveryQueued, ""
+	queued, err := model.NewJob(delivery.JobID, model.JobTypeMailDeliver, input.Notice.Job.Command,
+		delivery.ID.String(), delivery.CreatedAt, delivery.CreatedAt, model.MailMaximumAttempts)
+	require.NoError(t, err)
+	input.Notice.Job = queued
+	return input, examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "receipt-seal", "receipt-seal")
+}
+
 // TestExamSubmissionStore verifies voluntary terminal sealing and protected
 // manager inspection through the public submission store contract.
 func TestExamSubmissionStore(t *testing.T, ss store.Store, submissions store.ExamSubmissionStore, probes ...ExamSubmissionSQLProbe) {

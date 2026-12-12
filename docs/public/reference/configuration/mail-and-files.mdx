@@ -57,9 +57,9 @@ ring must keep every key that a stored delivery or announcement still needs,
 even when you turn mail off. Follow [Rotate the mail payload keys](../../operator/mail-delivery.mdx#rotate-the-mail-payload-keys)
 before removing a key. Never reuse these keys for MFA or Memberlist.
 
-The first Mail save records the permitted key ID in PostgreSQL. Thereafter
-PostgreSQL rejects a delivery prepared with a stale primary. Retry the action
-once the node has applied the new settings. If you turn mail off while a
+A Mail save records the public IDs of the keys in the ring in PostgreSQL.
+A node awaiting reload can still write a delivery using a key in that ring.
+PostgreSQL rejects writes under retired keys. If you turn mail off while a
 Submission receipt is being prepared, the Submission can still commit with a
 suppressed receipt and no stored message body.
 

@@ -640,6 +640,7 @@ func decodeReviewWaiverOutcome(data []byte) (*model.SubmissionReviewWaiver, erro
 // retentionHoldOutcome is the persisted outcome of a retention hold placement
 // or release.
 type retentionHoldOutcome struct {
+	Until                           model.OptionalTime         `json:"until"`
 	ID                              model.RetentionHoldID      `json:"id"`
 	Scope                           retentionHoldScopeDocument `json:"scope"`
 	Revision                        int64                      `json:"revision"`
@@ -666,6 +667,7 @@ type retentionHoldScopeDocument struct {
 
 func encodeRetentionHoldOutcome(value *model.RetentionHold) ([]byte, error) {
 	return encodeOutcome(retentionHoldOutcome{
+		Until:                           value.Until,
 		ID:                              value.ID,
 		Scope:                           retentionHoldScopeDocument(value.Scope),
 		Revision:                        value.Revision,
@@ -689,6 +691,7 @@ func decodeRetentionHoldOutcome(data []byte) (*model.RetentionHold, error) {
 	}
 
 	value := &model.RetentionHold{
+		Until:                           outcome.Until,
 		ID:                              outcome.ID,
 		Scope:                           model.RetentionHoldScope(outcome.Scope),
 		Revision:                        outcome.Revision,
@@ -1222,14 +1225,18 @@ func (s *SQLExamRecordsStore) CreateHold(
 			var coverage struct {
 				Work      int64 `db:"work"`
 				Integrity int64 `db:"integrity"`
+				Remaining int64 `db:"remaining"`
 			}
 			if err := tx.Get(
 				ctx,
 				&coverage,
 				`SELECT count(*) FILTER (WHERE sub.work_retired_at IS NOT NULL) AS work,
-					count(*) FILTER (WHERE sub.integrity_retired_at IS NOT NULL) AS integrity
+					count(*) FILTER (WHERE sub.integrity_retired_at IS NOT NULL) AS integrity,
+					count(*) FILTER (WHERE sub.work_retired_at IS NULL OR sub.integrity_retired_at IS NULL
+						OR budgets.browser_retired_at IS NULL OR budgets.security_retired_at IS NULL) AS remaining
 				FROM exam_submissions sub
 				JOIN exam_attempts a ON a.id = sub.exam_attempt_id
+				LEFT JOIN exam_attempt_delivery_budgets budgets ON budgets.exam_attempt_id = a.id
 				WHERE a.exam_id = ?
 					AND (? = '' OR a.exam_sitting_id = ?)
 					AND (? = '' OR sub.id = ?)`,
@@ -1242,7 +1249,7 @@ func (s *SQLExamRecordsStore) CreateHold(
 				return nil, err
 			}
 
-			if input.Scope.SubmissionID.IsValid() && coverage.Work > 0 && coverage.Integrity > 0 {
+			if input.Scope.SubmissionID.IsValid() && coverage.Remaining == 0 {
 				return nil, store.NewErrConflict("retention_hold", "records_retired", nil)
 			}
 

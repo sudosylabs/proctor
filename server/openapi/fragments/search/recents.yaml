@@ -73,7 +73,15 @@ paths:
       summary: Clear the caller's recent items
       tags:
         - Search
-      description: Forgets every item the caller opened. Nothing is audited.
+      description: >-
+        Forgets every item the caller opened, on every device they use, such as before handing a shared
+        computer to someone else. Another person's items are never touched. Nothing is audited.
+      x-codeSamples:
+        - lang: Shell
+          source: |-
+            curl --request DELETE \
+              --url 'https://proctor.example.edu/api/v1/users/me/recents' \
+              --header 'Authorization: Bearer <token>'
       x-proctor-auth: principal_required
       x-proctor-idempotency: none
       x-proctor-error-codes:
@@ -114,6 +122,12 @@ paths:
         Records that the caller opened the item now, moving it first among their recent items; the oldest beyond
         20 is forgotten. Opening an item again is safe to repeat. Only the item's type and identifier are
         checked here: whether the caller may see it is decided each time the list is read. Nothing is audited.
+      x-codeSamples:
+        - lang: Shell
+          source: |-
+            curl --request PUT \
+              --url 'https://proctor.example.edu/api/v1/users/me/recents/class/6xoche483hwrx5rpu8jzjoe7qg' \
+              --header 'Authorization: Bearer <token>'
       x-proctor-auth: principal_required
       x-proctor-idempotency: none
       x-proctor-error-codes:

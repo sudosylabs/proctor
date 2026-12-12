@@ -7289,7 +7289,7 @@ export interface paths {
         post?: never;
         /**
          * Clear the caller's recent items
-         * @description Forgets every item the caller opened. Nothing is audited.
+         * @description Forgets every item the caller opened, on every device they use, such as before handing a shared computer to someone else. Another person's items are never touched. Nothing is audited.
          */
         delete: operations["clearOwnRecentItems"];
         options?: never;

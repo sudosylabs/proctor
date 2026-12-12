@@ -5475,11 +5475,11 @@ export const searchEntries = [
     "kind": "endpoint",
     "group": "Search",
     "title": "Clear the caller's recent items",
-    "description": "Forgets every item the caller opened. Nothing is audited.",
+    "description": "Forgets every item the caller opened, on every device they use, such as before handing a shared computer to someone else. Another person's items are never touched. Nothing is audited.",
     "href": "/api/reference/clear-own-recent-items",
     "method": "DELETE",
     "path": "/api/v1/users/me/recents",
-    "searchText": "clearownrecentitems clear the caller's recent items forgets every item the caller opened. nothing is audited. search delete /api/v1/users/me/recents principal_required none recent_items.unavailable authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid"
+    "searchText": "clearownrecentitems clear the caller's recent items forgets every item the caller opened, on every device they use, such as before handing a shared computer to someone else. another person's items are never touched. nothing is audited. search delete /api/v1/users/me/recents principal_required none recent_items.unavailable authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid"
   },
   {
     "id": "operation:listOwnRecentItems",

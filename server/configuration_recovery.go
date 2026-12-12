@@ -36,6 +36,15 @@ func SetConfiguration(ctx context.Context, env config.Environment, path config.S
 	return err
 }
 
+// RotateMFAKey generates and promotes a fresh primary, or retires a fallback
+// after its rekey proof. The host command never receives key material.
+func RotateMFAKey(ctx context.Context, env config.Environment, retire string) error {
+	_, err := withOfflineConfiguration(ctx, env, true, func(s *configuration.Service, inv invocation.Invocation) (store.SettingsCategory, error) {
+		return s.RotateMFAKey(ctx, inv, retire)
+	})
+	return err
+}
+
 // ConfigurationHistory reads settings revision metadata from the host.
 func ConfigurationHistory(ctx context.Context, env config.Environment, category config.Category) ([]store.SettingsHistory, error) {
 	return withOfflineConfiguration(ctx, env, false, func(s *configuration.Service, inv invocation.Invocation) ([]store.SettingsHistory, error) {

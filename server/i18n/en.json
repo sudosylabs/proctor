@@ -2653,7 +2653,7 @@
   },
   {
     "id": "cli.keys.arguments",
-    "translation": "keys requires rotate or rotate-data"
+    "translation": "keys requires rotate, rotate-data, or rotate-mfa"
   },
   {
     "id": "cli.keys.rotate.arguments",
@@ -2684,8 +2684,20 @@
     "translation": "Rotate the data key and re-seal stored secrets"
   },
   {
+    "id": "cli.keys.rotate_mfa.arguments",
+    "translation": "Use rotate-mfa alone or with --retire and the old key ID."
+  },
+  {
+    "id": "cli.keys.rotate_mfa.retire",
+    "translation": "Remove this fallback key after a successful MFA rekey"
+  },
+  {
+    "id": "cli.keys.rotate_mfa.short",
+    "translation": "Generate a new MFA primary and retain the previous key"
+  },
+  {
     "id": "cli.keys.short",
-    "translation": "Rotate the keys that protect installation settings"
+    "translation": "Rotate the keys that protect installation settings and MFA credentials"
   },
   {
     "id": "cli.migrate.down.empty_schema",

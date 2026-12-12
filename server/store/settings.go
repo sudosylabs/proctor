@@ -61,7 +61,9 @@ type SettingsRevision struct {
 type SettingsSave struct {
 	// Ring opens the submitted Authentication document for the transactional
 	// MFA key usage check. It is never persisted with the change.
-	Ring              *settings.SettingsSealer `json:"-"`
+	Ring *settings.SettingsSealer `json:"-"`
+	// RetiringMFAKeyID requires a successful rekey proof for this fallback.
+	RetiringMFAKeyID  string
 	PendingID         string
 	Category          string
 	ExpectedRevision  int64

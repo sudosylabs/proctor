@@ -63,6 +63,8 @@ proctor keys rotate < next-settings-key
 proctor keys rotate --finish
 proctor keys rotate-data
 proctor keys rotate-data --finish
+proctor keys rotate-mfa
+proctor keys rotate-mfa --retire <old-key-id>
 ```
 
 `rotate` reads the new settings key from standard input. Restart nodes with
@@ -71,8 +73,14 @@ that key, then run `rotate --finish` with the new service environment.
 settings-key rollout is complete. Its finish command verifies the stored
 seals and live nodes before retiring the old data key.
 
+`rotate-mfa` generates an MFA primary and keeps the previous key for
+decryption. Record the old key ID first and follow the
+[MFA rotation procedure](../operator/maintenance-and-recovery.mdx#rotate-mfa-secret-keys)
+to re-seal credentials. Use `--retire` only after that Job succeeds.
+Neither command prints the keys.
+
 The commands record the operating-system user. Follow the
-[rotation procedures](../operator/configuration-and-secrets.mdx#rotate-the-settings-key)
+[settings key rotation procedures](../operator/configuration-and-secrets.mdx#rotate-the-settings-key)
 for the restart order and backup handling.
 
 ## Database migrations

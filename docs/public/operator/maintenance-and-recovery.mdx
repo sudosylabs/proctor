@@ -52,17 +52,22 @@ Proctor seals TOTP secrets with the MFA key ring
 (`Authentication.MFA.EncryptionKey` plus `DecryptionKeys`). A rotation
 replaces the primary key, and a durable rekey Job re-seals every live secret
 with it. The old key is removed only after the Job proves that no live secret
-needs it. The operations need the `mfa.rekey` action and a strong
-(multi-factor), recent interactive Session. A Personal Access Token can't run
-them.
+needs it. The API operations require `mfa.rekey` and a strong (multi-factor),
+recent interactive Session. A Personal Access Token can't run them. Run the
+host commands once per installation with the service's database and settings
+key environment. Proctor records the operating-system account and changed
+paths in the settings history and audit.
 
-1. Generate a new 32-byte key. On every node, make the new key the primary by
-   setting it as `EncryptionKey`, and keep the current primary by moving it
-   into `DecryptionKeys`. Restart each node, since key changes don't reload
-   while Proctor runs.
+1. Read `GET /api/v1/mfa/keys` and record the current `primary_key_id`.
+   Run `proctor keys rotate-mfa` on a host. Proctor generates a new 32-byte
+   primary and moves the previous primary into `DecryptionKeys` in the same
+   revision. It never prints either key. This also works for the primary
+   Proctor generated when you first installed it.
 2. Check that every node has caught up with `GET /api/v1/mfa/keys` on each
    one. `primary_key_id` must be the new key everywhere, and every key listed
-   under `active` must report `configured: true`.
+   under `active` must report `configured: true`. Restart any node that
+   has not applied the revision. A stale node cannot enroll new secrets
+   with the old primary.
 3. Start the rekey from any node with `POST /api/v1/mfa/rekey` and the body
    `{"retiring_key_id": "<old key ID>"}`.
    The request fences the key ring on that node's primary. From then on every
@@ -79,17 +84,18 @@ them.
 5. When the status is `succeeded`, its `proof` must show
    `retiring_references: 0` and `retirement_safe: true`, and
    `GET /api/v1/mfa/keys` must list only the new key under `active`. Only then
-   remove the old key from `DecryptionKeys` on every node and restart.
+   run `proctor keys rotate-mfa --retire <old-key-id>` on a host. This
+   removes only the named fallback after checking the matching proof.
+   Verify the new settings revision on every node.
 
 Proctor refuses a second rekey while one is queued or running. The fence moves
 to a different primary only after the previous rekey has succeeded with that
 proof, so if a rekey fails, run it again with the same primary first.
 
-A node refuses to serve if its configured ring lacks the fenced primary or any
-key that still seals a live secret, and it names that key. Removing a key too
-early therefore stops the node, instead of locking Users out. Archived
-credentials aren't re-sealed. Once their key is removed they can't be opened
-again, which is intended.
+Proctor rejects a settings change or rollback that would remove the fenced
+primary or any key still needed by a live credential. It also checks those
+keys on reload and startup. Archived credentials aren't re-sealed. Once
+their key is removed they can't be opened again.
 
 ## Recover administrator sign-in offline
 

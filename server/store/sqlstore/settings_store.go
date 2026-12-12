@@ -165,7 +165,7 @@ func (s SQLSettingsStore) Save(ctx context.Context, input *store.SettingsSave) (
 			return store.SettingsCategory{}, err
 		}
 		if input.Category == "Authentication" {
-			if guardErr := guardMFASettings(ctx, tx, input.Ring, input.Value, at); guardErr != nil {
+			if guardErr := guardMFASettings(ctx, tx, input.Ring, input.Value, input.RetiringMFAKeyID, at); guardErr != nil {
 				return store.SettingsCategory{}, guardErr
 			}
 		}
@@ -390,7 +390,7 @@ func seedSettingsCategory(ctx context.Context, tx *sqlxTxWrapper, category confi
 		return err
 	}
 	if !newCategory && category == "Authentication" {
-		if guardErr := guardMFASettings(ctx, tx, sealer, value, at); guardErr != nil {
+		if guardErr := guardMFASettings(ctx, tx, sealer, value, "", at); guardErr != nil {
 			return guardErr
 		}
 	}

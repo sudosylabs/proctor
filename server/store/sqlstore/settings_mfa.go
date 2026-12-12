@@ -23,7 +23,9 @@ import (
 // guardMFASettings checks the exact sealed head to be committed. Holding the
 // rekey fence exclusively makes enrollment either visible to the usage check
 // or subject to the new settings primary, even on a node awaiting reload.
-func guardMFASettings(ctx context.Context, tx *sqlxTxWrapper, ring *settings.SettingsSealer, value json.RawMessage, at time.Time) error {
+func guardMFASettings(ctx context.Context, tx *sqlxTxWrapper, ring *settings.SettingsSealer,
+	value json.RawMessage, retire string, at time.Time,
+) error {
 	cfg := config.Default()
 	if ring == nil || ring.OpenCategory("Authentication", value, &cfg) != nil {
 		return store.NewErrInvalidInput("settings", "sealed authentication", nil)
@@ -45,7 +47,7 @@ func guardMFASettings(ctx context.Context, tx *sqlxTxWrapper, ring *settings.Set
 		return err
 	}
 	state := store.MFAKeyState{RequiredPrimaryKeyID: fence.Required.String, Active: usage}
-	if !state.CoveredBy(keys.HasKey) {
+	if !state.CoveredBy(keys.HasKey) || (retire != "" && (!fence.Job.Valid || keys.HasKey(retire))) {
 		return store.NewErrConflict("settings", "MFA key in use", nil)
 	}
 	if fence.Job.Valid {
@@ -53,12 +55,14 @@ func guardMFASettings(ctx context.Context, tx *sqlxTxWrapper, ring *settings.Set
 		if err = tx.Get(ctx, &job, `SELECT type, status, command, result FROM jobs WHERE id = ?`, fence.Job.String); err != nil {
 			return fmt.Errorf("read MFA rekey proof: %w", err)
 		}
-		if !completedMFARekeyProves(job, fence.Required.String) {
-			var command mfaRekeyCommandDocument
-			if keys.PrimaryKeyID() != fence.Required.String || decodeStrictRekeyDocument(json.RawMessage(job.Command), &command) != nil ||
-				!keys.HasKey(command.RetiringKeyID) {
-				return store.NewErrConflict("settings", "MFA key in use", nil)
-			}
+		var command mfaRekeyCommandDocument
+		if decodeStrictRekeyDocument(json.RawMessage(job.Command), &command) != nil {
+			return store.NewErrConflict("settings", "MFA key in use", nil)
+		}
+		proved := completedMFARekeyProves(job, fence.Required.String)
+		if (retire != "" && (!proved || command.RetiringKeyID != retire)) ||
+			(!proved && (keys.PrimaryKeyID() != fence.Required.String || !keys.HasKey(command.RetiringKeyID))) {
+			return store.NewErrConflict("settings", "MFA key in use", nil)
 		}
 	}
 	_, err = tx.Exec(ctx, `UPDATE mfa_key_state SET settings_primary_key_id = ?,

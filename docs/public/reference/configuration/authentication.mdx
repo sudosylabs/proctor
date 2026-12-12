@@ -128,16 +128,15 @@ same values.
 | `Authentication.MFA.SetupTTL`<br />Default: `10m` | How long an unfinished MFA setup stays open. Must be between `1m` and `1h`. |
 | `Authentication.MFA.RecoveryCodeCount`<br />Default: `10` | How many recovery codes a User gets at enrollment. Must be between `5` and `20`. |
 
-To rotate the key, add the current primary to `DecryptionKeys` before you
-change the primary. Wait until every node has the change before you retire the
-old key. Never reuse MFA keys for mail or Memberlist.
+Record the current key ID. Run `proctor keys rotate-mfa` to generate a
+new primary and keep the previous primary in `DecryptionKeys` in a single
+revision. Never reuse MFA keys for mail or Memberlist.
 
-To retire an old key, re-encrypt the stored TOTP secrets with the MFA rekey
-Job, as described in
-[Rotate MFA secret keys](../../operator/maintenance-and-recovery.mdx#rotate-mfa-secret-keys).
-When you have set the keys, Proctor refuses to serve at startup if the key for
-any stored secret is missing from them, or if the primary key that the last
-rekey recorded is missing. The error names the key.
+Run the MFA rekey Job before removing the old key. Follow
+[Rotate MFA secret keys](../../operator/maintenance-and-recovery.mdx#rotate-mfa-secret-keys)
+to verify the proof and retire the fallback. Proctor checks that the ring
+includes the fenced primary and every key needed by live credentials when
+saving, loading and applying settings.
 
 ## External sign-in providers
 

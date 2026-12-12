@@ -9,7 +9,7 @@ name: proctor-server-test
 
 services:
   postgres:
-    image: ${PROCTOR_POSTGRES_IMAGE:-postgres:16.6-alpine3.20@sha256:1e59919c179e296eaf3cc701f4d50bab5c393d7ed9746c188c9d519489c998dc}
+    image: ${PROCTOR_POSTGRES_IMAGE:-postgres:16.16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6}
     environment:
       POSTGRES_DB: proctor
       POSTGRES_USER: proctor

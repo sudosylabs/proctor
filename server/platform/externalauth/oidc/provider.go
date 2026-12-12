@@ -33,11 +33,11 @@ import (
 	"github.com/sudosylabs/proctor/server/platform/externalauth"
 )
 
-const Type = "oidc"
+const Type = config.ExternalProtocolOIDC
 
 // New builds the OpenID Connect provider definition describes.
 func New(settings config.ExternalAuthenticationProvider) (externalauth.IdentityProvider, error) {
-	if err := settings.ValidateOIDC(); err != nil {
+	if err := settings.ValidateProtocol(Type); err != nil {
 		return nil, err
 	}
 	return &Provider{

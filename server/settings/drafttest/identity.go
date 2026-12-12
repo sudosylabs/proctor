@@ -9,17 +9,14 @@ package drafttest
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/config"
-	"github.com/sudosylabs/proctor/server/platform/externalauth/cas"
-	"github.com/sudosylabs/proctor/server/platform/externalauth/oidc"
+	"github.com/sudosylabs/proctor/server/platform/externalauth/builtin"
 	"github.com/sudosylabs/proctor/server/secretseal"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -64,43 +61,11 @@ func testIdentityProviders(ctx context.Context, client *http.Client, cfg config.
 		if !p.Enabled {
 			continue
 		}
-		switch p.Type {
-		case cas.Type:
-			_, err := cas.New(p)
-			base := strings.TrimRight(p.BaseURL, "/")
-			for _, endpoint := range []struct{ code, path string }{{"cas_login", "/login"}, {"cas_validation", p.ValidationPath}} {
-				ok := false
-				if err == nil {
-					_, ok = probeIdentityEndpoint(ctx, client, base+endpoint.path, p.MaxResponseBytes, p.Timeout.Duration, endpoint.code == "cas_login")
-				}
-				checks = append(checks, Check{Code: "settings.check." + endpoint.code, Passed: ok})
-			}
-		case oidc.Type:
-			var discovery struct {
-				Issuer string
-				JWKS   string `json:"jwks_uri"`
-			}
-			_, err := oidc.New(p)
-			valid, keysOK := false, false
-			if err == nil {
-				data, ok := probeIdentityEndpoint(ctx, client, p.Issuer+"/.well-known/openid-configuration", p.MaxResponseBytes, p.Timeout.Duration, false)
-				valid = ok && json.Unmarshal(data, &discovery) == nil && discovery.Issuer == p.Issuer && oidc.ValidEndpoint(discovery.JWKS)
-			}
-			if valid {
-				data, ok := probeIdentityEndpoint(ctx, client, discovery.JWKS, p.MaxResponseBytes, p.Timeout.Duration, false)
-				var jwks struct {
-					Keys []struct {
-						KeyType string `json:"kty"`
-					}
-				}
-				keysOK = ok && json.Unmarshal(data, &jwks) == nil && len(jwks.Keys) > 0
-				for _, key := range jwks.Keys {
-					if key.KeyType == "" {
-						keysOK = false
-					}
-				}
-			}
-			checks = append(checks, Check{Code: "settings.check.oidc_discovery", Passed: valid}, Check{Code: "settings.check.oidc_jwks", Passed: keysOK})
+		probe := func(address string, allowRedirect bool) ([]byte, bool) {
+			return probeIdentityEndpoint(ctx, client, address, p.MaxResponseBytes, p.Timeout.Duration, allowRedirect)
+		}
+		for _, result := range builtin.CheckProvider(p, probe) {
+			checks = append(checks, Check{Code: result.Code, Passed: result.Passed})
 		}
 	}
 	return checks

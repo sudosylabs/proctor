@@ -38,8 +38,7 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/platform"
 	"github.com/sudosylabs/proctor/server/platform/externalauth"
-	"github.com/sudosylabs/proctor/server/platform/externalauth/cas"
-	"github.com/sudosylabs/proctor/server/platform/externalauth/oidc"
+	"github.com/sudosylabs/proctor/server/platform/externalauth/builtin"
 	"github.com/sudosylabs/proctor/server/pluginhost"
 	"github.com/sudosylabs/proctor/server/settings"
 	"github.com/sudosylabs/proctor/server/settings/runtime"
@@ -878,5 +877,5 @@ func newCluster(
 }
 
 func newIdentityProviderRegistry() (*externalauth.Registry, error) {
-	return externalauth.NewRegistry(externalauth.Factory{Name: cas.Type, Build: cas.New}, externalauth.Factory{Name: oidc.Type, Build: oidc.New})
+	return externalauth.NewRegistry(builtin.Factories()...)
 }

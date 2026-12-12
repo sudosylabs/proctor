@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -56,6 +57,34 @@ var (
 		"internal/autocert/renewal.go":       {},
 	}
 )
+
+func TestAdaptationsHaveNoticeDestinations(t *testing.T) {
+	root := serverModuleRoot(t)
+	notice, err := os.ReadFile(filepath.Join(root, "NOTICE"))
+	require.NoError(t, err)
+	var destinations []string
+	for line := range strings.SplitSeq(string(notice), "\n") {
+		if path, ok := strings.CutPrefix(line, "- server/"); ok && !strings.HasPrefix(path, "channels/") && !strings.HasPrefix(path, "public/") {
+			destinations = append(destinations, strings.TrimSuffix(path, ";"))
+		}
+	}
+	for _, name := range serverModuleCandidates(t, root) {
+		if !strings.HasSuffix(name, ".go") {
+			continue
+		}
+		data, readErr := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
+		require.NoError(t, readErr)
+		header, _, _ := strings.Cut(string(data), "\npackage ")
+		if !strings.Contains(strings.ToLower(header), "adapted from "+"mattermost") {
+			continue
+		}
+		if !slices.ContainsFunc(destinations, func(path string) bool {
+			return name == path || strings.HasSuffix(path, "/") && strings.HasPrefix(name, path)
+		}) {
+			t.Errorf("server/%s is missing a destination in server/NOTICE", name)
+		}
+	}
+}
 
 func TestServerLicenseHeadersOutsideGoLint(t *testing.T) {
 	moduleRoot := serverModuleRoot(t)

@@ -387,6 +387,27 @@ type AcademicAdministrationPreviewRow struct {
 	ResourceID  string
 }
 
+// StudentProgressionRosterQuery separates the source roster instant from
+// the date on which the destination and affiliation checks apply.
+type StudentProgressionRosterQuery struct {
+	ClassID             model.ClassID
+	DestinationPeriodID model.AcademicPeriodID
+	RosterAt            time.Time
+	EffectiveAt         time.Time
+	Limit               int
+}
+
+// StudentProgressionMember is a source member and the facts needed to
+// preview their progression, read together in one database snapshot.
+type StudentProgressionMember struct {
+	Member                 *model.ClassMember
+	UserActive             bool
+	OpenStudentAffiliation bool
+	DestinationID          model.ClassMemberID
+	DestinationClassID     model.ClassID
+	DestinationRevision    int64
+}
+
 // OnboardingImportStore keeps imports and progressions, with their private
 // rows, for seven days.
 type OnboardingImportStore interface {
@@ -403,7 +424,7 @@ type OnboardingImportStore interface {
 	// would return, ignoring the keyset and limit, and stops at maximum (see
 	// MaximumListCount).
 	CountStudentProgressions(context.Context, StudentProgressionListOptions, int) (int, error)
-	ListStudentProgressionRoster(context.Context, model.ClassID, time.Time, int) ([]*model.ClassMember, error)
+	ListStudentProgressionRoster(context.Context, StudentProgressionRosterQuery) ([]StudentProgressionMember, error)
 	// CompleteOnboardingImportPreview freezes a parsing import's rows. For a
 	// filter preview it refuses more than
 	// AcademicAdministrationPreviewMaximumRows rows or a row outside the

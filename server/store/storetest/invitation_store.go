@@ -75,6 +75,9 @@ func TestInvitationStore(t *testing.T, ss store.Store, probes ...InvitationSQLPr
 	t.Run("BrowserHandoffCreationUsesAuthoritativeBounds", func(t *testing.T) {
 		testBrowserInvitationTransactionCreation(t, ss, probe)
 	})
+	t.Run("AcceptanceRequiresFullClassInterval", func(t *testing.T) {
+		testInvitationFullClassInterval(t, ss)
+	})
 	t.Run("AcceptStudentClassRejectsConflictingMembershipAtomically", func(t *testing.T) {
 		testInvitationAcceptStudentClassRejectsConflictingMembershipAtomically(t, ss)
 	})
@@ -101,6 +104,9 @@ func TestInvitationStore(t *testing.T, ss store.Store, probes ...InvitationSQLPr
 	})
 	t.Run("OnboardingImportLifecycle", func(t *testing.T) {
 		testOnboardingImportLifecycle(t, ss)
+	})
+	t.Run("OnboardingImportCounters", func(t *testing.T) {
+		testOnboardingImportCounters(t, ss)
 	})
 	t.Run("OnboardingImportListing", func(t *testing.T) {
 		testOnboardingImportListing(t, ss)
@@ -161,6 +167,20 @@ func testStudentProgressionCrossPeriod(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	source, err := seeder(ss).SeedClassEnrollment(ctx, &model.ClassMember{ClassID: sourceClass.ID, UserID: student.ID, StartsAt: fixture.period.StartsAt})
 	require.NoError(t, err)
+	roster := func() store.StudentProgressionMember {
+		t.Helper()
+		members, listErr := ss.OnboardingImport().ListStudentProgressionRoster(ctx, store.StudentProgressionRosterQuery{
+			ClassID: sourceClass.ID, DestinationPeriodID: destinationPeriod.ID,
+			RosterAt: fixture.period.EndsAt.Add(-time.Millisecond), EffectiveAt: effectiveAt, Limit: store.OnboardingImportMaximumRows + 1,
+		})
+		require.NoError(t, listErr)
+		require.Len(t, members, 1)
+		require.Equal(t, source.Membership.ID, members[0].Member.ID)
+		require.True(t, members[0].UserActive)
+		require.True(t, members[0].OpenStudentAffiliation)
+		return members[0]
+	}
+	require.True(t, roster().DestinationID.IsZero())
 	authorityRole, err := SaveRole(ctx, ss, &model.Role{Name: "progression-authority-" + model.NewID(), DisplayName: "Progression Authority",
 		Permissions: []string{string(model.ActionAcademicProgressionManage), string(model.ActionClassMembersManage)}})
 	require.NoError(t, err)
@@ -219,6 +239,10 @@ func testStudentProgressionCrossPeriod(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.NoError(t, requireClassMemberMail(t, ctx, ss, notice, model.MailTemplateAcademicClassEnrolled))
 	require.Nil(t, progressed.Previous)
+	updated := roster()
+	require.Equal(t, destinationClass.ID, updated.DestinationClassID)
+	require.Equal(t, candidate.ID, updated.DestinationID)
+	require.Positive(t, updated.DestinationRevision)
 	history, err := ss.ClassMember().ListByUser(ctx, student.ID)
 	require.NoError(t, err)
 	require.Len(t, history, 2)
@@ -2296,5 +2320,90 @@ func testInvitationLifetimePolicy(t *testing.T, ss store.Store, probe Invitation
 	}
 	if probe.SetInvitationLifetime != nil {
 		require.Error(t, probe.SetInvitationLifetime(t, ctx, issue.Invitation.ID, 0), "expiry must follow creation")
+	}
+}
+
+func testOnboardingImportCounters(t *testing.T, ss store.Store) {
+	t.Helper()
+	ctx := t.Context()
+	_, class, actor, _ := invitationAdministrationFixture(t, ctx, ss, "import-counters")
+	session, credentials, _ := saveSession(t, ctx, ss, actor.ID.String(), 10)
+	principal := model.Principal{UserID: actor.ID, SessionID: session.ID, CredentialID: model.PrincipalCredentialID(credentials[0].ID),
+		CredentialType: model.CredentialSessionAccess, AuthenticationMethod: "password", AuthenticationStrength: model.AuthenticationSingleFactor,
+		ClientType: session.ClientType, AuthenticatedAt: session.AuthenticatedAt}
+	at := DatabaseNow(t, ss)
+	id := createExecutingStudentOnboardingImport(t, ctx, ss, actor, principal, class, at, "one@example.edu", "two@example.edu", "three@example.edu")
+	complete := func(input store.OnboardingImportRowCompletion) *store.OnboardingImport {
+		t.Helper()
+		input.ID, input.At = id, at.Add(3*time.Second)
+		value, err := ss.OnboardingImport().CompleteOnboardingImportRow(ctx, &input)
+		require.NoError(t, err)
+		repeated, err := ss.OnboardingImport().CompleteOnboardingImportRow(ctx, &input)
+		require.NoError(t, err)
+		require.Equal(t, value.Revision, repeated.Revision)
+		return value
+	}
+	first := complete(store.OnboardingImportRowCompletion{RowNumber: 1, Status: model.OnboardingImportRowFailed, PublicCode: "request.invalid"})
+	require.Equal(t, 1, first.FailedRows)
+	second := complete(store.OnboardingImportRowCompletion{RowNumber: 2, Status: model.OnboardingImportRowNoOp})
+	require.Equal(t, 2, second.ProcessedRows)
+	require.Equal(t, model.OnboardingImportExecuting, second.State)
+	final := complete(store.OnboardingImportRowCompletion{RowNumber: 3, Status: model.OnboardingImportRowSucceeded, ResourceID: model.NewID()})
+	require.Equal(t, model.OnboardingImportCompletedWithErrors, final.State)
+	require.Equal(t, 3, final.ProcessedRows)
+	require.Equal(t, 1, final.FailedRows)
+	require.Equal(t, 1, final.SucceededRows)
+	require.Equal(t, 1, final.NoOpRows)
+}
+
+func testInvitationFullClassInterval(t *testing.T, ss store.Store) {
+	t.Helper()
+	ctx := t.Context()
+	fixture, class, inviter, _, _, issuedAt := invitationAcceptanceStoreFixture(t, ctx, ss, "full-interval")
+	period := fixture.period
+	finite := model.OptionalTimeFrom(period.EndsAt)
+	short := model.OptionalTimeFrom(period.EndsAt.Add(-time.Hour))
+	for _, test := range []struct {
+		name                string
+		existing, requested model.OptionalTime
+		conflict            bool
+	}{
+		{name: "finite membership cannot satisfy open claim", existing: finite, conflict: true},
+		{name: "partial overlap", existing: short, requested: finite, conflict: true},
+		{name: "covered finite claim", existing: finite, requested: short},
+		{name: "covered open claim"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			user := newUser()
+			user.EmailVerified = true
+			existing, err := createUser(t, ctx, ss, user)
+			require.NoError(t, err)
+			_, err = seeder(ss).SeedAffiliation(ctx, &model.Affiliation{UserID: existing.ID, Kind: model.AffiliationStudent, StartsAt: issuedAt})
+			require.NoError(t, err)
+			enrolled, err := seeder(ss).SeedClassEnrollment(ctx, &model.ClassMember{
+				ClassID: class.ID, UserID: existing.ID, StartsAt: period.StartsAt, EndsAt: test.existing,
+			})
+			require.NoError(t, err)
+			issue := studentClassInvitationIssueFixture(t, ss, inviter, class, period, issuedAt)
+			issue.Invitation.TargetEmail = existing.Email
+			issue.Invitation.IntendedEndsAt = test.requested
+			issued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
+			require.NoError(t, err)
+			input := studentClassInvitationAcceptanceFixture(t, issued.Invitation, DatabaseNow(t, ss))
+			result, err := ss.Invitation().AcceptStudentClass(ctx, input)
+			current, readErr := ss.Invitation().Get(ctx, issued.Invitation.ID)
+			require.NoError(t, readErr)
+			if test.conflict {
+				requireConflictConstraint(t, err, "invitation_class_membership_conflict")
+				require.Equal(t, model.InvitationPending, current.State)
+				_, readErr = ss.Mail().GetDelivery(ctx, input.Delivery.ID)
+				require.True(t, store.IsNotFound(readErr))
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, model.InvitationAccepted, current.State)
+			require.Equal(t, enrolled.Membership.ID, result.ClassMember.ID)
+			require.Equal(t, test.existing, result.ClassMember.EndsAt)
+		})
 	}
 }

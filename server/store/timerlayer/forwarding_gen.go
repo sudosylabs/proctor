@@ -4464,9 +4464,9 @@ func (s *timedOnboardingImportStore) CountStudentProgressions(arg0 context.Conte
 	})
 }
 
-func (s *timedOnboardingImportStore) ListStudentProgressionRoster(arg0 context.Context, arg1 model.ClassID, arg2 time.Time, arg3 int) ([]*model.ClassMember, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodListStudentProgressionRoster), func(callCtx context.Context) ([]*model.ClassMember, error) {
-		return s.next.ListStudentProgressionRoster(callCtx, arg1, arg2, arg3)
+func (s *timedOnboardingImportStore) ListStudentProgressionRoster(arg0 context.Context, arg1 store.StudentProgressionRosterQuery) ([]store.StudentProgressionMember, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodListStudentProgressionRoster), func(callCtx context.Context) ([]store.StudentProgressionMember, error) {
+		return s.next.ListStudentProgressionRoster(callCtx, arg1)
 	})
 }
 

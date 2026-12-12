@@ -42,5 +42,10 @@ func TestMFAKeyRotationPreservesOtherFallbacks(t *testing.T) {
 	require.Error(t, rotateMFAKey(&mfa, next.PrimaryKeyID()))
 	require.NoError(t, rotateMFAKey(&mfa, before.PrimaryKeyID()))
 	require.Len(t, mfa.DecryptionKeys, 1)
-	require.True(t, mfa.DecryptionKeys[0] == existing)
+	fallback, err := secretseal.NewMFASealer(config.MFA{EncryptionKey: existing})
+	require.NoError(t, err)
+	retired, err := secretseal.NewMFASealer(mfa)
+	require.NoError(t, err)
+	require.True(t, retired.HasKey(fallback.PrimaryKeyID()))
+	require.False(t, retired.HasKey(before.PrimaryKeyID()))
 }

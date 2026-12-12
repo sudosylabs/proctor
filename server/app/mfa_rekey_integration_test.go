@@ -49,13 +49,13 @@ func TestMFARekeyJobResealsEveryLiveSecretAndProvesRetirement(t *testing.T) {
 	require.NoError(t, err)
 	load := func() (*configuration.Service, *secretseal.Sealer) {
 		t.Helper()
-		sealer, err := runtime.OpenDataKey(ctx, persistence.Settings(), wrapping)
-		require.NoError(t, err)
-		head, err := runtime.Load(ctx, persistence.Settings(), sealer)
-		require.NoError(t, err)
+		sealer, loadErr := runtime.OpenDataKey(ctx, persistence.Settings(), wrapping)
+		require.NoError(t, loadErr)
+		head, loadErr := runtime.Load(ctx, persistence.Settings(), sealer)
+		require.NoError(t, loadErr)
 		require.Empty(t, head.Fallbacks)
-		keys, err := secretseal.NewMFASealer(head.Config.Authentication.MFA)
-		require.NoError(t, err)
+		keys, loadErr := secretseal.NewMFASealer(head.Config.Authentication.MFA)
+		require.NoError(t, loadErr)
 		require.NotNil(t, keys)
 		return configuration.New(persistence.Settings(), sealer, nil, time.Now), keys
 	}

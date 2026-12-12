@@ -313,7 +313,6 @@ func (o *owner) wait(ctx context.Context, wake <-chan struct{}, reconcile <-chan
 		return false
 	case <-wake:
 		o.journalDue = true
-		o.assistantWake = true
 		o.reload(ctx)
 	case <-reconcile:
 		o.reload(ctx)
@@ -325,6 +324,9 @@ func (o *owner) wait(ctx context.Context, wake <-chan struct{}, reconcile <-chan
 }
 
 func (o *owner) reload(ctx context.Context) {
+	// A connection change or stop request may have lost its wake. Check
+	// the session ledger on every authority refresh as well.
+	o.assistantWake = true
 	row, err := o.deps.Environments.Get(ctx, o.attemptID)
 	if err != nil {
 		if ctx.Err() == nil {

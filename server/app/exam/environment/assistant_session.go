@@ -91,6 +91,9 @@ func (t *Terminals) StartAssistantSession(ctx context.Context, inv invocation.In
 
 func assistantSessionProcess(ctx context.Context, at reached, tag model.AttemptEnvironmentProcessTag) (ProcessInfo, error) {
 	processes, err := at.machine.ListProcesses(ctx)
+	if errors.Is(err, ErrMachineNotFound) {
+		return ProcessInfo{}, terminalFailure(ErrEnvironmentNotRunning)
+	}
 	if err != nil {
 		return ProcessInfo{}, terminalFailure(terminalError(err))
 	}
@@ -155,19 +158,39 @@ func checkAssistantSession(ctx context.Context, at reached, session model.Assist
 		return AssistantSessionStatus{Outcome: "exited", Exit: info.Exit, Ended: info.Ended}, nil
 	}
 	if !now.Before(deadline) {
-		if err = kill(); errors.Is(err, ErrProcessExited) {
-			finished, readErr := assistantSessionProcess(ctx, at, tag)
-			if readErr != nil {
-				return AssistantSessionStatus{}, readErr
-			}
-			return AssistantSessionStatus{Outcome: "exited", Exit: finished.Exit, Ended: finished.Ended}, nil
-		}
-		if err != nil {
-			return AssistantSessionStatus{}, terminalFailure(terminalError(err))
-		}
-		return AssistantSessionStatus{Outcome: "timed_out", Exit: &ProcessExit{Signal: "KILL"}}, nil
+		return killAssistantSession(ctx, at, session, kill, "timed_out")
 	}
 	return AssistantSessionStatus{}, nil
+}
+
+// Signal delivery only requests termination. Keep the reservation until the
+// host reports an exit or confirms the process no longer exists.
+func killAssistantSession(ctx context.Context, at reached, session model.AssistantSession, kill func() error, outcome string) (AssistantSessionStatus, error) {
+	switch err := kill(); {
+	case errors.Is(err, ErrProcessExited):
+		outcome = "exited"
+	case err != nil && !errors.Is(err, ErrMachineNotFound):
+		return AssistantSessionStatus{}, terminalFailure(terminalError(err))
+	}
+	check, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	for delay := 10 * time.Millisecond; ; delay = min(delay*2, 100*time.Millisecond) {
+		finished, err := assistantSessionProcess(check, at, model.AttemptEnvironmentProcessTag(session.Tag))
+		if errors.Is(err, ErrTerminalNotFound) && !session.Starting {
+			return AssistantSessionStatus{Outcome: outcome}, nil
+		}
+		if err != nil {
+			return AssistantSessionStatus{}, err
+		}
+		if !finished.Running {
+			return AssistantSessionStatus{Outcome: outcome, Exit: finished.Exit, Ended: finished.Ended}, nil
+		}
+		select {
+		case <-check.Done():
+			return AssistantSessionStatus{}, terminalFailure(ErrEnvironmentNotRunning)
+		case <-time.After(delay):
+		}
+	}
 }
 
 // WriteAssistantInput writes once from the host-confirmed input position.
@@ -379,13 +402,13 @@ func (o *owner) reconcileAssistantSession(ctx context.Context, at reached, acces
 	if err != nil {
 		return err
 	}
-	if status.Outcome == "" && (stopping || session.AccessEnded) {
-		switch err = signal(); {
-		case err == nil:
-			status = AssistantSessionStatus{Outcome: "ended", Exit: &ProcessExit{Signal: "KILL"}}
-		case errors.Is(err, ErrProcessExited), errors.Is(err, ErrMachineNotFound):
-			status = AssistantSessionStatus{Outcome: "ended"}
-		default:
+	if status.Outcome == "" && (stopping || session.AccessEnded || session.StopRequested) {
+		outcome := "ended"
+		if session.StopRequested {
+			outcome = "stopped"
+		}
+		status, err = killAssistantSession(ctx, at, session, signal, outcome)
+		if err != nil {
 			return err
 		}
 	}

@@ -418,6 +418,7 @@ const (
 	methodReportSecurityPreflight                  methodName = "report_security_preflight"
 	methodRequestHelp                              methodName = "request_help"
 	methodRequestScreenClip                        methodName = "request_screen_clip"
+	methodRequestSessionStop                       methodName = "request_session_stop"
 	methodRequestSettle                            methodName = "request_settle"
 	methodResealSettingsHistoryAndCertificates     methodName = "reseal_settings_history_and_certificates"
 	methodResend                                   methodName = "resend"
@@ -5329,6 +5330,12 @@ func (s *timedAssistantTranscriptStore) ReserveSession(arg0 context.Context, arg
 func (s *timedAssistantTranscriptStore) AdvanceSessionRead(arg0 context.Context, arg1 store.AssistantSessionAccess, arg2 string, arg3 uint64, arg4 bool) error {
 	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateAssistantTranscript, methodAdvanceSessionRead), func(callCtx context.Context) error {
 		return s.next.AdvanceSessionRead(callCtx, arg1, arg2, arg3, arg4)
+	})
+}
+
+func (s *timedAssistantTranscriptStore) RequestSessionStop(arg0 context.Context, arg1 store.AssistantSessionStop) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateAssistantTranscript, methodRequestSessionStop), func(callCtx context.Context) error {
+		return s.next.RequestSessionStop(callCtx, arg1)
 	})
 }
 

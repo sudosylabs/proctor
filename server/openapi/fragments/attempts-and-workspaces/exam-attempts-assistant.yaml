@@ -452,7 +452,7 @@ paths:
       summary: Stop an assistant session
       tags:
         - Attempts and workspaces
-      description: Stops the candidate’s assistant session and returns its recorded outcome, even if its environment is stopped or frozen. Repeating the request returns the same session.
+      description: Records a stop request and returns the confirmed session outcome. If the machine is frozen or unavailable, the request remains pending and the environment owner retries when control resumes. The session keeps its reservation until exit is confirmed or submission seals the transcript. Repeating the request after confirmation returns the recorded outcome.
       x-codeSamples:
         - lang: Shell
           source: |-

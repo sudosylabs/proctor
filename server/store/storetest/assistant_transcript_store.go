@@ -299,6 +299,17 @@ func TestAssistantSessionStore(t *testing.T, ss store.Store, verifyBudget func(*
 			require.EqualValues(t, 2, inventory.Sessions)
 			require.EqualValues(t, 1, inventory.SessionInputs)
 
+			for range 2 {
+				require.NoError(t, transcript.RequestSessionStop(ctx, store.AssistantSessionStop{Run: &access, Tag: slot.Tag}))
+			}
+			waiting, err := transcript.ListSessions(ctx, query)
+			require.NoError(t, err)
+			require.True(t, waiting[1].StopRequested)
+			require.Equal(t, "running", waiting[1].State)
+			_, err = reserve(third)
+			requireConflictConstraint(t, err, "assistant_session_limit")
+			verifyBudget(t, id, 3, 21000)
+
 			end := store.AssistantSessionEnd{Editor: input.Access, Tag: slot.Tag, Outcome: "stopped", Signal: "INT", DurationMilliseconds: 250}
 			ended, err := transcript.EndSession(ctx, &end)
 			require.NoError(t, err)

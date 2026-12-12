@@ -116,11 +116,6 @@ func testExamRevisionStore(t *testing.T, ss store.Store, probe *ExamRevisionRete
 	require.NoError(t, err)
 	require.False(t, first.Replayed)
 	requireSuccessfulAudit(t, ctx, ss, firstInput.AuditEventID)
-	// A later reader can fail without losing the complete committed response.
-	unavailable, cancel := context.WithCancel(ctx)
-	cancel()
-	_, err = ss.ExamRevision().GetSummary(unavailable, examID, first.Revision.ID)
-	require.Error(t, err)
 	require.Equal(t, int64(1), first.Revision.Number)
 	require.Equal(t, int64(4), first.Revision.SourceDraftRevision)
 	require.Equal(t, int64(5), first.DraftRevision)

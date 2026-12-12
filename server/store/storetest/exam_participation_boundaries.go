@@ -60,18 +60,22 @@ func testSittingExtensionLeases(t *testing.T, ctx context.Context, ss store.Stor
 			}
 
 			revision := sitting.Revision
-			extend := func(end time.Time, key string, fail bool) {
+			extend := func(end time.Time, key string, fail bool, start chan struct{}) {
 				t.Helper()
 				_, job := newExamSittingLifecycleJobs(t, sitting.ID, revision+1, sitting.ScheduledStartAt, end)
 				audit := saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID)
 				if fail {
 					audit.ID = model.NewAuditEventID()
 				}
-				_, extendErr := ss.ExamSitting().Extend(ctx, &store.ExamSittingExtension{
+				extension := &store.ExamSittingExtension{
 					ExamID: fixture.examID, SittingID: sitting.ID, ActorUserID: fixture.manager.ID,
 					ExpectedRevision: revision, ScheduledEndAt: end, DeadlineJob: job,
 					PrivateReason: "added time", ChangedAt: DatabaseNow(t, ss), AuditEventID: audit.ID, AuditAt: audit.CreatedAt,
-				}, examCommand(fixture.manager.ID, "exam.sitting.extend", key, key))
+				}
+				if start != nil {
+					close(start)
+				}
+				_, extendErr := ss.ExamSitting().Extend(ctx, extension, examCommand(fixture.manager.ID, "exam.sitting.extend", key, key))
 				if fail {
 					require.Error(t, extendErr)
 					return
@@ -82,23 +86,30 @@ func testSittingExtensionLeases(t *testing.T, ctx context.Context, ss store.Stor
 			}
 			if !test.lapsed {
 				intermediate := oldEnd.Add(3 * time.Second)
-				extend(intermediate, "failed-extension", true)
+				extend(intermediate, "failed-extension", true, nil)
 				before, renewErr := attempts.RenewParticipation(ctx, input)
 				require.NoError(t, renewErr)
 				require.True(t, before.LeaseExpiresAt.Equal(oldEnd))
-				extend(intermediate, "short-extension", false)
+				extend(intermediate, "short-extension", false, nil)
 				after, renewErr := attempts.RenewParticipation(ctx, input)
 				require.NoError(t, renewErr)
 				require.True(t, after.LeaseExpiresAt.Equal(intermediate))
+				input.Sequence++
+				start := make(chan struct{})
 				racing := make(chan error, 1)
 				go func() {
-					_, retryErr := attempts.RenewParticipation(ctx, input)
-					racing <- retryErr
+					<-start
+					var raceErr error
+					renewed, raceErr = attempts.RenewParticipation(ctx, input)
+					racing <- raceErr
 				}()
-				extend(sitting.ScheduledEndAt, "full-extension", false)
+				extend(sitting.ScheduledEndAt, "full-extension", false, start)
 				require.NoError(t, <-racing)
+				require.False(t, renewed.Duplicate)
+				require.Equal(t, input.Sequence, renewed.AcceptedSequence)
+				require.True(t, renewed.DatabaseTime.After(after.DatabaseTime))
 			} else {
-				extend(sitting.ScheduledEndAt, "full-extension", false)
+				extend(sitting.ScheduledEndAt, "full-extension", false, nil)
 			}
 			duplicate, err := attempts.RenewParticipation(ctx, input)
 			if test.lapsed {

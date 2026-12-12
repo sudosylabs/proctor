@@ -39,10 +39,15 @@ func TestExamAttemptConnectOutcomeIsBoundedAndCredentialFree(t *testing.T) {
 		LeaseExpiresAt: time.Date(2026, time.August, 15, 12, 0, 20, 0, time.UTC), EntryCount: 1000,
 		Generation: 1, FirstAdmission: true, ConnectionOpened: true,
 	}
-	encoded, err := encodeOutcome(outcome)
+	credentialHash := []byte("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+	for range 200 {
+		outcome.RevokedSessionIDs = append(outcome.RevokedSessionIDs, model.NewSessionID().String())
+		outcome.RevokedTokenHashes = append(outcome.RevokedTokenHashes, string(credentialHash))
+	}
+	encoded, err := encodeExamAttemptConnectOutcome(outcome)
 	require.NoError(t, err)
 	require.LessOrEqual(t, len(encoded), examAttemptConnectOutcomeMaximumBytes, "connect outcome size")
-	credentialHash := []byte("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+	require.NotContains(t, string(encoded), outcome.RevokedSessionIDs[0])
 	require.False(t, bytes.Contains(encoded, credentialHash))
 	require.False(t, bytes.Contains(encoded, []byte("credential")))
 }

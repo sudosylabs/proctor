@@ -77,6 +77,9 @@ func prepareExamAttemptConnect(t *testing.T, ctx context.Context, ss store.Store
 }
 
 func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQLProbe) {
+	t.Run("admission after a long web session", func(t *testing.T) {
+		testAdmissionAfterRotation(t, ss)
+	})
 	ctx := context.Background()
 	fixture := newExamAttemptFixture(t, ctx, ss)
 	alternateSession := saveRegisteredDesktopSession(t, ctx, ss, fixture.candidate.ID, fixture.institutionID)
@@ -1768,4 +1771,43 @@ func testSittingCandidateStatusFilters(t *testing.T, ctx context.Context, ss sto
 	require.NotNil(t, everyone.Counts, "an open sitting is counted")
 	require.Equal(t, *counts, *everyone.Counts, "the list across exams counts a sitting exactly as its board does")
 	require.Nil(t, across(store.ExamListVisibility{ActorUserID: fixture.manager.ID}), "a viewer with no scope sees no sitting")
+}
+
+func testAdmissionAfterRotation(t *testing.T, ss store.Store) {
+	t.Helper()
+	ctx := t.Context()
+	fixture := newExamAttemptFixture(t, ctx, ss)
+	web, _, raw := saveSession(t, ctx, ss, fixture.candidate.ID.String(), 10)
+	var accessHash string
+	for range 30 {
+		next := model.NewCredentialToken()
+		accessHash = model.HashToken(model.NewCredentialToken())
+		rotation, err := ss.SessionCredential().RotateRefresh(ctx, &store.SessionRefreshRotation{
+			TokenHash: model.HashToken(raw.refresh),
+			Access:    &model.SessionCredential{TokenHash: accessHash},
+			Refresh:   &model.SessionCredential{TokenHash: model.HashToken(next)},
+			AccessTTL: 15 * time.Minute, RefreshTTL: 24 * time.Hour, IdleTTL: time.Hour,
+		})
+		require.NoError(t, err)
+		require.False(t, rotation.ReplayDetected)
+		raw.refresh = next
+	}
+	input := prepareAttemptConnection(t, ctx, ss, fixture)
+	command := examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "rotated", "rotated")
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input, command)
+	require.NoError(t, err)
+	require.Equal(t, []model.SessionID{web.ID}, connected.RevokedSessionIDs)
+	require.Equal(t, []string{accessHash}, connected.RevokedAccessTokenDigests)
+	revoked, err := ss.Session().Get(ctx, web.ID)
+	require.NoError(t, err)
+	require.True(t, revoked.RevokedAt.Valid)
+	requireSuccessfulAudit(t, ctx, ss, input.AuditEventID)
+
+	input.AuditEventID = saveExamAttemptAudit(t, ctx, ss, fixture).ID
+	replayed, err := ss.ExamAttemptParticipation().Connect(ctx, input, command)
+	require.NoError(t, err)
+	require.True(t, replayed.Replayed)
+	require.Equal(t, connected.Attempt.ID, replayed.Attempt.ID)
+	require.Empty(t, replayed.RevokedSessionIDs)
+	require.Empty(t, replayed.RevokedAccessTokenDigests)
 }

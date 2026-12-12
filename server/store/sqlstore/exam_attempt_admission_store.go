@@ -932,11 +932,11 @@ func revokeOtherInteractiveSessionsForAttempt(
 	hashes := []string{}
 	if err := tx.Select(ctx, &hashes, `SELECT token_hash
 		FROM session_credentials
-		WHERE session_id = ANY(?)
+		WHERE session_id = ANY(?) AND kind = ?
 			AND archived_at IS NULL
 			AND revoked_at IS NULL
 		ORDER BY id
-		FOR UPDATE`, pq.Array(sessionIDs)); err != nil {
+		FOR UPDATE`, pq.Array(sessionIDs), string(model.SessionCredentialAccess)); err != nil {
 		return nil, nil, nil, fmt.Errorf("lock other interactive Session credentials for Exam Attempt: %w", err)
 	}
 

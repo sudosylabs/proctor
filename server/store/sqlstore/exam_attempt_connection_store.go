@@ -48,6 +48,19 @@ type examAttemptConnectOutcome struct {
 
 func (examAttemptConnectOutcome) outcomeDocument() {}
 
+// Revocations are post-commit effects, never replay data. Keep decoding the
+// old fields for outstanding replays, but omit them from new outcomes without
+// touching the caller's copy used to invalidate the other Sessions.
+func encodeExamAttemptConnectOutcome(outcome examAttemptConnectOutcome) ([]byte, error) {
+	outcome.RevokedSessionIDs, outcome.RevokedTokenHashes = nil, nil
+	encoded, err := encodeOutcome(outcome)
+	if err == nil && len(encoded) > examAttemptConnectOutcomeMaximumBytes {
+		return nil, store.NewErrInvalidInput("exam_attempt", "connect_outcome", len(encoded))
+	}
+
+	return encoded, err
+}
+
 // Connect admits the candidate to the attempt under command, creating the
 // first attempt and workspace when needed. Admission commits atomically with
 // audit and the outcome; a replay rechecks the current session, sitting and
@@ -67,14 +80,7 @@ func (s *SQLExamAttemptParticipationStore) Connect(
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (examAttemptConnectOutcome, error) {
 			return s.connect(ctx, tx, input)
 		},
-		encode: func(outcome examAttemptConnectOutcome) ([]byte, error) {
-			encoded, encodeErr := encodeOutcome(outcome)
-			if encodeErr == nil && len(encoded) > examAttemptConnectOutcomeMaximumBytes {
-				return nil, store.NewErrInvalidInput("exam_attempt", "connect_outcome", len(encoded))
-			}
-
-			return encoded, encodeErr
-		},
+		encode: encodeExamAttemptConnectOutcome,
 		decode: func(encoded []byte) (examAttemptConnectOutcome, error) {
 			var outcome examAttemptConnectOutcome
 			if err := decodeOutcome(encoded, &outcome); err != nil {

@@ -13,6 +13,7 @@ import (
 	"net"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -385,4 +386,56 @@ func TestShutdownJoinsSocketsBeforeExecutionAndPlatformClose(t *testing.T) {
 	})
 	require.NoError(t, node.Close())
 	assertLifecycleEvents(t, events, "websocket-close", "callback-finalized", "environments-close", "platform-close")
+}
+
+func TestShutdownJoinsBlockedOwnersAfterTheSharedDeadline(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const budget = time.Second
+		events := &lifecycleEvents{}
+		platform := &lifecyclePlatform{events: events}
+		lease := &budgetObservation{}
+		release := make(chan struct{})
+		node := newLifecycleTestServer(t, runtimeComponents{
+			platform: platform,
+			jobs: &lifecycleJobs{events: events, onClose: func(ctx context.Context) {
+				// Neither listener setup nor the in-flight delivery can
+				// finish by itself. Both drain under the same deadline.
+				listener, delivery := make(chan struct{}), make(chan struct{})
+				go func() { <-ctx.Done(); close(listener) }()
+				go func() { <-ctx.Done(); close(delivery) }()
+				<-listener
+				<-delivery
+			}},
+			websocket: &lifecycleWebSocket{events: events, onClose: func(context.Context) {
+				<-release
+				events.record("callback-finalized")
+			}},
+			environments: &lifecycleEnvironments{events: events},
+			servingLease: &lifecycleServingNodeLease{events: events, onClose: func(ctx context.Context) {
+				lease.observe(ctx)
+				<-ctx.Done()
+			}},
+			readiness: &lifecycleReadiness{},
+		})
+		node.components.settings.shutdownTimeout = budget
+		start := time.Now()
+		result := make(chan error, 1)
+		go func() { result <- node.Close() }()
+		synctest.Wait()
+		assertLifecycleEvents(t, events, "jobs-close")
+		// Advance past the deadline without releasing the callback.
+		<-time.After(2 * budget)
+		synctest.Wait()
+		assertLifecycleEvents(t, events, "jobs-close", "websocket-close")
+		close(release)
+		err := <-result
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.ErrorContains(t, err, "shutdown budget exhausted during jobs")
+		require.Equal(t, 2*budget, time.Since(start), "withdrawal got a second graceful wait")
+		require.True(t, lease.spent.Load())
+		require.Equal(t, start.Add(budget), *platform.closeDeadline.Load())
+		assertLifecycleEvents(t, events, "jobs-close", "websocket-close", "callback-finalized",
+			"environments-close", "serving-lease-close", "platform-close")
+	})
 }

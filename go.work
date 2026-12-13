@@ -20,5 +20,5 @@ replace google.golang.org/genproto => google.golang.org/genproto v0.0.0-20260928
 replace (
 	github.com/sudosylabs/proctor/packages/cache v0.0.0-20261212035633-303db15b7696 => ./packages/cache
 	github.com/sudosylabs/proctor/packages/mail v0.0.0-20261212035633-303db15b7696 => ./packages/mail
-	github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261212035633-303db15b7696 => ./packages/vfs
+	github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261212150919-739255853021 => ./packages/vfs
 )

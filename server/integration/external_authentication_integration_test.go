@@ -22,7 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	identityapp "github.com/sudosylabs/proctor/server/app/identity"
+	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
@@ -174,13 +174,13 @@ func TestCASExternalAuthenticationIntegration(t *testing.T) {
 	}
 	require.NotNil(t, accessCookie)
 	require.True(t, accessCookie.HttpOnly)
-	identity, err := persistence.ExternalIdentity().GetByProviderSubject(
+	linked, err := persistence.ExternalIdentity().GetByProviderSubject(
 		context.Background(),
 		providerID,
 		subject,
 	)
 	require.NoError(t, err)
-	user, err := persistence.User().Get(context.Background(), identity.UserID)
+	user, err := persistence.User().Get(context.Background(), linked.UserID)
 	require.NoError(t, err, "provisioned user = %#v", user)
 	require.Equal(t, "external.student", user.Username, "provisioned user = %#v", user)
 	require.Equal(t, "external.student@example.edu", user.Email, "provisioned user = %#v", user)
@@ -200,7 +200,7 @@ func TestCASExternalAuthenticationIntegration(t *testing.T) {
 	require.Len(t, sessions, 1, "external sessions")
 	require.Equal(t, "cas", sessions[0].AuthenticationMethod, "external sessions")
 	require.Equal(t, providerID, sessions[0].AuthenticationProviderID, "external sessions")
-	require.Equal(t, identity.ID, sessions[0].ExternalIdentityID, "external sessions")
+	require.Equal(t, linked.ID, sessions[0].ExternalIdentityID, "external sessions")
 	require.Equal(t, model.AuthenticationMultiFactor, sessions[0].AuthenticationStrength, "external sessions")
 	audits, err := persistence.Audit().List(
 		context.Background(),
@@ -359,7 +359,7 @@ func TestCASExternalAuthenticationIntegration(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, principal.AuthenticatedAt.IsZero())
 	fresh, err := helper.App.Identity.BeginExternalReauthentication(t.Context(), invocation.New(*principal, model.RequestMetadata{}),
-		identityapp.BeginExternalReauthenticationCommand{Task: "connect-provider"})
+		identity.BeginExternalReauthenticationCommand{Task: "connect-provider"})
 	require.NoError(t, err)
 	freshProviderURL, err := url.Parse(fresh.RedirectURL)
 	require.NoError(t, err)
@@ -501,7 +501,7 @@ func TestCASExternalAuthenticationIntegration(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, removedResponse.Code, "removed-provider callback status = %d: %s", removedResponse.Code, removedResponse.Body.String())
 	preservedIdentity, err := persistence.ExternalIdentity().GetByProviderSubject(context.Background(), providerID, linkedSubject)
 	require.NoError(t, err, "provider removal changed durable identity = %#v", preservedIdentity)
-	require.Equal(t, identity.ID, preservedIdentity.ID, "provider removal changed durable identity = %#v", preservedIdentity)
+	require.Equal(t, linked.ID, preservedIdentity.ID, "provider removal changed durable identity = %#v", preservedIdentity)
 	require.Equal(t, user.ID, preservedIdentity.UserID, "provider removal changed durable identity = %#v", preservedIdentity)
 	restoredRequest := httptest.NewRequestWithContext(t.Context(), http.MethodGet, removalCallbackPath, nil)
 	restoredRequest.AddCookie(removalBinding)

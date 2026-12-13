@@ -524,9 +524,12 @@ func (e ProcessExit) SignalNumber() int {
 
 // ProcessInfo describes one process a Start created, running or exited.
 // Output is the end offset of each of its streams and Input how many bytes
-// of input it took. Ended is zero and Exit is nil while it runs.
+// of input it took. Ended is zero and Exit is nil while it runs. Tag, PID
+// and Started together name the incarnation, which a later Start under the
+// same tag replaces.
 type ProcessInfo struct {
 	Tag     model.AttemptEnvironmentProcessTag
+	PID     int
 	Streams ProcessStreams
 	Started time.Time
 	Ended   time.Time
@@ -614,6 +617,12 @@ type Processes interface {
 	Resize(ctx context.Context, fence Fence, tag model.AttemptEnvironmentProcessTag, window Window) error
 	SignalProcess(ctx context.Context, fence Fence, tag model.AttemptEnvironmentProcessTag, signal ProcessSignal) error
 	Screen(ctx context.Context, tag model.AttemptEnvironmentProcessTag) (Screen, error)
+	// ReleaseProcess forgets an exited process's output and screen. The
+	// machine keeps a bounded number of processes, exited ones included,
+	// until they are released. A tag it no longer has succeeds; a later
+	// incarnation under the tag is ErrMachineConflict; a running process,
+	// unread output or an attached reader is ErrMachineBusy.
+	ReleaseProcess(ctx context.Context, fence Fence, process ProcessInfo) error
 }
 
 // InputWrite is the absolute input range [From, To) a process took from one

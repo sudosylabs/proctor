@@ -9,7 +9,9 @@ package executionhost
 
 import (
 	"context"
+	"errors"
 	"io"
+	"strconv"
 	"testing"
 	"time"
 
@@ -160,6 +162,61 @@ func TestProcessesEndACommandPastItsTimeout(t *testing.T) {
 	require.NoError(t, machine.SignalProcess(ctx, fence, "assistant:3", environment.SignalTerminate))
 	require.Equal(t, &environment.ProcessExit{Signal: "TERM"}, exited(t, machine, "assistant:3"))
 	require.Error(t, machine.SignalProcess(ctx, fence, "assistant:3", "hangup"), "the core sends only its own signals")
+}
+
+func TestProcessesReleaseOnlyAnExitedUnreadIncarnation(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	machine, fence := runningMachine(t)
+	first, err := machine.StartProcess(ctx, fence, environment.ProcessSpec{Tag: "assistant:1", Argv: []string{"echo", "hi"},
+		Streams: environment.ProcessStreamsPipes})
+	require.NoError(t, err)
+	require.NotZero(t, first.PID)
+	attachment, err := machine.AttachProcess(ctx, "assistant:1", 0)
+	require.NoError(t, err)
+	exited(t, machine, "assistant:1")
+	require.ErrorIs(t, machine.ReleaseProcess(ctx, fence, first), environment.ErrMachineBusy, "a reader is attached")
+	require.NoError(t, attachment.Close())
+
+	replacement, err := machine.StartProcess(ctx, fence, environment.ProcessSpec{Tag: "assistant:1", Argv: []string{"true"},
+		Streams: environment.ProcessStreamsPipes})
+	require.NoError(t, err)
+	exited(t, machine, "assistant:1")
+	require.ErrorIs(t, machine.ReleaseProcess(ctx, fence, first), environment.ErrMachineConflict, "a later start replaced it")
+	require.NoError(t, machine.ReleaseProcess(ctx, fence, replacement))
+	infos, err := machine.ListProcesses(ctx)
+	require.NoError(t, err)
+	require.Empty(t, infos)
+	require.NoError(t, machine.ReleaseProcess(ctx, fence, replacement), "a released tag is already gone")
+}
+
+// The machine keeps a bounded number of processes, exited ones included, so
+// only a release makes room for another.
+func TestProcessesReleaseMakesRoomForAnotherStart(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	machine, fence := runningMachine(t)
+	start := func(n int) (environment.ProcessInfo, error) {
+		return machine.StartProcess(ctx, fence, environment.ProcessSpec{Tag: model.AttemptEnvironmentProcessTag("assistant:" + strconv.Itoa(n)),
+			Argv: []string{"true"}, Streams: environment.ProcessStreamsPipes})
+	}
+	var oldest environment.ProcessInfo
+	for n := 1; ; n++ {
+		info, err := start(n)
+		if errors.Is(err, environment.ErrMachineBusy) {
+			require.Greater(t, n, 1)
+			break
+		}
+		require.NoError(t, err)
+		if n == 1 {
+			oldest = info
+		}
+		exited(t, machine, info.Tag)
+		require.Less(t, n, 1000, "the machine never filled up")
+	}
+	require.NoError(t, machine.ReleaseProcess(ctx, fence, oldest))
+	_, err := start(1000)
+	require.NoError(t, err)
 }
 
 func TestProcessesRefuseASpecThatCannotStart(t *testing.T) {

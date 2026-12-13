@@ -35,7 +35,7 @@ func fromStream(stream execenv.Stream) environment.ProcessStream {
 
 func fromInfo(info execenv.ProcessInfo) environment.ProcessInfo {
 	result := environment.ProcessInfo{
-		Tag: model.AttemptEnvironmentProcessTag(info.Tag), Streams: environment.ProcessStreamsPipes, Started: info.Started, Ended: info.Ended,
+		Tag: model.AttemptEnvironmentProcessTag(info.Tag), PID: info.PID, Streams: environment.ProcessStreamsPipes, Started: info.Started, Ended: info.Ended,
 		Running: info.Running, Output: make(map[environment.ProcessStream]uint64, len(info.Output)), Input: info.Input,
 	}
 	if info.PTY {
@@ -202,6 +202,14 @@ func (m *machine) SignalProcess(
 	}
 	if err := m.env.SignalProcess(ctx, toFence(fence), string(tag), executionSignal); err != nil {
 		return m.fail("signal", err)
+	}
+	return nil
+}
+
+func (m *machine) ReleaseProcess(ctx context.Context, fence environment.Fence, process environment.ProcessInfo) error {
+	info := execenv.ProcessInfo{Tag: string(process.Tag), PID: process.PID, Started: process.Started}
+	if err := m.env.ReleaseProcess(ctx, toFence(fence), info); err != nil {
+		return m.fail("release process", err)
 	}
 	return nil
 }

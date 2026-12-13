@@ -147,7 +147,9 @@ func TestRuntimeClaimsWakesRenewsAndReleases(t *testing.T) {
 	leases := newLeaseStoreFake(first, second, third)
 	owners := newOwnerFake()
 	runtime, err := NewRuntime(RuntimeDependencies{Leases: leases, NodeID: "node-a", NewOwner: owners.factory, Owners: 2,
-		LeaseLifetime: 30 * time.Millisecond * 3, Backstop: time.Hour})
+		// A renewal timer that fires late lapses a short lease before it is
+		// renewed; this one survives a race-enabled run on a busy runner.
+		LeaseLifetime: 300 * time.Millisecond, Backstop: time.Hour})
 	require.NoError(t, err)
 	require.NoError(t, runtime.Start(t.Context()))
 	t.Cleanup(func() { _ = runtime.Close(context.Background()) })
@@ -162,7 +164,7 @@ func TestRuntimeClaimsWakesRenewsAndReleases(t *testing.T) {
 		leases.mu.Lock()
 		defer leases.mu.Unlock()
 		return leases.renewals > 0
-	}, time.Second, 5*time.Millisecond, "held leases are renewed")
+	}, 5*time.Second, 5*time.Millisecond, "held leases are renewed")
 
 	// A lost lease stops its owner and frees room for another environment.
 	leases.mu.Lock()

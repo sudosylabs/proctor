@@ -28,7 +28,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
-	identityapp "github.com/sudosylabs/proctor/server/app/identity"
+	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
@@ -47,7 +47,15 @@ func TestOIDCExternalAuthenticationIntegration(t *testing.T) {
 		clientID             = "proctor-client"
 		code                 = "sensitive-oidc-code"
 		linkedSubject        = "sensitive-oidc-subject"
+		publicURL            = "https://proctor.example.test"
 	)
+	// A real provider redirects only to a registered callback, so the fake
+	// does too: it never sends the browser wherever the request points.
+	registeredCallbacks := map[string]string{}
+	for _, id := range []string{providerID, invitationProviderID} {
+		callback := publicURL + model.APIURLSuffix + "/auth/providers/" + id + "/callback"
+		registeredCallbacks[callback] = callback
+	}
 	var (
 		issuer            string
 		expectedNonce     string
@@ -79,7 +87,13 @@ func TestOIDCExternalAuthenticationIntegration(t *testing.T) {
 				"error":             {"access_denied"},
 				"error_description": {"sensitive-provider-detail"},
 			}
-			http.Redirect(writer, request, query.Get("redirect_uri")+"?"+denial.Encode(), http.StatusFound)
+			callback, registered := registeredCallbacks[query.Get("redirect_uri")]
+			if !registered {
+				assert.Failf(t, "unregistered redirect_uri", "%q", query.Get("redirect_uri"))
+				http.Error(writer, "unregistered redirect_uri", http.StatusBadRequest)
+				return
+			}
+			http.Redirect(writer, request, callback+"?"+denial.Encode(), http.StatusFound)
 			return
 		}
 		if request.URL.Path != "/token" {
@@ -147,7 +161,7 @@ func TestOIDCExternalAuthenticationIntegration(t *testing.T) {
 	helper := testlib.Setup(
 		t,
 		testlib.WithConfig(func(cfg *config.Config) {
-			cfg.Server.PublicURL = "https://proctor.example.test"
+			cfg.Server.PublicURL = publicURL
 			cfg.Authentication.External.Providers = []config.ExternalAuthenticationProvider{oidcProvider, invitationProvider}
 		}),
 		testlib.WithStore(persistence),
@@ -208,7 +222,7 @@ func TestOIDCExternalAuthenticationIntegration(t *testing.T) {
 	replay := httptest.NewRecorder()
 	helper.Handler().ServeHTTP(replay, replayRequest)
 	require.Equal(t, http.StatusUnauthorized, replay.Code, "replayed callback status=%d body=%s", replay.Code, replay.Body.String())
-	identity, err := persistence.ExternalIdentity().GetByProviderSubject(
+	linked, err := persistence.ExternalIdentity().GetByProviderSubject(
 		context.Background(),
 		providerID,
 		subject,
@@ -216,7 +230,7 @@ func TestOIDCExternalAuthenticationIntegration(t *testing.T) {
 	require.NoError(t, err)
 	user, err := persistence.User().Get(
 		context.Background(),
-		identity.UserID,
+		linked.UserID,
 	)
 	require.NoError(t, err, "provisioned OIDC user = %#v", user)
 	require.Equal(t, "oidc.student", user.Username, "provisioned OIDC user = %#v", user)
@@ -244,7 +258,7 @@ func TestOIDCExternalAuthenticationIntegration(t *testing.T) {
 	require.Equal(t, "oidc", sessions[0].AuthenticationMethod, "OIDC session")
 	require.True(t, sessions[0].AuthenticatedAt.IsZero(), "iat became primary proof")
 	require.Equal(t, providerID, sessions[0].AuthenticationProviderID, "OIDC session")
-	require.Equal(t, identity.ID, sessions[0].ExternalIdentityID, "OIDC session")
+	require.Equal(t, linked.ID, sessions[0].ExternalIdentityID, "OIDC session")
 	require.Equal(t, model.AuthenticationMultiFactor, sessions[0].AuthenticationStrength, "OIDC session")
 
 	invitedEmail := "invited.oidc@example.edu"
@@ -431,7 +445,7 @@ func TestOIDCExternalAuthenticationIntegration(t *testing.T) {
 	require.True(t, apperror.Is(err, "authentication.reauthentication_required"), "%v", err)
 
 	fresh, err := service.BeginExternalReauthentication(t.Context(), invocation.New(*unknown, model.RequestMetadata{}),
-		identityapp.BeginExternalReauthenticationCommand{Task: "security"})
+		identity.BeginExternalReauthenticationCommand{Task: "security"})
 	require.NoError(t, err)
 	freshURL, err := url.Parse(fresh.RedirectURL)
 	require.NoError(t, err)

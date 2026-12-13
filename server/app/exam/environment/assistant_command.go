@@ -12,6 +12,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/invocation"
@@ -78,8 +79,10 @@ func (t *Terminals) RunAssistantCommand(
 		return AssistantCommandResult{}, terminalFailure(err)
 	}
 	started := t.deps.Now()
+	var process ProcessInfo
 	err = t.deps.Access.fenced(ctx, &at, func(fence Fence) error {
-		_, startErr := at.machine.StartProcess(ctx, fence, ProcessSpec{Tag: command.Tag, Argv: command.Argv,
+		var startErr error
+		process, startErr = at.machine.StartProcess(ctx, fence, ProcessSpec{Tag: command.Tag, Argv: command.Argv,
 			Streams: ProcessStreamsPipes, Timeout: command.Timeout})
 		return startErr
 	})
@@ -94,7 +97,8 @@ func (t *Terminals) RunAssistantCommand(
 		t.killAssistantCommand(at, command.Tag)
 		return AssistantCommandResult{}, terminalFailure(terminalError(err))
 	}
-	defer func() { _ = attachment.Close() }()
+	closeAttachment := sync.OnceValue(attachment.Close)
+	defer func() { _ = closeAttachment() }()
 	result := AssistantCommandResult{}
 	for {
 		output, nextErr := attachment.Next(ctx)
@@ -138,6 +142,10 @@ func (t *Terminals) RunAssistantCommand(
 		return result, terminalFailure(ErrTerminalEnded)
 	}
 	result.Duration = t.deps.Now().Sub(started)
+	// The output is read, so the process need not hold one of the machine's
+	// slots. An attached reader makes the release busy, hence the close.
+	_ = closeAttachment()
+	t.releaseAssistantProcess(at, process)
 	// The host ends a timed-out command with TERM, then KILL, but a program
 	// that traps TERM exits with its own code, so the elapsed time decides.
 	result.TimedOut = result.Exit != nil && result.Duration >= command.Timeout
@@ -150,6 +158,15 @@ func (t *Terminals) killAssistantCommand(at reached, tag model.AttemptEnvironmen
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = t.deps.Access.fenced(ctx, &at, func(fence Fence) error { return at.machine.SignalProcess(ctx, fence, tag, SignalKill) })
+}
+
+// releaseAssistantProcess frees an exited command's slot on the machine. A
+// failure is left to the owner, which releases finished assistant processes
+// on its next checks.
+func (t *Terminals) releaseAssistantProcess(at reached, process ProcessInfo) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = t.deps.Access.fenced(ctx, &at, func(fence Fence) error { return at.machine.ReleaseProcess(ctx, fence, process) })
 }
 
 func (s *AssistantStream) add(data []byte, limit int) {

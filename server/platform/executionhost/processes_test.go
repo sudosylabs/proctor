@@ -164,6 +164,20 @@ func TestProcessesEndACommandPastItsTimeout(t *testing.T) {
 	require.Error(t, machine.SignalProcess(ctx, fence, "assistant:3", "hangup"), "the core sends only its own signals")
 }
 
+// release retries while the machine still drains the process's output,
+// which it may do for a moment after the process is listed as exited.
+func release(t *testing.T, machine environment.Machine, fence environment.Fence, process environment.ProcessInfo) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		err := machine.ReleaseProcess(t.Context(), fence, process)
+		if errors.Is(err, environment.ErrMachineBusy) {
+			return false
+		}
+		require.NoError(t, err)
+		return true
+	}, 5*time.Second, 10*time.Millisecond)
+}
+
 func TestProcessesReleaseOnlyAnExitedUnreadIncarnation(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -183,7 +197,7 @@ func TestProcessesReleaseOnlyAnExitedUnreadIncarnation(t *testing.T) {
 	require.NoError(t, err)
 	exited(t, machine, "assistant:1")
 	require.ErrorIs(t, machine.ReleaseProcess(ctx, fence, first), environment.ErrMachineConflict, "a later start replaced it")
-	require.NoError(t, machine.ReleaseProcess(ctx, fence, replacement))
+	release(t, machine, fence, replacement)
 	infos, err := machine.ListProcesses(ctx)
 	require.NoError(t, err)
 	require.Empty(t, infos)
@@ -214,7 +228,7 @@ func TestProcessesReleaseMakesRoomForAnotherStart(t *testing.T) {
 		exited(t, machine, info.Tag)
 		require.Less(t, n, 1000, "the machine never filled up")
 	}
-	require.NoError(t, machine.ReleaseProcess(ctx, fence, oldest))
+	release(t, machine, fence, oldest)
 	_, err := start(1000)
 	require.NoError(t, err)
 }

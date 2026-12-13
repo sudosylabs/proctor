@@ -199,15 +199,18 @@ type SQLStore struct {
 // timestamptz (for example, a retention cutoff of 30 days) follows the
 // session zone, so a server running in a
 // daylight-saving zone would otherwise shift lifetimes by an hour across a
-// transition. A read-only connector likewise replaces any
-// default_transaction_read_only the data source names.
+// transition. JIT compilation is turned off the same way: Proctor's queries
+// are short, and the planner overestimates ranked searches enough to spend
+// most of a second compiling one that runs in a fraction of that. A
+// read-only connector likewise replaces any default_transaction_read_only the
+// data source names.
 func sessionConnector(dataSource string, readOnly bool, applicationName string) (*pq.Connector, error) {
 	cfg, err := pq.NewConfig(dataSource)
 	if err != nil {
 		return nil, err
 	}
 	for name := range cfg.Runtime {
-		if strings.EqualFold(name, "TimeZone") {
+		if strings.EqualFold(name, "TimeZone") || strings.EqualFold(name, "jit") {
 			delete(cfg.Runtime, name)
 		}
 	}
@@ -215,6 +218,7 @@ func sessionConnector(dataSource string, readOnly bool, applicationName string) 
 		cfg.Runtime = map[string]string{}
 	}
 	cfg.Runtime["TimeZone"] = "UTC"
+	cfg.Runtime["jit"] = "off"
 	if applicationName != "" {
 		for name := range cfg.Runtime {
 			if strings.EqualFold(name, "application_name") {

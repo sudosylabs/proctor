@@ -43,6 +43,23 @@ func TestSessionsComputeIntervalsInUTCWhateverTheServerZone(t *testing.T) {
 	require.True(t, created.Add(7*24*time.Hour).Equal(expires), "seven days after %s is %s", created, expires)
 }
 
+// TestSessionsRunWithoutJITWhateverTheDataSource checks that a data source
+// asking for JIT compilation still gets connections with it off.
+func TestSessionsRunWithoutJITWhateverTheDataSource(t *testing.T) {
+	t.Parallel()
+	settings := testSettings(t)
+	settings.DataSource = withStartupOptions(t, settings.DataSource, "-c jit=on")
+	sqlStore, err := New(context.Background(), settings)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, sqlStore.Close()) })
+
+	for _, pool := range []*sqlxDBWrapper{sqlStore.GetMaster(), sqlStore.GetControl()} {
+		var jit string
+		require.NoError(t, pool.Get(context.Background(), &jit, `SHOW jit`))
+		require.Equal(t, "off", jit)
+	}
+}
+
 func withStartupOptions(t *testing.T, dataSource, options string) string {
 	t.Helper()
 	if !strings.Contains(dataSource, "://") {

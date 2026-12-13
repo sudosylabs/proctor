@@ -549,9 +549,11 @@ func (o *owner) changeContent(ctx context.Context, change model.AttemptWorkspace
 	}
 	body, err := o.machine.OpenObservedContent(ctx, o.fence, *known.content)
 	if errors.Is(err, ErrMachineStale) || errors.Is(err, ErrMachineNotFound) {
-		// Neither copy is left: the projection is refused and the machine
-		// diverges.
-		return o.uploadEntry(ctx, change.EntryID, "")
+		// Neither copy is left because the file changed again, so a later
+		// journal change replaces this one. The machine accepts the echo
+		// by the observation's own reference when that change rides in the
+		// same projection.
+		return known.content, nil
 	}
 	if err != nil {
 		return nil, o.machineError(err)

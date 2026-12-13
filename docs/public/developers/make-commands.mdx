@@ -198,6 +198,7 @@ cluster and what the smoke test shows.
 | --- | --- |
 | `make package` | Builds a release directory for the current platform, `dist/proctor` by default. Refuses to reuse an existing output directory. |
 | `make package-verify` | Builds the same package, then checks the executables, metadata, configuration, hosted assets, build identity and dependency notices. It runs `package` first, so it also needs an output directory that doesn't exist yet. |
+| `make package-rehearse` | Builds and verifies a native package. Starts a private Docker Compose project, installs and seeds the extracted package, backs it up and restores it into a second database, file tree and cache namespace. Checks readiness, restored fixtures and isolation of an unrelated Redis key. Needs Docker and an unused package directory. The local build has no release signature. |
 | `make package-notices-update` | Builds the host and both Linux packages, then rewrites `server/LICENSES` so it holds a notice for every dependency they ship, at its exact version. Run it after a dependency update, including a Dependabot one, and commit the result. It names any entry it carried over from an older version, so you can check its notice still applies. The three package directories must not exist yet. |
 | `make package-linux-amd64` | Builds a Linux amd64 release directory under `dist`, cross-compiled with CGO turned off. |
 | `make package-linux-arm64` | Builds a Linux arm64 release directory under `dist`, cross-compiled with CGO turned off. |

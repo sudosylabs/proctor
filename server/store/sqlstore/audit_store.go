@@ -362,8 +362,7 @@ func (s SQLAuditStore) Count(ctx context.Context, options store.AuditListOptions
 // limited to the allowed actions), actor, action, kind, resource, and creation
 // range. List and Count share it so a total always counts the listed rows.
 func filterAuditList(query sq.SelectBuilder, options store.AuditListOptions) (sq.SelectBuilder, error) {
-	if len(options.Visibility.AcademicUnitRootIDs) > 256 ||
-		len(options.Visibility.AllowedActions) > 256 ||
+	if len(options.Visibility.AllowedActions) > 256 ||
 		!validVisibilityIDs(options.Visibility.AcademicUnitRootIDs) ||
 		(options.Visibility.InstitutionWide && options.Visibility.AcademicInstitutionWide) ||
 		(options.Visibility.AcademicInstitutionWide && len(options.Visibility.AcademicUnitRootIDs) > 0) {
@@ -374,6 +373,13 @@ func filterAuditList(query sq.SelectBuilder, options store.AuditListOptions) (sq
 		if strings.TrimSpace(action) == "" || len(action) > 128 {
 			return query, store.NewErrInvalidInput("audit_event", "visibility_action", action)
 		}
+	}
+
+	if !options.FrozenExportID.IsZero() {
+		if !options.FrozenExportID.IsValid() {
+			return query, store.NewErrInvalidInput("audit_event", "export_id", nil)
+		}
+		query = query.Where(`EXISTS (SELECT 1 FROM audit_export_members m WHERE m.export_id=? AND m.event_id=audit_events.id)`, options.FrozenExportID.String())
 	}
 
 	if !options.Visibility.InstitutionWide {
@@ -429,6 +435,19 @@ func filterAuditList(query sq.SelectBuilder, options store.AuditListOptions) (sq
 		}
 	}
 
+	if !options.Since.IsZero() {
+		query = query.Where(sq.GtOrEq{"audit_events.created_at": model.TimeUTC(options.Since)})
+	}
+	if !options.Until.IsZero() {
+		query = query.Where(sq.Lt{"audit_events.created_at": model.TimeUTC(options.Until)})
+	}
+
+	// Keep the immutable creation window and live visibility on every
+	// page. Membership already captures filters such as mutable status.
+	if !options.FrozenExportID.IsZero() {
+		return query, nil
+	}
+
 	if options.ActorID != "" {
 		query = query.Where(sq.Eq{"audit_events.actor_id": options.ActorID})
 	}
@@ -456,13 +475,6 @@ func filterAuditList(query sq.SelectBuilder, options store.AuditListOptions) (sq
 			"audit_events.resource_type": options.Resource.Type,
 			"audit_events.resource_id":   options.Resource.ID,
 		})
-	}
-
-	if !options.Since.IsZero() {
-		query = query.Where(sq.GtOrEq{"audit_events.created_at": model.TimeUTC(options.Since)})
-	}
-	if !options.Until.IsZero() {
-		query = query.Where(sq.Lt{"audit_events.created_at": model.TimeUTC(options.Until)})
 	}
 
 	return query, nil

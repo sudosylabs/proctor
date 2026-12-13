@@ -77,6 +77,7 @@ func newJobRuntime(
 	var mailOperations *mail.Operations
 	if deps.Store.Mail() != nil {
 		mailOperations, err = mail.NewOperations(mail.OperationsDependencies{
+			CurrentPreparation:      deps.CurrentMailPreparation,
 			Mail:                    deps.Store.Mail(),
 			Users:                   deps.Store.User(),
 			Authorization:           mail.InstitutionAuthorization{Authorizer: authorizer, Institutions: deps.Store.Institution()},

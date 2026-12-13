@@ -75,6 +75,17 @@ func TestConfigurationRecoveryCommandsAndNodeNotification(t *testing.T) {
 	require.NotContains(t, audit, secret)
 	run(nil, "config", "rollback", "Mail", "1")
 	require.JSONEq(t, `""`, run(nil, "config", "get", "Mail.SMTP.Password"))
+	code, stdout, stderr = executeForTest(ctx, []string{"keys", "rotate-mfa", secret}, nil, productionExecutors())
+	require.Equal(t, 2, code)
+	require.NotContains(t, stdout+stderr, secret)
+	require.Empty(t, run(nil, "keys", "rotate-mfa"))
+	require.JSONEq(t, `"********"`, run(nil, "config", "get", "Authentication.MFA.EncryptionKey"))
+	require.JSONEq(t, `["********"]`, run(nil, "config", "get", "Authentication.MFA.DecryptionKeys"))
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT parameters::text FROM audit_events
+		WHERE action = 'configuration.change' AND parameters->>'category' = 'Authentication'`).Scan(&audit))
+	require.Contains(t, audit, "author_os_user")
+	require.Contains(t, audit, "Authentication.MFA.EncryptionKey")
+	require.Contains(t, audit, "Authentication.MFA.DecryptionKeys")
 	_, err = db.ExecContext(ctx, `DELETE FROM institutions WHERE name = 'test'`)
 	require.NoError(t, err)
 

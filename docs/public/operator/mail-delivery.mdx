@@ -80,18 +80,18 @@ The ring can be missing only while mail is off. Turning mail on needs a primary
 key, and Proctor refuses to start with a ring that is incomplete or set up
 unsafely. MFA, Memberlist and mail keys can never be swapped for each other.
 
-Rotation happens in stages, and each configuration change needs a restart:
+Mail settings reload on each node. Rotate the key in stages.
 
-1. Add the new key to `DecryptionKeys` on every node, so that every node can
-   read it.
-2. Restart every node with the new key promoted to `EncryptionKey`, and the
-   old primary kept in `DecryptionKeys`.
+1. Add the new key to `DecryptionKeys` and wait for every node to apply the
+   change so it can read mail sealed with that key.
+2. In one change, promote the new key to `EncryptionKey` and keep the old
+   primary in `DecryptionKeys`. Wait for every node to apply this revision.
 3. From a strong Session where you signed in recently, call
    `POST /api/v1/mail/rekey` with the old key's ID as `retiring_key_id`. It
    returns a durable Job.
 4. Follow it with `GET /api/v1/mail/rekey/{job_id}`. The Job must succeed, and
    its recorded proof must show zero retiring and zero non-primary references.
-5. Only then remove the old key from the configuration and restart the nodes.
+5. Only then remove the old key from the configuration.
 
 A node won't start if it has the wrong promoted primary, or if it's missing a
 key that stored payloads still use. The operation and its diagnostics show
@@ -103,12 +103,12 @@ rekey Job back, waits a limited time before trying again, and can't claim it
 again under the same node identity. This doesn't use up the Job's failure
 budget, and a node with the new primary finishes the work.
 
-For the next rotation, the last successful zero-reference proof lets a node
-restart with the next primary while keeping the currently fenced key as a
-fallback. Until the next rekey request moves the fence, that node can deliver
-existing mail but can't store new encrypted payloads. Nodes still using the
-fenced primary can. Without a successful proof, this staged promotion isn't
-allowed.
+For the next rotation, PostgreSQL checks the last rekey proof and the keys
+still in use before accepting another primary. During reload a node can
+still seal a receipt with the previous primary while it remains in the ring.
+Retirement waits for in-flight writes and checks the live references again.
+If a late write prevents retirement, confirm every node has reloaded and
+run the rekey Job again before removing the old key.
 
 Back up the key ring together with the database it protects, as described in
-[Back up, restore, upgrade and roll back](./backup-restore-and-upgrade.mdx).
+[Back up and restore Proctor](./backup-restore-and-upgrade.mdx).

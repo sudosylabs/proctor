@@ -69,8 +69,11 @@ endif
 
 VERSION ?= dev
 COMMIT ?= $(shell git -C "$(ROOT_DIR)" rev-parse HEAD 2>/dev/null || printf unknown)
-BUILD_TIME ?= $(shell git -C "$(ROOT_DIR)" show -s --format=%cI HEAD 2>/dev/null || printf unknown)
-SOURCE_DATE_EPOCH ?= $(shell git -C "$(ROOT_DIR)" show -s --format=%ct HEAD 2>/dev/null || printf 0)
+# Capture the revision once. All targets in this invocation (including
+# verification) must use the same identity even if another checkout commits.
+COMMIT := $(COMMIT)
+BUILD_TIME ?= $(shell git -C "$(ROOT_DIR)" show -s --format=%cI "$(COMMIT)" 2>/dev/null || printf unknown)
+SOURCE_DATE_EPOCH ?= $(shell git -C "$(ROOT_DIR)" show -s --format=%ct "$(COMMIT)" 2>/dev/null || printf 0)
 
 ifneq ($(origin GOFLAGS),command line)
 override GOFLAGS := -buildvcs=false -mod=readonly

@@ -225,17 +225,17 @@ before the things it depends on:
 ```text
 public readiness off
         ↓
-listener → HTTP drain → Jobs → WebSocket → HTTP transport → serving lease → metrics → tracing → Platform
+listener → HTTP drain → Jobs → WebSocket → environments → HTTP transport → serving lease → metrics → tracing → Platform
 ```
 
-The whole sequence shares one budget, `Server.ShutdownTimeout`, counted from
-the moment shutdown starts. Several steps wait: the HTTP drain and serving
-exit, the Job and WebSocket drains, the metrics listener, the tracing flush,
-and Platform leaving the cluster. Each takes its deadline from what is left of
-that budget, never from a new timer. Metrics and tracing may only shorten it
-with their own cap. So a slow step leaves less time for the steps after it
-instead of making shutdown longer. The run reports why it stopped and whether
-HTTP must drain or close at once. The sequence decides nothing else.
+The graceful budget, `Server.ShutdownTimeout`, starts before readiness
+withdrawal and host notification. Each phase inherits the same deadline.
+A local cap can only shorten it. The server reports the first phase that
+exhausted the budget and continues mandatory cleanup. In particular,
+WebSocket callbacks release their execution clients, the settings watcher
+joins its listener and Platform joins cluster workers before closing shared
+stores and logging. These ownership joins can extend process lifetime beyond
+the graceful deadline. Once the budget ends, leases expire in PostgreSQL.
 
 Only stages that started successfully need to drain actively, but every owner
 that was built must be disposed exactly once. Close before start, a partial

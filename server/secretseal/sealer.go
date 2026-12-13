@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 )
 
 const (
@@ -172,6 +173,22 @@ func (s *Sealer) PrimaryKeyID() string {
 		return ""
 	}
 	return s.primaryKeyID
+}
+
+// FallbackKeyIDs returns a sorted copy of the public IDs the ring can
+// still open in addition to its primary.
+func (s *Sealer) FallbackKeyIDs() []string {
+	s = s.snapshot()
+	ids := []string{}
+	if s != nil {
+		for id := range s.keys {
+			if id != s.primaryKeyID {
+				ids = append(ids, id)
+			}
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 // New returns ErrInvalidSettings for a malformed, duplicate or excess key, or

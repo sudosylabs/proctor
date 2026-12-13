@@ -46,6 +46,22 @@ func newDevCommand() *cobra.Command {
 		false,
 		"Add another generation of future Sittings to a completed fixture",
 	)
-	dev.AddCommand(seed)
+	dev.AddCommand(seed, newMFARehearsalCommand())
 	return dev
+}
+
+func newMFARehearsalCommand() *cobra.Command {
+	var server, dir, phase string
+	cmd := &cobra.Command{
+		Use:   "rehearse-mfa",
+		Short: "Check MFA key rotation on a restored synthetic development seed",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return devseed.RehearseMFA(cmd.Context(), server, dir, phase, cmd.OutOrStdout())
+		},
+	}
+	cmd.Flags().StringVar(&server, "server", "", "Canonical loopback Proctor origin")
+	cmd.Flags().StringVar(&dir, "state-dir", "", "Private journal directory of the restored synthetic seed")
+	cmd.Flags().StringVar(&phase, "phase", "", "Rehearsal phase (prepare, rekey or verify)")
+	return cmd
 }

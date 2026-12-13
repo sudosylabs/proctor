@@ -75,7 +75,7 @@ func TestRouteMetadataRetainsVersionRegexAndPolicyContract(t *testing.T) {
 	require.Equal(t, want, routes[0].Path, "routes")
 	require.Equal(t, AuthSessionRequired, routes[0].Auth, "routes")
 	policy := newRouteErrorPolicy(routes[0].ErrorCodes)
-	for _, code := range routeErrorCodes(AuthSessionRequired, http.MethodDelete, []string{"resource.not_found"}) {
+	for _, code := range (Endpoint{Auth: AuthSessionRequired, Method: http.MethodDelete, Errors: []string{"resource.not_found"}}).errorCodes() {
 		_, exists := policy[code]
 		require.True(t, exists, "routes = %#v, missing protected-route error %q", routes, code)
 	}

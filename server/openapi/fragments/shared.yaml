@@ -181,6 +181,15 @@ components:
     Unauthorized:
       description: Authentication required
       headers:
+        WWW-Authenticate:
+          description: The available credential schemes or a challenge to renew a DPoP proof.
+          required: true
+          schema:
+            type: string
+        DPoP-Nonce:
+          description: The server nonce for a new DPoP proof when challenged with use_dpop_nonce.
+          schema:
+            type: string
         Cache-Control:
           $ref: '#/components/headers/NoStore'
       content:
@@ -908,9 +917,11 @@ components:
         Why a row failed when an onboarding import, student progression or academic administration preview ran. It
         is the code the Invitation or academic administration operation for that row returned, or
         `academic_administration_preview.system_administrator` when the row's User became a System Administrator
-        after the preview was taken. Later versions may add values. Show your own label for each value, and a
+        after the preview was taken, or `academic_administration_preview.authorization_lost` when the preview's
+        creator can no longer see the row's User or apply the filter. Later versions may add values. Show your own label for each value, and a
         general message for one you don't recognize.
       enum:
+        - academic_administration_preview.authorization_lost
         - academic_administration_preview.system_administrator
         - academic_unit_member.conflict
         - academic_unit_member.invalid
@@ -1284,6 +1295,7 @@ components:
         - affiliation.conflict
         - affiliation.invalid
         - affiliation.student_has_active_enrollment
+        - allowed_actions.invalid
         - assistant_profile.invalid
         - assistant_profile.limit_reached
         - assistant_profile.name_in_use
@@ -1612,6 +1624,8 @@ components:
         - programme.invalid
         - programme_level.conflict
         - programme_level.invalid
+        - recent_items.invalid
+        - recent_items.unavailable
         - request.invalid
         - request.too_large
         - resource.not_found
@@ -1633,6 +1647,7 @@ components:
         - route.method_not_allowed
         - route.not_found
         - search.query.invalid
+        - search.rate_limited
         - server.internal
         - service.busy
         - session.desktop_named_by_registration
@@ -1784,6 +1799,7 @@ components:
         - role.view
         - role_binding.manage
         - role_binding.view
+        - search.run
         - server_settings.manage
         - session.manage
         - session.view

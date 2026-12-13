@@ -62,14 +62,14 @@ type productionImport struct {
 }
 
 func productionImports(moduleRoot string) ([]productionImport, error) {
-	root, err := os.OpenRoot(moduleRoot)
-	if err != nil {
-		return nil, err
+	root, openErr := os.OpenRoot(moduleRoot)
+	if openErr != nil {
+		return nil, openErr
 	}
 	defer func() { _ = root.Close() }()
 
 	var imports []productionImport
-	err = filepath.WalkDir(moduleRoot, func(path string, entry fs.DirEntry, walkErr error) error {
+	err := filepath.WalkDir(moduleRoot, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}

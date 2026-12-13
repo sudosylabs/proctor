@@ -101,9 +101,9 @@ func (s *SQLExamSittingStore) ListAcrossExams(
 		page := &store.ExamSittingAcrossPage{ServerTime: serverTime, Items: make([]store.ExamSittingAcrossItem, 0, len(rows))}
 		open := make([]string, 0, len(rows))
 		for _, row := range rows {
-			item, err := row.item()
-			if err != nil {
-				return nil, err
+			item, itemErr := row.item()
+			if itemErr != nil {
+				return nil, itemErr
 			}
 			if item.State == model.ExamSittingOpen || item.State == model.ExamSittingPaused {
 				open = append(open, item.SittingID.String())

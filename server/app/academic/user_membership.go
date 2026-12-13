@@ -55,11 +55,11 @@ func (s *Service) ListUserMemberships(
 	}
 
 	at := model.TimeUTC(s.now())
-	units, err := s.authorizer.GrantedScopesAt(ctx, inv.Principal(), model.ActionAcademicUnitMembersView, model.ResourceAcademicUnit, at)
+	units, err := s.authorizer.GrantedScopes(ctx, inv.Principal(), model.ActionAcademicUnitMembersView, model.ResourceAcademicUnit)
 	if err != nil {
 		return paging.Page[store.UserMembership]{}, err
 	}
-	classes, err := s.authorizer.GrantedScopesAt(ctx, inv.Principal(), model.ActionClassMembersView, model.ResourceClass, at)
+	classes, err := s.authorizer.GrantedScopes(ctx, inv.Principal(), model.ActionClassMembersView, model.ResourceClass)
 	if err != nil {
 		return paging.Page[store.UserMembership]{}, err
 	}

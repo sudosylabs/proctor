@@ -178,7 +178,7 @@ func TestBootstrapCommitsAtomicAggregate(t *testing.T) {
 	got, err := service.BootstrapInstallation(context.Background(), invocation.New(model.Principal{}, model.RequestMetadata{RequestID: "req"}), BootstrapInstallationCommand{
 		InstitutionName: "northbridge", InstitutionDisplayName: "Northbridge",
 		AdministratorUsername: "admin", AdministratorEmail: "admin@example.com",
-		Password: "password-value", BootstrapSecret: bootstrapProtection().Secret, Source: "127.0.0.1",
+		Password: "initial-password-value", BootstrapSecret: bootstrapProtection().Secret, Source: "127.0.0.1",
 	})
 	require.NoError(t, err)
 	require.Equal(t, result.State.InstitutionID, got.State.InstitutionID, "result/input = %#v / %#v", got, persistence.input)
@@ -241,7 +241,7 @@ func TestBootstrapRejectsWrongSecretBeforePasswordHashingOrPersistence(t *testin
 	service := bootstrapTestService(&Service{installations: &installationStoreFake{events: &events}, hasher: fixedPasswordHasher(t, &events, "encoded", nil), attempts: bootstrapAttemptAccounting(t, &bootstrapAttemptCacheFake{events: &events}), nodeID: "node-a", now: time.Now}, bootstrapRateLimitPolicy(10), bootstrapProtection())
 	_, err := service.BootstrapInstallation(context.Background(), invocation.Invocation{}, BootstrapInstallationCommand{
 		InstitutionName: "northbridge", AdministratorUsername: "admin",
-		AdministratorEmail: "admin@example.com", Password: "password-value",
+		AdministratorEmail: "admin@example.com", Password: "initial-password-value",
 		BootstrapSecret: "wrong-bootstrap-secret-that-is-still-long-enough", Source: "192.0.2.10:443",
 	})
 	require.True(t, apperror.Is(err, "installation.bootstrap_denied"), "error = %v", err)
@@ -263,7 +263,7 @@ func TestBootstrapReconcilesUnknownCommitByRepeatingTheFencedAggregate(t *testin
 	service := bootstrapTestService(&Service{installations: persistence, hasher: fixedPasswordHasher(t, &events, "encoded", nil), attempts: bootstrapAttemptAccounting(t, &bootstrapAttemptCacheFake{events: &events}), nodeID: "node-a", now: time.Now}, bootstrapRateLimitPolicy(10), bootstrapProtection())
 	result, err := service.BootstrapInstallation(context.Background(), invocation.Invocation{}, BootstrapInstallationCommand{
 		InstitutionName: "northbridge", AdministratorUsername: "admin",
-		AdministratorEmail: "admin@example.com", Password: "password-value",
+		AdministratorEmail: "admin@example.com", Password: "initial-password-value",
 		BootstrapSecret: bootstrapProtection().Secret, Source: "192.0.2.10:443",
 	})
 	require.NoError(t, err, "result")
@@ -276,7 +276,7 @@ func TestBootstrapCommandFingerprintIsExactAndDeploymentSecretKeyed(t *testing.T
 
 	command := BootstrapInstallationCommand{
 		InstitutionName: "northbridge", AdministratorUsername: "admin",
-		AdministratorEmail: "admin@example.com", Password: "password-value",
+		AdministratorEmail: "admin@example.com", Password: "initial-password-value",
 		BootstrapSecret: bootstrapProtection().Secret,
 	}
 	first, err := fingerprintBootstrapCommand(command)
@@ -304,7 +304,7 @@ func TestBootstrapRateLimitUsesSourceOnlySharedAccounting(t *testing.T) {
 	service := bootstrapTestService(&Service{installations: &installationStoreFake{events: &events, getErr: store.NewErrNotFound("installation", "")}, hasher: fixedPasswordHasher(t, &events, "encoded", nil), attempts: bootstrapAttemptAccounting(t, cache), nodeID: "node-a", now: time.Now}, bootstrapRateLimitPolicy(2), bootstrapProtection())
 	command := BootstrapInstallationCommand{
 		InstitutionName: "northbridge", AdministratorUsername: "admin",
-		AdministratorEmail: "admin@example.com", Password: "password-value",
+		AdministratorEmail: "admin@example.com", Password: "initial-password-value",
 		BootstrapSecret: bootstrapProtection().Secret,
 		Source:          " 192.0.2.10:443 ",
 	}
@@ -335,7 +335,7 @@ func TestBootstrapRateLimitFailureIsAdministrationUnavailableBeforeHashing(t *te
 	service := bootstrapTestService(&Service{installations: &installationStoreFake{events: &events, getErr: store.NewErrNotFound("installation", "")}, hasher: fixedPasswordHasher(t, &events, "encoded", nil), attempts: bootstrapAttemptAccounting(t, &bootstrapAttemptCacheFake{events: &events, err: cacheFailure}), nodeID: "node-a", now: time.Now}, bootstrapRateLimitPolicy(2), bootstrapProtection())
 	_, err := service.BootstrapInstallation(context.Background(), invocation.Invocation{}, BootstrapInstallationCommand{
 		InstitutionName: "northbridge", AdministratorUsername: "admin",
-		AdministratorEmail: "admin@example.com", Password: "password-value",
+		AdministratorEmail: "admin@example.com", Password: "initial-password-value",
 		BootstrapSecret: bootstrapProtection().Secret,
 		Source:          "192.0.2.10:443",
 	})
@@ -352,7 +352,7 @@ func TestBootstrapInvalidRateLimitPolicyFailsClosed(t *testing.T) {
 	service := bootstrapTestService(&Service{installations: &installationStoreFake{events: &events, getErr: store.NewErrNotFound("installation", "")}, hasher: fixedPasswordHasher(t, &events, "encoded", nil), attempts: bootstrapAttemptAccounting(t, &bootstrapAttemptCacheFake{events: &events}), nodeID: "node-a", now: time.Now}, LoginRateLimitPolicy{}, bootstrapProtection())
 	_, err := service.BootstrapInstallation(context.Background(), invocation.Invocation{}, BootstrapInstallationCommand{
 		InstitutionName: "northbridge", AdministratorUsername: "admin",
-		AdministratorEmail: "admin@example.com", Password: "password-value",
+		AdministratorEmail: "admin@example.com", Password: "initial-password-value",
 		BootstrapSecret: bootstrapProtection().Secret,
 		Source:          "192.0.2.10:443",
 	})

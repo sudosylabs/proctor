@@ -37,11 +37,12 @@ type DraftTestResult struct {
 
 // DraftTests supplies node-local probes and installation-wide rate accounting.
 type DraftTests struct {
-	User     func(context.Context, model.UserID) (*model.User, error)
-	MailTo   func(context.Context, config.Config, string) []drafttest.Check
-	Node     TestNode
-	Registry drafttest.Registry
-	Account  func(context.Context, model.UserID, time.Duration, int) (bool, error)
+	PrepareReceipts func(config.Mail) error
+	User            func(context.Context, model.UserID) (*model.User, error)
+	MailTo          func(context.Context, config.Config, string) []drafttest.Check
+	Node            TestNode
+	Registry        drafttest.Registry
+	Account         func(context.Context, model.UserID, time.Duration, int) (bool, error)
 }
 
 // EnableDraftTests installs the probes available on this node.

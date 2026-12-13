@@ -73,3 +73,21 @@ func TestExternalAuthenticationTypedConfiguration(t *testing.T) {
 		})
 	}
 }
+
+func TestExternalProtocolValidationAndSettingChoicesAgree(t *testing.T) {
+	t.Parallel()
+	require.Equal(t, ExternalProtocolNames(), settingDefinitions["Authentication.External.Providers[].Type"].Limits.AllowedValues)
+	provider := validTestProvider("campus")
+	require.NoError(t, provider.ValidateProtocol(ExternalProtocolCAS))
+	require.Error(t, provider.ValidateProtocol(ExternalProtocolOIDC))
+	provider.ClientSecret = "synthetic"
+	require.Error(t, provider.ValidateProtocol(ExternalProtocolCAS))
+	provider.Enabled = false
+	cfg := Default()
+	cfg.Authentication.External.Providers = []ExternalAuthenticationProvider{provider}
+	require.ErrorContains(t, cfg.Validate(), "providers[0].client_secret")
+	cfg.Authentication.External.Providers[0].Type = "unknown"
+	require.ErrorContains(t, cfg.Validate(), "providers[0].type")
+	cfg.Authentication.External.Providers[0].Type = ExternalProtocolOIDC
+	require.NoError(t, cfg.Validate(), "disabled adapters can retain an incomplete draft")
+}

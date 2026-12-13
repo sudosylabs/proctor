@@ -233,6 +233,18 @@ func (l *transcriptLedger) ListSessions(_ context.Context, query store.Assistant
 	return sessions, nil
 }
 
+func (l *transcriptLedger) RequestSessionStop(_ context.Context, input store.AssistantSessionStop) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for i := range l.sessions {
+		if l.sessions[i].Tag == input.Tag {
+			l.sessions[i].StopRequested = true
+			return nil
+		}
+	}
+	return store.NewErrNotFound("assistant_session", input.Tag)
+}
+
 func (l *transcriptLedger) EndSession(_ context.Context, input *store.AssistantSessionEnd) (*store.AssistantSessionEndResult, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -697,14 +709,14 @@ func newFrozenAssistantService(t *testing.T, f *attemptFixture, ledger *transcri
 	return service
 }
 
-func TestCandidateStopSettlesFrozenSessionAndDeclaresEnvironmentErrors(t *testing.T) {
+func TestCandidateStopStaysPendingUntilHostConfirms(t *testing.T) {
 	for _, tt := range []struct {
 		name     string
 		storeErr error
 		wantCode int
 		wantBody string
 	}{
-		{"frozen", nil, http.StatusOK, `"outcome":"ended"`},
+		{"frozen", nil, http.StatusConflict, "exam.attempt.environment_not_running"},
 		{"environment store unavailable", errors.New("unavailable environment store"), http.StatusServiceUnavailable, "exam.attempt.environment_unavailable"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -718,6 +730,9 @@ func TestCandidateStopSettlesFrozenSessionAndDeclaresEnvironmentErrors(t *testin
 			api.ServeHTTP(response, request)
 			require.Equal(t, tt.wantCode, response.Code, response.Body.String())
 			require.Contains(t, response.Body.String(), tt.wantBody)
+			require.True(t, ledger.sessions[0].StopRequested)
+			require.Equal(t, "running", ledger.sessions[0].State)
+			require.Empty(t, ledger.sessions[0].Outcome)
 		})
 	}
 }

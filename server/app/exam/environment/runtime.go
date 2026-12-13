@@ -10,6 +10,7 @@ package environment
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -51,6 +52,10 @@ type RuntimeDependencies struct {
 	// Backstop is how often the node claims environments nobody holds. Zero
 	// means DefaultBackstop.
 	Backstop time.Duration
+	// CleanupGrants retries revocations independently of lease capacity.
+	CleanupGrants func(context.Context) error
+	// ReconcileGrants compares host inventories to the durable incarnations.
+	ReconcileGrants func(context.Context) error
 	// Report receives failures the runtime cannot return to anyone. Nil
 	// drops them.
 	Report func(attemptID model.ExamAttemptID, err error)
@@ -109,15 +114,37 @@ func (r *Runtime) Start(context.Context) error {
 	r.cancel = cancel
 	r.wg.Add(1)
 	go r.claimLoop(ctx)
+	r.startMaintenance(ctx, r.deps.Backstop, r.deps.CleanupGrants)
+	r.startMaintenance(ctx, 5*time.Minute, r.deps.ReconcileGrants)
 	return nil
 }
 
-// Close stops every owner, releases its lease, and waits for them within
-// ctx. Later calls do nothing.
+// A slow inventory must not delay retries for known retired grants.
+func (r *Runtime) startMaintenance(ctx context.Context, interval time.Duration, run func(context.Context) error) {
+	if run == nil {
+		return
+	}
+	r.wg.Go(func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			r.report("", run(ctx))
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	})
+}
+
+// Close cancels owners and maintenance, then joins them through lease
+// release. The grace period can expire while they still need the host or store.
 func (r *Runtime) Close(ctx context.Context) error {
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
+		r.wg.Wait()
 		return nil
 	}
 	r.closed = true
@@ -125,17 +152,11 @@ func (r *Runtime) Close(ctx context.Context) error {
 		r.cancel()
 	}
 	r.mu.Unlock()
-	done := make(chan struct{})
-	go func() {
-		r.wg.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-		return nil
-	case <-ctx.Done():
-		return errors.New("attempt environment owners did not stop in time")
+	r.wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("attempt environment owners did not stop in time: %w", err)
 	}
+	return nil
 }
 
 // Wake wakes the owner of attemptID when this node holds it, and otherwise

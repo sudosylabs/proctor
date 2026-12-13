@@ -13,7 +13,14 @@ paths:
       tags:
         - Realtime
       description: >-
-        Opens a Proctor WebSocket connection for a signed-in Session. The first `hello` message gives the connection's ID and its starting sequence number, which goes up with every message. To reconnect, send the old `connection_id` and the last `sequence_number` you processed. If the same server node still has the missed messages, it sends them again. Otherwise it sends `resync_required`, and the client should reload its state.
+        Opens a Proctor WebSocket connection for a signed-in Session.
+        A fresh connection starts with `hello` at sequence 1.
+        To reconnect, send the old `connection_id` and the last
+        `sequence_number` you processed. On successful resume the server
+        replays missed events in order, then sends a new `hello` with
+        `resumed: true` at the next sequence. If it cannot resume, it sends
+        `hello` on a new connection followed by `resync_required`.
+        Refetch the current state over HTTP before processing further events.
       x-codeSamples:
         - lang: Shell
           source: |-

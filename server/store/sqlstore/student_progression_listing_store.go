@@ -124,8 +124,6 @@ func studentProgressionListConditions(ctx context.Context, db sqlxExecutor, opti
 	}
 
 	if len(states) > 8 ||
-		len(visibility.AcademicUnitRootIDs) > 256 ||
-		len(visibility.ClassIDs) > 256 ||
 		(!visibility.InstitutionWide && len(visibility.AcademicUnitRootIDs) == 0 && len(visibility.ClassIDs) == 0) ||
 		!validVisibilityIDs(visibility.AcademicUnitRootIDs) ||
 		!validVisibilityIDs(visibility.ClassIDs) ||

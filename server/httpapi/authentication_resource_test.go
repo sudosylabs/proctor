@@ -22,6 +22,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
@@ -642,6 +643,53 @@ func TestExternalAuthenticationProviderListFailsClosedWhenPolicyIsUnavailable(t 
 	require.Equal(t, http.StatusInternalServerError, response.Code, "provider-list failure")
 	require.Contains(t, response.Body.String(), `"code":"authentication.internal"`, "provider-list failure")
 	require.NotContains(t, response.Body.String(), "configured-but-unknown", "provider-list failure")
+}
+
+func TestAuthenticationHTTPChallengesAndRecoveryContracts(t *testing.T) {
+	t.Parallel()
+	logger, _ := routetest.NewLogger(t)
+	principal := academicCaller()
+	user := &model.User{ID: principal.UserID, Email: "student@example.edu", EmailVerified: true}
+	fixture := newIdentityFixture(t, identityOptions{Stores: identityStores{Users: newIdentityUsers(user)}})
+	resource := authenticationResource(newOnboardingFixture(t).service, fixture.service, route.Cookies{})
+	api := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, resource)
+	rejected := newFocusedResourceAPI(t, logger, routetest.Authenticator{Err: apperror.New("authentication.token_invalid")}, resource)
+
+	const verify = "/api/v1/auth/email-verification/request"
+	const reset = "/api/v1/auth/password-reset/request"
+	verification := publishedOperation(t, http.MethodPost, verify)
+	for _, test := range []struct{ authorization, code string }{
+		{"", "authentication.required"},
+		{"Bearer rejected", "authentication.token_invalid"},
+	} {
+		request := newJSONRequest(http.MethodPost, verify, nil)
+		if test.authorization != "" {
+			request.Header.Set("Authorization", test.authorization)
+		}
+		response := httptest.NewRecorder()
+		rejected.ServeHTTP(response, request)
+		verification.checkResponse(t, response, http.StatusUnauthorized, test.code)
+		require.Equal(t, "Bearer, DPoP", response.Header().Get("WWW-Authenticate"))
+	}
+
+	request := newJSONRequest(http.MethodPost, verify, nil)
+	request.Header.Set("Authorization", "Bearer credential")
+	request.Header.Set("Idempotency-Key", "unsupported")
+	response := httptest.NewRecorder()
+	api.ServeHTTP(response, request)
+	verification.checkResponse(t, response, http.StatusBadRequest, "idempotency.not_supported")
+	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
+
+	request.Header.Del("Idempotency-Key")
+	response = httptest.NewRecorder()
+	api.ServeHTTP(response, request)
+	verification.checkResponse(t, response, http.StatusAccepted, "")
+	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
+
+	response = httptest.NewRecorder()
+	api.ServeHTTP(response, newJSONRequest(http.MethodPost, reset, strings.NewReader(`{"email":"unknown@example.edu"}`)))
+	publishedOperation(t, http.MethodPost, reset).checkResponse(t, response, http.StatusAccepted, "")
+	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 }
 
 func TestAuthenticationResourceKernelRejectsMissingCredentialAndInvalidJSON(t *testing.T) {

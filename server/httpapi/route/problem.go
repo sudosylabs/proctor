@@ -46,6 +46,9 @@ func writeProblem(writer http.ResponseWriter, problem Problem) {
 		problem.Code = serverInternalCode
 	}
 
+	if problem.Status == http.StatusUnauthorized && writer.Header().Get("WWW-Authenticate") == "" {
+		writer.Header().Set("WWW-Authenticate", "Bearer, DPoP")
+	}
 	writer.Header().Set("Content-Type", "application/problem+json")
 	writer.Header().Set("Cache-Control", "no-store")
 	writer.WriteHeader(problem.Status)

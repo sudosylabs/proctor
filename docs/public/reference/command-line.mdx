@@ -63,6 +63,8 @@ proctor keys rotate < next-settings-key
 proctor keys rotate --finish
 proctor keys rotate-data
 proctor keys rotate-data --finish
+proctor keys rotate-mfa
+proctor keys rotate-mfa --retire <old-key-id>
 ```
 
 `rotate` reads the new settings key from standard input. Restart nodes with
@@ -71,8 +73,14 @@ that key, then run `rotate --finish` with the new service environment.
 settings-key rollout is complete. Its finish command verifies the stored
 seals and live nodes before retiring the old data key.
 
+`rotate-mfa` generates an MFA primary and keeps the previous key for
+decryption. Record the old key ID first and follow the
+[MFA rotation procedure](../operator/maintenance-and-recovery.mdx#rotate-mfa-secret-keys)
+to re-seal credentials. Use `--retire` only after that Job succeeds.
+Neither command prints the keys.
+
 The commands record the operating-system user. Follow the
-[rotation procedures](../operator/configuration-and-secrets.mdx#rotate-the-settings-key)
+[settings key rotation procedures](../operator/configuration-and-secrets.mdx#rotate-the-settings-key)
 for the restart order and backup handling.
 
 ## Database migrations
@@ -105,8 +113,9 @@ nodes. Stop every node first. If a node crashed, wait for its lease to expire.
 While it reverts, the command holds the migration lock and the serving node
 lease fence, so no node can start serving or run migrations in the meantime.
 
-Proctor ships one pre-release baseline migration today, so `--steps 1` takes
-you back to version 0, which is an **empty schema**. Every Proctor table and
+Each step reverts one applied migration, newest first. Inspect the proposed
+versions before confirming. Reverting the baseline takes you back to
+version 0, which is an **empty schema**. Every Proctor table and
 all of its data is dropped. Only Morph's own `db_migrations` and `db_lock`
 bookkeeping tables remain, and only a database backup brings the data back.
 The command tells you this before it acts. A node you start afterwards applies

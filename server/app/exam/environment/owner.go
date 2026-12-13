@@ -313,7 +313,6 @@ func (o *owner) wait(ctx context.Context, wake <-chan struct{}, reconcile <-chan
 		return false
 	case <-wake:
 		o.journalDue = true
-		o.assistantWake = true
 		o.reload(ctx)
 	case <-reconcile:
 		o.reload(ctx)
@@ -325,6 +324,9 @@ func (o *owner) wait(ctx context.Context, wake <-chan struct{}, reconcile <-chan
 }
 
 func (o *owner) reload(ctx context.Context) {
+	// A connection change or stop request may have lost its wake. Check
+	// the session ledger on every authority refresh as well.
+	o.assistantWake = true
 	row, err := o.deps.Environments.Get(ctx, o.attemptID)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -364,6 +366,13 @@ func (o *owner) step(ctx context.Context) (time.Duration, error) {
 	}
 	if o.watch != nil && o.watch.state() == GrantLost {
 		return 0, restartError{reason: "lost"}
+	}
+	// A successor has not read the projection yet, but an inherited running
+	// guest may already have writes. Restore it before settling or freezing.
+	if !o.ready && o.row.State == model.AttemptEnvironmentRunning && o.control == ControlRunning {
+		if err := o.prepare(ctx); err != nil {
+			return 0, err
+		}
 	}
 	if o.row.SettlePending() {
 		if err := o.completeSettle(ctx); err != nil {
@@ -476,6 +485,11 @@ func (o *owner) completeSettle(ctx context.Context) error {
 		if err := o.sync(ctx, true); err != nil && !errors.Is(err, errProjectionConflict) {
 			return err
 		}
+		if o.row.Desired == model.AttemptEnvironmentDesiredFrozen {
+			if err := o.setControl(ctx, ControlFrozen); err != nil {
+				return err
+			}
+		}
 	}
 	completed := o.row.SettleCompleted
 	o.row.SettleCompleted = o.row.SettleRequested
@@ -534,7 +548,8 @@ func (o *owner) establish(ctx context.Context) error {
 	// owner before it are refused from now on. A projection that never
 	// started needs a running machine.
 	state := ControlRunning
-	if o.row.Desired == model.AttemptEnvironmentDesiredFrozen && o.row.State != model.AttemptEnvironmentCreating {
+	if o.row.Desired == model.AttemptEnvironmentDesiredFrozen &&
+		(o.row.State == model.AttemptEnvironmentFrozen || o.row.State == model.AttemptEnvironmentSuspended) {
 		state = ControlFrozen
 	}
 	if err := o.setControl(ctx, state); err != nil {
@@ -606,7 +621,7 @@ func (o *owner) place(ctx context.Context) error {
 		return cmp.Or(cmp.Compare(b.Free.MemoryBytes, a.Free.MemoryBytes), cmp.Compare(b.Free.CPUMillis, a.Free.CPUMillis),
 			cmp.Compare(b.Free.DiskBytes, a.Free.DiskBytes), cmp.Compare(a.Name, b.Name))
 	})
-	grantID := fmt.Sprintf("%s.%d", o.attemptID, o.row.Incarnation)
+	grantID := model.AttemptEnvironmentGrantID(o.attemptID, o.row.Incarnation)
 	spec := machineSpec(o.row)
 	spec.NewPlacement = true
 	for _, candidate := range candidates {
@@ -733,19 +748,26 @@ func (o *owner) restart(ctx context.Context, restart restartError) error {
 	o.row.ProjectionCursor, o.row.ObservationCursor, o.row.ProcessCursor, o.row.ProjectedVersions = 0, 0, 0, nil
 	// A new machine holds only the workspace.
 	o.row.SyncPaths = nil
-	if err := o.save(ctx); err != nil {
+	var retiring *store.RetiredExecutionGrant
+	if grant.GrantID != "" {
+		retiring = &store.RetiredExecutionGrant{
+			AttemptID: o.attemptID, Incarnation: previous.Incarnation, Host: grant.Host,
+			HostRevision: grant.Revision, GrantID: grant.GrantID,
+		}
+	}
+	if err := o.saveRetiring(ctx, retiring); err != nil {
 		o.row = previous
 		return err
 	}
 
 	o.dropMachine()
 	o.resetSync()
-	if grant.GrantID == "" {
+	if retiring == nil {
 		return nil
 	}
 	// The committed incarnation names a different grant. No successor can
 	// adopt this one after the fenced replacement.
-	if err := o.deps.Hosts.Revoke(ctx, grant); err != nil {
+	if err := revokeRetiredGrant(ctx, o.deps.Hosts, o.deps.Environments, *retiring); err != nil {
 		o.report(err)
 	}
 	return o.gap(ctx, gapRestarted, o.deps.Now(), map[string]any{"reason": restart.reason})
@@ -784,9 +806,13 @@ func (o *owner) saveState(ctx context.Context, state model.AttemptEnvironmentSta
 // save writes the owner's state under the lease. A fact that moved the row
 // on since it was read is kept: the owner's fields go onto the newer row.
 func (o *owner) save(ctx context.Context) error {
+	return o.saveRetiring(ctx, nil)
+}
+
+func (o *owner) saveRetiring(ctx context.Context, retiring *store.RetiredExecutionGrant) error {
 	for range 8 {
 		saved, err := o.deps.Environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{
-			Lease: o.lease, ExpectedRevision: o.row.Revision, Environment: *o.row,
+			Lease: o.lease, ExpectedRevision: o.row.Revision, Environment: *o.row, Retiring: retiring,
 		})
 		if err == nil {
 			o.row, o.saved = saved, *saved
@@ -813,7 +839,8 @@ func (o *owner) save(ctx context.Context) error {
 // were last written.
 func (o *owner) ownerStateChanged() bool {
 	row, saved := o.row, o.saved
-	return row.State != saved.State || row.Incarnation != saved.Incarnation || row.GrantID != saved.GrantID ||
+	return row.State != saved.State || row.Incarnation != saved.Incarnation ||
+		grantOf(row) != grantOf(&saved) || row.Epoch != saved.Epoch ||
 		row.ControlFence != saved.ControlFence || row.ProjectionCursor != saved.ProjectionCursor ||
 		row.ObservationCursor != saved.ObservationCursor || row.ProcessCursor != saved.ProcessCursor ||
 		row.EvidenceSequence != saved.EvidenceSequence || !row.WaitingSince.Equal(saved.WaitingSince) ||
@@ -824,7 +851,8 @@ func (o *owner) ownerStateChanged() bool {
 // copyOwnerState puts the owner's fields of from onto to.
 func copyOwnerState(to, from *model.AttemptEnvironment) {
 	to.State, to.Incarnation = from.State, from.Incarnation
-	to.Host, to.GrantID, to.Epoch = from.Host, from.GrantID, from.Epoch
+	to.Host, to.HostRevision = from.Host, from.HostRevision
+	to.GrantID, to.Epoch = from.GrantID, from.Epoch
 	to.ControlFence, to.ProjectionCursor = from.ControlFence, from.ProjectionCursor
 	to.ObservationCursor, to.ProcessCursor = from.ObservationCursor, from.ProcessCursor
 	to.ProjectedVersions, to.EvidenceSequence = from.ProjectedVersions, from.EvidenceSequence

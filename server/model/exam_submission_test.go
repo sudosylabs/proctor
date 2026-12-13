@@ -355,7 +355,14 @@ func TestEndExamAttemptByManagerSealsUnresolvedStatesWithoutJudgment(t *testing.
 	}
 
 	active, activeParticipation, activeConnection := newAggregate(t)
+	renewedAt := endedAt.Add(time.Second)
+	_, err := activeParticipation.Renew(1, 1, renewedAt)
+	require.NoError(t, err)
 	require.NoError(t, EndExamAttemptByManager(active, activeParticipation, activeConnection, endedAt))
+	require.Equal(t, endedAt, active.SubmittedAt.Time)
+	require.Equal(t, renewedAt, active.UpdatedAt)
+	require.Equal(t, renewedAt, activeParticipation.EndedAt.Time)
+	require.Equal(t, renewedAt, activeConnection.ClosedAt.Time)
 	require.Equal(t, ExamAttemptSubmitted, active.State, "active manager end = %#v / %#v / %#v", active, activeParticipation, activeConnection)
 	require.Equal(t, AttemptParticipationEndManagerEnded, activeParticipation.EndReason, "active manager end = %#v / %#v / %#v", active, activeParticipation, activeConnection)
 	require.Equal(t, AttemptConnectionCloseManagerEnded, activeConnection.CloseReason, "active manager end = %#v / %#v / %#v", active, activeParticipation, activeConnection)

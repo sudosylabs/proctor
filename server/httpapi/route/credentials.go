@@ -92,7 +92,7 @@ func optionalAuthorizationCredential(request *http.Request) (string, CredentialS
 	switch {
 	case strings.EqualFold(parts[0], "Bearer"):
 		return parts[1], CredentialBearer, true, nil
-	case parts[0] == "DPoP":
+	case strings.EqualFold(parts[0], "DPoP"):
 		return parts[1], CredentialDPoP, true, nil
 	default:
 		return "", "", false, AuthenticationRequired()

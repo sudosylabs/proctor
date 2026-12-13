@@ -68,8 +68,8 @@ func TestRuntimeRenewalWaitingOnATakeoverFails(t *testing.T) {
 	require.NoError(t, takeover.Get(ctx, &pid, `SELECT pg_backend_pid() FROM attempt_runtime_leases WHERE exam_attempt_id=? FOR UPDATE`, lease.AttemptID.String()))
 	result := make(chan error, 1)
 	go func() {
-		_, err := persistence.AttemptRuntimeLease().Renew(ctx, &store.AttemptRuntimeLeaseRenewal{Lease: lease, Lifetime: time.Minute})
-		result <- err
+		_, renewErr := persistence.AttemptRuntimeLease().Renew(ctx, &store.AttemptRuntimeLeaseRenewal{Lease: lease, Lifetime: time.Minute})
+		result <- renewErr
 	}()
 
 	waitForBlockedQuery(t, ctx, persistence, pid, "attempt_runtime_leases")
@@ -117,10 +117,10 @@ func TestClaimAvailableLeavesIneligibleAttemptsUnlocked(t *testing.T) {
 		err    error
 	}
 	claim := func(node string) claimResult {
-		leases, err := persistence.AttemptRuntimeLease().ClaimAvailable(ctx, &store.AttemptRuntimeLeaseAvailableClaim{
+		leases, claimErr := persistence.AttemptRuntimeLease().ClaimAvailable(ctx, &store.AttemptRuntimeLeaseAvailableClaim{
 			NodeID: node, Lifetime: time.Minute, Limit: 1,
 		})
-		return claimResult{leases: leases, err: err}
+		return claimResult{leases: leases, err: claimErr}
 	}
 	pending := make(chan claimResult, 1)
 	go func() { pending <- claim("first-claimer") }()

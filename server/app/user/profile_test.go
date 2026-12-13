@@ -204,10 +204,11 @@ func TestScopedUserSearchCannotRequestDisabledUsers(t *testing.T) {
 				events := []string{}
 				persistence := &userStoreFake{events: &events}
 				service := newProfileService(t, persistence, nil, accessWith(t, &events, persistence, test.grant), time.Now)
-				_, err := service.SearchUsers(context.Background(), inv, SearchUsersQuery{
+				page, err := service.SearchUsers(context.Background(), inv, SearchUsersQuery{
 					Limit: 10, IncludeDisabled: includeDisabled,
 				})
 				require.NoError(t, err)
+				require.False(t, page.InstitutionWide)
 				require.False(t, persistence.listOptions.IncludeDisabled, "%s scoped IncludeDisabled=%t reached persistence as true", test.name, includeDisabled)
 			}
 		})
@@ -216,10 +217,11 @@ func TestScopedUserSearchCannotRequestDisabledUsers(t *testing.T) {
 	events := []string{}
 	persistence := &userStoreFake{events: &events}
 	service := newProfileService(t, persistence, nil, accessWith(t, &events, persistence, institutionGrant(caller.UserID, model.ActionUserView)), time.Now)
-	_, err := service.SearchUsers(context.Background(), inv, SearchUsersQuery{
+	page, err := service.SearchUsers(context.Background(), inv, SearchUsersQuery{
 		Limit: 10, IncludeDisabled: true,
 	})
 	require.NoError(t, err)
+	require.True(t, page.InstitutionWide)
 	require.True(t, persistence.listOptions.IncludeDisabled, "institution-wide IncludeDisabled=true was not preserved")
 }
 

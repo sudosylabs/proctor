@@ -66,14 +66,19 @@ type OnboardingImport struct {
 	NoOpRows                  int
 	FailedRows                int
 	SkippedRows               int
-	CommitPolicy              model.OnboardingImportCommitPolicy
-	ParseJobID                model.JobID
-	ExecutionJobID            model.JobID
-	CreatedAt                 time.Time
-	UpdatedAt                 time.Time
-	ExpiresAt                 time.Time
-	Revision                  int64
-	FailureCode               string
+	// ToProcessRows is how many rows the commit admitted for execution, and
+	// ProcessedRows how many of them have run, in any outcome but
+	// cancellation. Both are zero before the commit.
+	ToProcessRows  int
+	ProcessedRows  int
+	CommitPolicy   model.OnboardingImportCommitPolicy
+	ParseJobID     model.JobID
+	ExecutionJobID model.JobID
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	ExpiresAt      time.Time
+	Revision       int64
+	FailureCode    string
 	// FileName is the uploaded file's base name as the uploader gave it, or
 	// empty when none was given; a student progression has none.
 	FileName  string
@@ -84,6 +89,10 @@ type OnboardingImport struct {
 	// PreviewExpiresAt is when a ready filter preview stops admitting its
 	// commit, set by PostgreSQL; absent for every other mode.
 	PreviewExpiresAt model.OptionalTime
+	// CommittedAt is when execution was admitted, and FinishedAt when the
+	// import reached a final state; each is absent until then.
+	CommittedAt model.OptionalTime
+	FinishedAt  model.OptionalTime
 }
 
 // AcademicAdministrationFilter is one academic administration operation
@@ -149,6 +158,19 @@ type OnboardingImportRow struct {
 	InvitationID                    model.InvitationID
 	ResourceID                      string
 	UpdatedAt                       time.Time
+}
+
+// OnboardingUpload pairs a staged CSV with its intended parse Job.
+type OnboardingUpload struct {
+	ID         model.OnboardingImportID
+	ParseJobID model.JobID
+}
+
+// OnboardingUploadResolution distinguishes a confirmed commit from a
+// reservation fenced for removal. Neither is set when the outcome is unknown.
+type OnboardingUploadResolution struct {
+	Committed      *OnboardingImport
+	CleanupPending bool
 }
 
 type OnboardingImportCreation struct {
@@ -236,6 +258,36 @@ type OnboardingImportListOptions struct {
 	Limit           int
 }
 
+// AcademicAdministrationPreviewListOptions lists one creator's unexpired
+// filter previews inside Visibility, newest first by creation time then ID.
+// A filter preview names the users it froze, so only its creator may list
+// it, and only where they may still view onboarding batches, as a read of
+// one preview requires. Limit is 1..OnboardingImportListMaximum; an empty
+// States matches every state; BeforeCreatedAt and BeforeID are both set or
+// both zero.
+type AcademicAdministrationPreviewListOptions struct {
+	ActorUserID     model.UserID
+	Visibility      OnboardingImportVisibilityScope
+	States          []model.OnboardingImportState
+	BeforeCreatedAt time.Time
+	BeforeID        model.OnboardingImportID
+	Limit           int
+}
+
+// Validate checks the creator, the states and the page bounds.
+func (o AcademicAdministrationPreviewListOptions) Validate() error {
+	if !o.ActorUserID.IsValid() || o.Limit < 1 || o.Limit > OnboardingImportListMaximum || len(o.States) > 8 ||
+		o.BeforeID.IsZero() != o.BeforeCreatedAt.IsZero() || (!o.BeforeID.IsZero() && !o.BeforeID.IsValid()) {
+		return NewErrInvalidInput("academic_administration_preview", "list_options", nil)
+	}
+	for _, state := range o.States {
+		if !state.IsValid() {
+			return NewErrInvalidInput("academic_administration_preview", "list_options", nil)
+		}
+	}
+	return nil
+}
+
 // StudentProgressionVisibilityScope is the academic_progression.manage
 // authority of a progression listing: every class institution-wide, the
 // classes whose programme lies under a named academic unit subtree, and the
@@ -278,23 +330,33 @@ type OnboardingImportPage struct {
 }
 
 // AcademicAdministrationPreviewClass says whether a filter preview row will
-// change, already holds, or is skipped.
+// change, already holds, or is skipped. Failed is not a preview class: it
+// selects the will_change rows whose execution failed, by their public code.
 type AcademicAdministrationPreviewClass string
 
 const (
 	AcademicAdministrationPreviewWillChange AcademicAdministrationPreviewClass = "will_change"
 	AcademicAdministrationPreviewNoOp       AcademicAdministrationPreviewClass = "no_op"
 	AcademicAdministrationPreviewSkipped    AcademicAdministrationPreviewClass = "skipped"
+	AcademicAdministrationPreviewFailed     AcademicAdministrationPreviewClass = "failed"
 )
 
 // IsValid reports whether c is a known preview class.
 func (c AcademicAdministrationPreviewClass) IsValid() bool {
-	return c == AcademicAdministrationPreviewWillChange || c == AcademicAdministrationPreviewNoOp || c == AcademicAdministrationPreviewSkipped
+	return c == AcademicAdministrationPreviewWillChange || c == AcademicAdministrationPreviewNoOp ||
+		c == AcademicAdministrationPreviewSkipped || c == AcademicAdministrationPreviewFailed
 }
 
-// AcademicAdministrationPreviewGroup counts the rows of one preview class
-// and reason. Reason is the skip reason of a skipped group and empty for
-// the other classes.
+// HasReason reports whether rows of c are grouped by a reason: a skipped
+// row by its skip reason, a failed row by its public code.
+func (c AcademicAdministrationPreviewClass) HasReason() bool {
+	return c == AcademicAdministrationPreviewSkipped || c == AcademicAdministrationPreviewFailed
+}
+
+// AcademicAdministrationPreviewGroup counts the rows of one class and
+// reason. Reason is the skip reason of a skipped group, the public code of
+// a failed group, and empty for the other classes. A failed group's rows
+// are also counted in will_change.
 type AcademicAdministrationPreviewGroup struct {
 	Class  AcademicAdministrationPreviewClass
 	Reason string
@@ -338,12 +400,46 @@ type AcademicAdministrationPreviewRow struct {
 	ResourceID  string
 }
 
+// StudentProgressionRosterQuery separates the source roster instant from
+// the date on which the destination and affiliation checks apply.
+type StudentProgressionRosterQuery struct {
+	ClassID             model.ClassID
+	DestinationPeriodID model.AcademicPeriodID
+	RosterAt            time.Time
+	EffectiveAt         time.Time
+	Limit               int
+}
+
+// StudentProgressionMember is a source member and the facts needed to
+// preview their progression, read together in one database snapshot.
+type StudentProgressionMember struct {
+	Member                 *model.ClassMember
+	UserActive             bool
+	OpenStudentAffiliation bool
+	DestinationID          model.ClassMemberID
+	DestinationClassID     model.ClassID
+	DestinationRevision    int64
+}
+
 // OnboardingImportStore keeps imports and progressions, with their private
 // rows, for seven days.
 type OnboardingImportStore interface {
+	// ReserveOnboardingUpload must succeed before writing a CSV. Creation
+	// consumes the matching live reservation with the import and parse Job.
+	ReserveOnboardingUpload(context.Context, OnboardingUpload) error
+	// ResolveOnboardingUpload fences a failed creator before permitting
+	// cleanup, or reads the committed import after a lost acknowledgement.
+	ResolveOnboardingUpload(context.Context, OnboardingUpload) (OnboardingUploadResolution, error)
+	// ClaimOnboardingUploadCleanup fences expired reservations and retries
+	// interrupted cleanups. Only acknowledge after the object is absent.
+	ClaimOnboardingUploadCleanup(context.Context, int) ([]OnboardingUpload, error)
+	ConfirmOnboardingUploadCleanup(context.Context, OnboardingUpload) error
+	// OnboardingFileInUse checks reservations and parse ownership together.
+	OnboardingFileInUse(context.Context, model.OnboardingImportID) (bool, error)
 	CreateOnboardingImport(context.Context, *OnboardingImportCreation) (*OnboardingImport, error)
 	GetOnboardingImport(context.Context, model.OnboardingImportID) (*OnboardingImport, error)
 	ListOnboardingImports(context.Context, OnboardingImportListOptions) ([]*OnboardingImport, error)
+	ListAcademicAdministrationPreviews(context.Context, AcademicAdministrationPreviewListOptions) ([]*OnboardingImport, error)
 	// CountOpenOnboardingImports counts the unexpired, non-terminal imports
 	// within the visibility, excluding progressions and filter previews. It
 	// stops at maximum (see MaximumListCount).
@@ -353,7 +449,7 @@ type OnboardingImportStore interface {
 	// would return, ignoring the keyset and limit, and stops at maximum (see
 	// MaximumListCount).
 	CountStudentProgressions(context.Context, StudentProgressionListOptions, int) (int, error)
-	ListStudentProgressionRoster(context.Context, model.ClassID, time.Time, int) ([]*model.ClassMember, error)
+	ListStudentProgressionRoster(context.Context, StudentProgressionRosterQuery) ([]StudentProgressionMember, error)
 	// CompleteOnboardingImportPreview freezes a parsing import's rows. For a
 	// filter preview it refuses more than
 	// AcademicAdministrationPreviewMaximumRows rows or a row outside the
@@ -378,6 +474,9 @@ type OnboardingImportStore interface {
 	FinishOnboardingImport(context.Context, *OnboardingImportFinish) (*OnboardingImport, error)
 	CancelOnboardingImport(context.Context, *OnboardingImportCancellation) (*OnboardingImport, error)
 	FailOnboardingImport(context.Context, *OnboardingImportFailure) (*OnboardingImport, error)
+	// ReconcileFailedOnboardingImports fails a bounded page of unfinished
+	// imports whose current parse or execution job is terminally unsuccessful.
+	ReconcileFailedOnboardingImports(context.Context, int) (int, error)
 	ListExpiredOnboardingImports(context.Context, int, time.Time) ([]model.OnboardingImportID, error)
 	PurgeOnboardingImport(context.Context, *OnboardingImportPurge) (bool, error)
 }

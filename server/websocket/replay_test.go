@@ -277,9 +277,13 @@ func TestResumeRequiresCurrentResourceAuthority(t *testing.T) {
 			require.Equal(t, tc.resume, resumed)
 			if tc.resume {
 				require.Equal(t, state.subscriptions, conn.subscriptions)
-				require.Equal(t, state.history, conn.history)
+				require.Len(t, conn.history, 2)
+				require.Equal(t, state.history, conn.history[:1])
+				require.Equal(t, string(EventHello), conn.history[1].Event)
 			} else {
-				require.Empty(t, conn.history)
+				require.Len(t, conn.history, 2)
+				require.Equal(t, string(EventHello), conn.history[0].Event)
+				require.Equal(t, string(EventResync), conn.history[1].Event)
 				require.Empty(t, conn.subscriptions)
 			}
 		})

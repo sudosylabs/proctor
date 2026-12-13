@@ -36,6 +36,12 @@ func testLogger(t *testing.T) *logging.Logger {
 	return logger
 }
 
+// socketWait bounds how long a test waits for the server side of a socket.
+// It only ever runs out on a failure, so it is long enough for a race-
+// enabled run on a saturated CI runner, where a goroutine can wait seconds
+// for a CPU.
+const socketWait = 10 * time.Second
+
 // pipeSocket is a binary socket whose client side the test drives.
 type pipeSocket struct {
 	in  chan []byte
@@ -68,7 +74,7 @@ func (s *pipeSocket) next(t *testing.T) []byte {
 	select {
 	case message := <-s.out:
 		return message
-	case <-time.After(2 * time.Second):
+	case <-time.After(socketWait):
 		t.Fatal("no frame from the server")
 		return nil
 	}
@@ -241,7 +247,7 @@ func TestTerminalSocketStartsFromTheScreenAndEndsWithAccess(t *testing.T) {
 	select {
 	case outcome := <-done:
 		require.Equal(t, websocket.BinarySocketAccessEnded, outcome)
-	case <-time.After(2 * time.Second):
+	case <-time.After(socketWait):
 		t.Fatal("the socket outlived its access")
 	}
 	session.mu.Lock()
@@ -294,7 +300,7 @@ func TestTerminalSocketEndsWhenAccessCannotBeRechecked(t *testing.T) {
 	select {
 	case outcome := <-done:
 		require.Equal(t, websocket.BinarySocketFailed, outcome)
-	case <-time.After(time.Second):
+	case <-time.After(socketWait):
 		t.Fatal("the socket outlived verifiable access")
 	}
 }

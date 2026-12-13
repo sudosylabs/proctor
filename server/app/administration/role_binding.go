@@ -482,6 +482,7 @@ func (s *Service) EndRoleBinding(
 		func(ctx context.Context, reference access.MutationReference) (*model.RoleBinding, error) {
 			input := &store.RoleBindingEnd{
 				ID:           id,
+				Immediate:    true,
 				EndAt:        reference.MutationAt,
 				ActorUserID:  inv.Principal().UserID,
 				Recipient:    recipient,

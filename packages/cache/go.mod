@@ -3,7 +3,7 @@
 
 module github.com/sudosylabs/proctor/packages/cache
 
-go 1.26.10
+go 1.26.12
 
 require (
 	github.com/redis/rueidis v1.0.80

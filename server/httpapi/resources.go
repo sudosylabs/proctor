@@ -102,6 +102,8 @@ func productionResources(
 		roleBindingResource(application.Administration),
 		auditResource(application.Administration),
 		searchResource(application.Search),
+		recentItemsResource(application.Search),
+		allowedActionResource(application.AllowedActions),
 		jobResource(application.Jobs),
 		mailResource(application.Mail),
 		administrationCountsResource(application.Counts),

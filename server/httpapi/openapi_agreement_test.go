@@ -84,8 +84,8 @@ func requireOpenAPIAgreement(t *testing.T, document openAPIDocument, catalog []r
 
 // evaluateOpenAPIRouteAgreement compares one documented operation with the
 // route that serves it. Route.ErrorCodes is already the complete public list:
-// routeErrorCodes adds the kernel codes the credential requirement and method
-// imply to the codes the resource declares, so the document must list both.
+// the kernel adds codes for authentication and idempotency to the codes
+// the resource declares, so the document must list both.
 func evaluateOpenAPIRouteAgreement(
 	violations []openAPIAgreementViolation,
 	key string,

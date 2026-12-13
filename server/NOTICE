@@ -409,6 +409,7 @@ Corresponding Proctor paths:
 - server/integration/account_recovery_integration_test.go
 - server/app/identity/session_management.go
 - server/app/identity/personal_access_token.go
+- server/app/identity/personal_access_token_grantable.go
 - server/app/identity/mfa.go
 - server/app/identity/mfa_challenge.go
 - server/app/identity/mfa_enrollment.go
@@ -424,6 +425,7 @@ Corresponding Proctor paths:
 - server/httpapi/personal_access_token.go
 - server/httpapi/mfa.go
 - server/store/sqlstore/user_store.go
+- server/store/sqlstore/user_disabled_state_store.go
 - server/store/sqlstore/user_token_store.go
 - server/store/sqlstore/user_token_store_test.go
 - server/store/sqlstore/password_credential_store.go
@@ -1044,6 +1046,12 @@ f6f2719165ffb132e351342add570f3b1b6fd07a:
 Upstream copyright: Copyright (c) 2015-present Mattermost, Inc. All Rights Reserved.
 Governing license: Apache License 2.0 (server/public/LICENSE.txt), reproduced
 in LICENSES/Apache-2.0.txt.
+
+Corresponding Proctor paths:
+
+- server/service_environment.go
+- server/service_environment_production_default.go
+- server/service_environment_dev_default.go
 
 Proctor places selection in the composition root, reads its own process-only
 environment variable once at startup, rejects unknown nonempty values, and

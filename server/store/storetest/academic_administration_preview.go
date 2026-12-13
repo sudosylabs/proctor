@@ -137,6 +137,50 @@ func testAcademicAdministrationFilterPreview(t *testing.T, ss store.Store) {
 		require.NoError(t, countErr)
 		require.Equal(t, before, after)
 	})
+	t.Run("ListsOnlyTheCreatorsOwnNewestFirst", func(t *testing.T) {
+		newer, createErr := create(t, func(creation *store.OnboardingImportCreation) {
+			creation.Import.CreatedAt = model.NowUTC()
+			creation.Import.UpdatedAt = creation.Import.CreatedAt
+			creation.Import.ExpiresAt = creation.Import.CreatedAt.Add(7 * 24 * time.Hour)
+		})
+		require.NoError(t, createErr)
+		previews := ss.OnboardingImport()
+		inClass := store.OnboardingImportVisibilityScope{ClassIDs: []model.ClassID{class.ID}}
+		list := func(options store.AcademicAdministrationPreviewListOptions) []model.OnboardingImportID {
+			t.Helper()
+			values, listErr := previews.ListAcademicAdministrationPreviews(ctx, options)
+			require.NoError(t, listErr)
+			ids := []model.OnboardingImportID{}
+			for _, value := range values {
+				require.Equal(t, model.OnboardingImportAcademicAdministrationFilter, value.Mode)
+				require.Equal(t, actor.ID, value.ActorUserID)
+				ids = append(ids, value.ID)
+			}
+			return ids
+		}
+
+		all := list(store.AcademicAdministrationPreviewListOptions{ActorUserID: actor.ID, Visibility: inClass, Limit: store.OnboardingImportListMaximum})
+		require.Equal(t, newer.ID, all[0], "newest first")
+		require.Contains(t, all, created.ID)
+		page := list(store.AcademicAdministrationPreviewListOptions{ActorUserID: actor.ID, Visibility: inClass, Limit: 1,
+			BeforeCreatedAt: newer.CreatedAt, BeforeID: newer.ID})
+		require.Len(t, page, 1)
+		require.NotEqual(t, newer.ID, page[0], "the cursor continues past the previous page")
+
+		require.Empty(t, list(store.AcademicAdministrationPreviewListOptions{ActorUserID: changing.ID,
+			Visibility: store.OnboardingImportVisibilityScope{InstitutionWide: true}, Limit: 10}), "another User never sees them")
+		require.Empty(t, list(store.AcademicAdministrationPreviewListOptions{ActorUserID: actor.ID,
+			Visibility: store.OnboardingImportVisibilityScope{ClassIDs: []model.ClassID{model.NewClassID()}}, Limit: 10}),
+			"outside the creator's scope")
+		require.Empty(t, list(store.AcademicAdministrationPreviewListOptions{ActorUserID: actor.ID, Visibility: inClass,
+			States: []model.OnboardingImportState{model.OnboardingImportCompleted}, Limit: 10}))
+
+		_, listErr := previews.ListAcademicAdministrationPreviews(ctx, store.AcademicAdministrationPreviewListOptions{ActorUserID: actor.ID,
+			Visibility: inClass, Limit: 10, BeforeID: newer.ID})
+		requireInvalid(t, listErr)
+		_, listErr = previews.ListAcademicAdministrationPreviews(ctx, store.AcademicAdministrationPreviewListOptions{ActorUserID: actor.ID, Limit: 10})
+		requireInvalid(t, listErr)
+	})
 	t.Run("RefusesRowsOutsideThePreview", func(t *testing.T) {
 		pending, createErr := create(t, nil)
 		require.NoError(t, createErr)

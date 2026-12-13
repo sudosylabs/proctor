@@ -111,8 +111,7 @@ type runtimeComponent interface {
 // monitoredRuntimeComponent is a started component that reports asynchronous
 // runtime failures that stop the node, such as a lost serving lease.
 type monitoredRuntimeComponent interface {
-	Start(context.Context) error
-	Close() error
+	runtimeComponent
 	Failures() <-chan error
 }
 

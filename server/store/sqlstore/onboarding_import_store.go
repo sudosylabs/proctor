@@ -54,6 +54,8 @@ type onboardingImportRow struct {
 	NoOpRows                  int            `db:"no_op_rows"`
 	FailedRows                int            `db:"failed_rows"`
 	SkippedRows               int            `db:"skipped_rows"`
+	ToProcessRows             int            `db:"to_process_rows"`
+	ProcessedRows             int            `db:"processed_rows"`
 	CommitPolicy              sql.NullString `db:"commit_policy"`
 	CommitExpectedRevision    sql.NullInt64  `db:"commit_expected_revision"`
 	CommitAt                  sql.NullTime   `db:"commit_at"`
@@ -67,6 +69,7 @@ type onboardingImportRow struct {
 	CreatedAt                 time.Time      `db:"created_at"`
 	UpdatedAt                 time.Time      `db:"updated_at"`
 	ExpiresAt                 time.Time      `db:"expires_at"`
+	FinishedAt                sql.NullTime   `db:"finished_at"`
 	Revision                  int64          `db:"revision"`
 }
 
@@ -75,9 +78,9 @@ const onboardingImportColumns = `id, mode, state, scope_type, scope_id, role_id,
 		source_class_revision, destination_period_revision, destination_class_revision,
 		effective_at, actor_user_id, principal, preview_digest, ignored_headers, total_rows,
 		valid_rows, invalid_rows, succeeded_rows, no_op_rows, failed_rows, skipped_rows,
-		commit_policy, commit_expected_revision, commit_at, commit_key_digest, parse_job_id,
+		to_process_rows, processed_rows, commit_policy, commit_expected_revision, commit_at, commit_key_digest, parse_job_id,
 		execution_job_id, failure_code, file_name, filter, preview_expires_at, created_at, updated_at,
-		expires_at, revision`
+		expires_at, finished_at, revision`
 
 type onboardingImportDetailRow struct {
 	ImportID                        string                          `db:"import_id"`
@@ -176,6 +179,10 @@ func (s SQLInvitationStore) CreateOnboardingImport(
 			if err := guardStorageUpload(ctx, tx); err != nil {
 				return nil, err
 			}
+			upload := store.OnboardingUpload{ID: value.ID, ParseJobID: value.ParseJobID}
+			if err := consumeOnboardingUpload(ctx, tx, upload); err != nil {
+				return nil, err
+			}
 		}
 		if err := requireOnboardingImportValueAuthority(ctx, tx, &value); err != nil {
 			return nil, err
@@ -190,8 +197,8 @@ func (s SQLInvitationStore) CreateOnboardingImport(
 		_, err := tx.Exec(
 			ctx,
 			`INSERT INTO onboarding_imports (`+onboardingImportColumns+`)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', 0, 0, 0, 0, 0, 0, 0,
-				NULL, NULL, NULL, NULL, ?, NULL, '', ?, ?, NULL, ?, ?, ?, 1)`,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', 0, 0, 0, 0, 0, 0, 0, 0, 0,
+				NULL, NULL, NULL, NULL, ?, NULL, '', ?, ?, NULL, ?, ?, ?, NULL, 1)`,
 			value.ID.String(),
 			string(value.Mode),
 			string(value.State),
@@ -358,11 +365,7 @@ func (s SQLInvitationStore) ListOnboardingImports(
 	if options.Limit < 1 ||
 		options.Limit > store.OnboardingImportListMaximum ||
 		len(states) > 8 ||
-		len(visibility.AcademicUnitRootIDs) > 256 ||
-		len(visibility.ClassIDs) > 256 ||
-		(!visibility.InstitutionWide && len(visibility.AcademicUnitRootIDs) == 0 && len(visibility.ClassIDs) == 0) ||
-		!validVisibilityIDs(visibility.AcademicUnitRootIDs) ||
-		!validVisibilityIDs(visibility.ClassIDs) ||
+		!validOnboardingImportVisibility(visibility) ||
 		(options.BeforeID.IsValid() != !options.BeforeCreatedAt.IsZero()) ||
 		(!options.BeforeID.IsZero() && !options.BeforeID.IsValid()) {
 		return nil, store.NewErrInvalidInput("onboarding_import", "list_options", nil)
@@ -375,44 +378,9 @@ func (s SQLInvitationStore) ListOnboardingImports(
 	conditions := []string{"oi.mode NOT IN ('student_progression', 'academic_administration_filter')", "oi.expires_at > ?"}
 	args := []any{at}
 	if !visibility.InstitutionWide {
-		parts := []string{}
-		if len(visibility.AcademicUnitRootIDs) > 0 {
-			parts = append(parts, `(
-					oi.scope_type IN ('academic_unit', 'class')
-					AND EXISTS (
-						WITH RECURSIVE descendants AS (
-							SELECT id
-							FROM academic_units
-							WHERE id = ANY(?)
-							UNION ALL
-							SELECT child.id
-							FROM academic_units child
-							JOIN descendants parent ON child.parent_id = parent.id
-						)
-						SELECT 1
-						FROM descendants d
-						WHERE (oi.scope_type = 'academic_unit' AND d.id = oi.scope_id)
-							OR (
-								oi.scope_type = 'class'
-								AND d.id = (
-									SELECT p.academic_unit_id
-									FROM classes c
-									JOIN programme_levels pl ON pl.id = c.programme_level_id
-									JOIN programmes p ON p.id = pl.programme_id
-									WHERE c.id = oi.scope_id
-								)
-							)
-					)
-				)`)
-			args = append(args, pq.Array(idStrings(visibility.AcademicUnitRootIDs)))
-		}
-
-		if len(visibility.ClassIDs) > 0 {
-			parts = append(parts, `(oi.scope_type = 'class' AND oi.scope_id = ANY(?))`)
-			args = append(args, pq.Array(idStrings(visibility.ClassIDs)))
-		}
-
-		conditions = append(conditions, "("+strings.Join(parts, " OR ")+")")
+		condition, scopeArgs := onboardingImportScopeCondition(visibility)
+		conditions = append(conditions, condition)
+		args = append(args, scopeArgs...)
 	}
 
 	if len(states) > 0 {
@@ -445,6 +413,59 @@ func (s SQLInvitationStore) ListOnboardingImports(
 	return values, nil
 }
 
+// onboardingImportScopeCondition limits imports (aliased oi) to the
+// academic unit subtrees and classes of a scoped visibility. An
+// institution-wide visibility needs no condition.
+func onboardingImportScopeCondition(visibility store.OnboardingImportVisibilityScope) (string, []any) {
+	args := []any{}
+	parts := []string{}
+	if len(visibility.AcademicUnitRootIDs) > 0 {
+		parts = append(parts, `(
+				oi.scope_type IN ('academic_unit', 'class')
+				AND EXISTS (
+					WITH RECURSIVE descendants AS (
+						SELECT id
+						FROM academic_units
+						WHERE id = ANY(?)
+						UNION ALL
+						SELECT child.id
+						FROM academic_units child
+						JOIN descendants parent ON child.parent_id = parent.id
+					)
+					SELECT 1
+					FROM descendants d
+					WHERE (oi.scope_type = 'academic_unit' AND d.id = oi.scope_id)
+						OR (
+							oi.scope_type = 'class'
+							AND d.id = (
+								SELECT p.academic_unit_id
+								FROM classes c
+								JOIN programme_levels pl ON pl.id = c.programme_level_id
+								JOIN programmes p ON p.id = pl.programme_id
+								WHERE c.id = oi.scope_id
+							)
+						)
+				)
+			)`)
+		args = append(args, pq.Array(idStrings(visibility.AcademicUnitRootIDs)))
+	}
+
+	if len(visibility.ClassIDs) > 0 {
+		parts = append(parts, `(oi.scope_type = 'class' AND oi.scope_id = ANY(?))`)
+		args = append(args, pq.Array(idStrings(visibility.ClassIDs)))
+	}
+
+	return "(" + strings.Join(parts, " OR ") + ")", args
+}
+
+// validOnboardingImportVisibility reports whether a scope is bounded, well
+// formed and not empty.
+func validOnboardingImportVisibility(visibility store.OnboardingImportVisibilityScope) bool {
+	return (visibility.InstitutionWide || len(visibility.AcademicUnitRootIDs) > 0 || len(visibility.ClassIDs) > 0) &&
+		validVisibilityIDs(visibility.AcademicUnitRootIDs) &&
+		validVisibilityIDs(visibility.ClassIDs)
+}
+
 // CountOpenOnboardingImports counts unexpired, non-terminal administrative
 // imports within the visibility, never a filter preview, reading at most one row past maximum. The
 // expiry test matches GetOnboardingImport, so a counted import can be read.
@@ -454,8 +475,6 @@ func (s SQLInvitationStore) CountOpenOnboardingImports(
 	maximum int,
 ) (int, error) {
 	if !store.ValidCountMaximum(maximum) ||
-		len(visibility.AcademicUnitRootIDs) > 256 ||
-		len(visibility.ClassIDs) > 256 ||
 		!validVisibilityIDs(visibility.AcademicUnitRootIDs) ||
 		!validVisibilityIDs(visibility.ClassIDs) {
 		return 0, store.NewErrInvalidInput("onboarding_import", "count", nil)
@@ -534,31 +553,54 @@ func (s SQLInvitationStore) CountOpenOnboardingImports(
 
 func (s SQLInvitationStore) ListStudentProgressionRoster(
 	ctx context.Context,
-	classID model.ClassID,
-	at time.Time,
-	limit int,
-) ([]*model.ClassMember, error) {
-	if !classID.IsValid() || at.IsZero() || limit < 1 || limit > store.OnboardingImportMaximumRows+1 {
+	input store.StudentProgressionRosterQuery,
+) ([]store.StudentProgressionMember, error) {
+	if !input.ClassID.IsValid() || !input.DestinationPeriodID.IsValid() || input.RosterAt.IsZero() || input.EffectiveAt.IsZero() ||
+		input.Limit < 1 || input.Limit > store.OnboardingImportMaximumRows+1 {
 		return nil, store.NewErrInvalidInput("student_progression", "roster", nil)
 	}
-	rows, err := list[classMemberRow](ctx, s.GetMaster(), "student_progression", classID.String(),
-		`SELECT `+strings.Join(classMemberColumns(), ",")+` FROM class_members
-		WHERE class_id = ?
-			AND archived_at IS NULL
-			AND start_at <= ?
-			AND (end_at IS NULL OR end_at > ?)
-		ORDER BY user_id, id
-		LIMIT ?`, classID.String(), at, at, limit)
+	type rosterRow struct {
+		classMemberRow
+		UserActive          bool           `db:"user_active"`
+		OpenStudent         bool           `db:"open_student"`
+		DestinationID       sql.NullString `db:"destination_id"`
+		DestinationClassID  sql.NullString `db:"destination_class_id"`
+		DestinationRevision sql.NullInt64  `db:"destination_revision"`
+	}
+	effectiveAt := model.TimeUTC(input.EffectiveAt)
+	rows, err := list[rosterRow](ctx, s.GetMaster(), "student_progression", input.ClassID.String(),
+		`SELECT source.*, (u.disabled_at IS NULL AND u.archived_at IS NULL) AS user_active,
+			EXISTS (SELECT 1 FROM affiliations a WHERE a.user_id=source.user_id AND a.kind='student'
+				AND a.archived_at IS NULL AND a.start_at <= ? AND a.end_at IS NULL) AS open_student,
+			dest.id AS destination_id, dest.class_id AS destination_class_id, dest.revision AS destination_revision
+		FROM (
+			SELECT `+strings.Join(classMemberColumns(), ",")+` FROM class_members
+			WHERE class_id=? AND archived_at IS NULL AND start_at<=? AND (end_at IS NULL OR end_at>?)
+			ORDER BY user_id, id LIMIT ?
+		) source
+		JOIN users u ON u.id=source.user_id
+		LEFT JOIN LATERAL (
+			SELECT id, class_id, revision FROM class_members
+			WHERE user_id=source.user_id AND academic_period_id=? AND archived_at IS NULL
+				AND start_at<=? AND (end_at IS NULL OR end_at>?)
+			ORDER BY id LIMIT 1
+		) dest ON true
+		ORDER BY source.user_id, source.id`, effectiveAt, input.ClassID.String(), input.RosterAt, input.RosterAt,
+		input.Limit, input.DestinationPeriodID.String(), effectiveAt, effectiveAt)
 	if err != nil {
 		return nil, fmt.Errorf("list bounded student progression roster: %w", err)
 	}
-	members := make([]*model.ClassMember, 0, len(rows))
+	members := make([]store.StudentProgressionMember, 0, len(rows))
 	for _, row := range rows {
 		member, err := row.model()
 		if err != nil {
 			return nil, err
 		}
-		members = append(members, member)
+		members = append(members, store.StudentProgressionMember{
+			Member: member, UserActive: row.UserActive, OpenStudentAffiliation: row.OpenStudent,
+			DestinationID: model.ClassMemberID(row.DestinationID.String), DestinationClassID: model.ClassID(row.DestinationClassID.String),
+			DestinationRevision: row.DestinationRevision.Int64,
+		})
 	}
 	return members, nil
 }
@@ -586,6 +628,8 @@ func (row onboardingImportRow) value() (*store.OnboardingImport, error) {
 		NoOpRows:       row.NoOpRows,
 		FailedRows:     row.FailedRows,
 		SkippedRows:    row.SkippedRows,
+		ToProcessRows:  row.ToProcessRows,
+		ProcessedRows:  row.ProcessedRows,
 		ParseJobID:     model.JobID(row.ParseJobID),
 		CreatedAt:      row.CreatedAt,
 		UpdatedAt:      row.UpdatedAt,
@@ -631,6 +675,8 @@ func (row onboardingImportRow) value() (*store.OnboardingImport, error) {
 		value.Filter = filter
 	}
 	value.PreviewExpiresAt = OptionalTimeFromNullTime(row.PreviewExpiresAt)
+	value.CommittedAt = OptionalTimeFromNullTime(row.CommitAt)
+	value.FinishedAt = OptionalTimeFromNullTime(row.FinishedAt)
 
 	return value, nil
 }
@@ -978,7 +1024,9 @@ func (s SQLInvitationStore) CommitOnboardingImport(
 			`UPDATE onboarding_imports
 			SET state = 'executing', principal = ?, commit_policy = ?, commit_expected_revision = ?,
 				commit_at = ?, commit_key_digest = ?, execution_job_id = ?,
-				no_op_rows = ?, skipped_rows = invalid_rows - ?, updated_at = ?, revision = revision+1
+				no_op_rows = ?, skipped_rows = invalid_rows - ?,
+				to_process_rows = (SELECT count(*) FROM onboarding_import_rows WHERE import_id = onboarding_imports.id AND status = 'pending'),
+				processed_rows = 0, updated_at = ?, revision = revision+1
 			WHERE id = ?
 			RETURNING `+onboardingImportColumns,
 			principal,
@@ -1113,8 +1161,8 @@ func (s SQLInvitationStore) CompleteOnboardingImportRow(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.OnboardingImport, error) {
-		var aggregateState model.OnboardingImportState
-		if err := tx.Get(ctx, &aggregateState, `SELECT state
+		var aggregate onboardingImportRow
+		if err := tx.Get(ctx, &aggregate, `SELECT `+onboardingImportColumns+`
 			FROM onboarding_imports
 			WHERE id = ?
 			FOR UPDATE`, input.ID.String()); err != nil {
@@ -1137,6 +1185,9 @@ func (s SQLInvitationStore) CompleteOnboardingImportRow(
 		}
 
 		if currentStatus == model.OnboardingImportRowPending {
+			if aggregate.State != string(model.OnboardingImportExecuting) {
+				return nil, store.NewErrConflict("onboarding_import", "state", nil)
+			}
 			if _, err := tx.Exec(
 				ctx,
 				`UPDATE onboarding_import_rows
@@ -1153,12 +1204,76 @@ func (s SQLInvitationStore) CompleteOnboardingImportRow(
 			); err != nil {
 				return nil, err
 			}
-		} else if currentStatus != input.Status {
+			return recordOnboardingImportProgress(ctx, tx, input.ID, input.Status, input.At)
+		}
+		if currentStatus != input.Status {
 			return nil, store.NewErrConflict("onboarding_import_row", "row_changed", nil)
 		}
-
-		return refreshOnboardingImportCounts(ctx, tx, input.ID, input.At)
+		return aggregate.value()
 	})
+}
+
+// Each caller holds the import lock and has changed one pending row in
+// this transaction. Replays never enter here. Only the last row needs
+// to reconcile the counters against the complete set of outcomes.
+func recordOnboardingImportProgress(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	id model.OnboardingImportID,
+	status model.OnboardingImportRowStatus,
+	at time.Time,
+) (*store.OnboardingImport, error) {
+	var updated onboardingImportRow
+	err := tx.Get(ctx, &updated, `UPDATE onboarding_imports
+		SET processed_rows=processed_rows+1,
+			succeeded_rows=succeeded_rows+CASE WHEN ? THEN 1 ELSE 0 END,
+			no_op_rows=no_op_rows+CASE WHEN ? THEN 1 ELSE 0 END,
+			failed_rows=failed_rows+CASE WHEN ? THEN 1 ELSE 0 END,
+			updated_at=GREATEST(updated_at, ?), revision=revision+1
+		WHERE id=? AND state='executing' AND processed_rows+1<to_process_rows
+		RETURNING `+onboardingImportColumns,
+		status == model.OnboardingImportRowSucceeded, status == model.OnboardingImportRowNoOp,
+		status == model.OnboardingImportRowFailed, at, id.String())
+	if errors.Is(err, sql.ErrNoRows) {
+		return finishOnboardingImportRows(ctx, tx, id, at)
+	}
+	if err != nil {
+		return nil, translateError("onboarding_import", id.String(), err)
+	}
+	return updated.value()
+}
+
+// The final count includes no-op filter rows that were never admitted to
+// execution. Only valid preview rows count toward processed_rows.
+func finishOnboardingImportRows(ctx context.Context, tx *sqlxTxWrapper, id model.OnboardingImportID, at time.Time) (*store.OnboardingImport, error) {
+	var updated onboardingImportRow
+	err := tx.Get(ctx, &updated, `WITH outcomes AS (
+			SELECT count(*) FILTER (WHERE status='succeeded') AS succeeded,
+				count(*) FILTER (WHERE status='failed') AS failed,
+				count(*) FILTER (WHERE status='no_op') AS no_op,
+				count(*) FILTER (WHERE status='skipped') AS skipped,
+				count(*) FILTER (WHERE preview_status='valid' AND status IN ('succeeded','failed','no_op')) AS processed
+			FROM onboarding_import_rows WHERE import_id=?
+		)
+		UPDATE onboarding_imports
+		SET state=CASE WHEN failed>0 THEN 'completed_with_errors' ELSE 'completed' END,
+			processed_rows=processed, succeeded_rows=succeeded, failed_rows=failed, no_op_rows=no_op, skipped_rows=skipped,
+			finished_at=GREATEST(updated_at, ?), updated_at=GREATEST(updated_at, ?), revision=revision+1
+		FROM outcomes
+		WHERE id=? AND state='executing' AND processed=to_process_rows
+			AND succeeded+failed+no_op+skipped=total_rows
+		RETURNING `+onboardingImportColumns, id.String(), at, at, id.String())
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, store.NewErrConflict("onboarding_import", "rows_pending", nil)
+	}
+	if err != nil {
+		return nil, err
+	}
+	value, err := updated.value()
+	if err != nil {
+		return nil, err
+	}
+	return value, insertOnboardingImportFinishedEvent(ctx, tx, value, value.UpdatedAt)
 }
 
 // FinishOnboardingImport marks an executing onboarding import finished at the input instant.
@@ -1197,81 +1312,10 @@ func (s SQLInvitationStore) FinishOnboardingImport(
 			return nil, store.NewErrConflict("onboarding_import", "state", nil)
 		}
 
-		var pending int
-		if err := tx.Get(
-			ctx,
-			&pending,
-			`SELECT count(*)
-			FROM onboarding_import_rows
-			WHERE import_id = ?
-				AND status = 'pending'`,
-			id.String(),
-		); err != nil {
-			return nil, err
-		}
-
-		if pending != 0 {
-			return nil, store.NewErrConflict("onboarding_import", "rows_pending", nil)
-		}
-
-		return refreshOnboardingImportCounts(ctx, tx, id, at)
+		// Usually the last row finished the import. Empty admitted sets
+		// have no row to do so and recoveries can resume from saved outcomes.
+		return finishOnboardingImportRows(ctx, tx, id, at)
 	})
-}
-
-func refreshOnboardingImportCounts(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	id model.OnboardingImportID,
-	at time.Time,
-) (*store.OnboardingImport, error) {
-	var counts struct {
-		Pending   int `db:"pending"`
-		Succeeded int `db:"succeeded"`
-		NoOp      int `db:"no_op"`
-		Failed    int `db:"failed"`
-		Skipped   int `db:"skipped"`
-	}
-	if err := tx.Get(
-		ctx,
-		&counts,
-		`SELECT count(*) FILTER (WHERE status = 'pending') AS pending,
-			count(*) FILTER (WHERE status = 'succeeded') AS succeeded,
-			count(*) FILTER (WHERE status = 'no_op') AS no_op,
-			count(*) FILTER (WHERE status = 'failed') AS failed,
-			count(*) FILTER (WHERE status IN ('skipped', 'canceled')) AS skipped
-		FROM onboarding_import_rows
-		WHERE import_id = ?`,
-		id.String(),
-	); err != nil {
-		return nil, err
-	}
-
-	stateSQL := `state`
-	if counts.Pending == 0 {
-		stateSQL = `CASE WHEN ` + fmt.Sprint(counts.Failed) + `> 0 THEN 'completed_with_errors' ELSE 'completed' END`
-	}
-
-	var previous string
-	if err := tx.Get(ctx, &previous, `SELECT state FROM onboarding_imports WHERE id = ?`, id.String()); err != nil {
-		return nil, translateError("onboarding_import", id.String(), err)
-	}
-
-	var updated onboardingImportRow
-	// Row outcomes record PostgreSQL time while the import carries node clocks.
-	query := `UPDATE onboarding_imports
-		SET succeeded_rows = ?, no_op_rows = ?, failed_rows = ?, skipped_rows = ?,
-			state =` + stateSQL + `, updated_at = GREATEST(updated_at, ?), revision = revision+1
-		WHERE id = ?
-		RETURNING ` + onboardingImportColumns
-	if err := tx.Get(ctx, &updated, query, counts.Succeeded, counts.NoOp, counts.Failed, counts.Skipped, at, id.String()); err != nil {
-		return nil, translateError("onboarding_import", id.String(), err)
-	}
-
-	result, err := updated.value()
-	if err != nil || result.State == model.OnboardingImportState(previous) {
-		return result, err
-	}
-	return result, insertOnboardingImportFinishedEvent(ctx, tx, result, at)
 }
 
 func lockOnboardingImportCommand(ctx context.Context, tx *sqlxTxWrapper, command *store.CommandIdempotency) error {
@@ -1849,7 +1893,7 @@ func completeOnboardingImportCommand[T any](
 		return err
 	}
 
-	_, err = refreshOnboardingImportCounts(ctx, tx, command.OnboardingImportID, at)
+	_, err = recordOnboardingImportProgress(ctx, tx, command.OnboardingImportID, outcome.Status, at)
 	return err
 }
 
@@ -1982,10 +2026,19 @@ func (s SQLInvitationStore) CancelOnboardingImport(
 					FROM onboarding_import_rows
 					WHERE import_id = ?
 						AND status IN ('skipped', 'canceled')
-				), updated_at = ?, revision = revision+1
+				),
+				processed_rows = GREATEST(0, to_process_rows - (
+					SELECT count(*)
+					FROM onboarding_import_rows
+					WHERE import_id = ?
+						AND status IN ('pending', 'canceled')
+				)),
+				finished_at = GREATEST(created_at, ?), updated_at = ?, revision = revision+1
 			WHERE id = ?
 			RETURNING `+onboardingImportColumns,
 			id.String(),
+			id.String(),
+			at,
 			at,
 			id.String(),
 		); getErr != nil {
@@ -2020,10 +2073,10 @@ func (s SQLInvitationStore) FailOnboardingImport(
 	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "fail onboarding import", func(ctx context.Context, tx *sqlxTxWrapper) (*store.OnboardingImport, error) {
 		row, err := getOne[onboardingImportRow](ctx, tx, "onboarding_import", id.String(), `UPDATE onboarding_imports
-			SET state = 'failed', failure_code = ?, updated_at = ?, revision = revision+1
+			SET state = 'failed', failure_code = ?, finished_at = GREATEST(created_at, ?), updated_at = ?, revision = revision+1
 			WHERE id = ?
 				AND state IN ('uploading', 'parsing', 'executing')
-			RETURNING `+onboardingImportColumns, code, at, id.String())
+			RETURNING `+onboardingImportColumns, code, at, at, id.String())
 		if err != nil {
 			return nil, err
 		}
@@ -2168,6 +2221,7 @@ func onboardingImportCommittedSnapshot(current onboardingImportRow, noOpRows int
 	committed.State = string(model.OnboardingImportExecuting)
 	committed.SucceededRows, committed.NoOpRows, committed.FailedRows = 0, noOpRows, 0
 	committed.SkippedRows = committed.InvalidRows - noOpRows
+	committed.ProcessedRows, committed.FinishedAt = 0, sql.NullTime{}
 	committed.FailureCode = ""
 	committed.UpdatedAt = committed.CommitAt.Time
 	committed.Revision = committed.CommitExpectedRevision.Int64 + 1

@@ -42,7 +42,7 @@ func (s SQLSessionStore) Rename(ctx context.Context, input *store.SessionRename)
 			return nil, err
 		}
 		var row sessionRow
-		if err := tx.Get(ctx, &row, `SELECT `+strings.Join(sessionSliceColumns(), ",")+`
+		if err = tx.Get(ctx, &row, `SELECT `+strings.Join(sessionSliceColumns(), ",")+`
 		  FROM sessions
 		 WHERE sessions.id = ? AND sessions.user_id = ?
 		   AND sessions.archived_at IS NULL AND sessions.revoked_at IS NULL

@@ -1,0 +1,15 @@
+#!/bin/sh
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# GOWORK=off alone still leaves the rest of the checkout visible. Export the
+# command and module metadata into a fresh root with no repository siblings.
+set -eu
+server=$1
+exported=$(mktemp -d)
+trap 'rm -rf "$exported"' EXIT
+mkdir -p "$exported/server/cmd"
+cp "$server/go.mod" "$server/go.sum" "$exported/server/"
+cp -R "$server/cmd/proctor-healthcheck" "$exported/server/cmd/"
+cd "$exported/server"
+GOWORK=off "${GO:-go}" test -mod=readonly -count=1 ./cmd/proctor-healthcheck

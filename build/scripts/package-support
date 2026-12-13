@@ -16,7 +16,11 @@ commit=$4
 build_time=$5
 source_date_epoch=$6
 
-mkdir -p "$package_dir/deploy/systemd"
+mkdir -p "$package_dir/deploy/systemd" "$package_dir/deploy/compose"
+# Keep the release allowlist explicit. Never copy a local .env, data or secrets.
+for example in compose.yaml .env.example proctor.env.example; do
+    cp "$root/deploy/compose/$example" "$package_dir/deploy/compose/$example"
+done
 cp "$root/deploy/README.md" "$package_dir/deploy/README.md"
 cp "$root/deploy/systemd/proctor.service" "$package_dir/deploy/systemd/proctor.service"
 cp "$root/LICENSING.md" "$package_dir/LICENSING.md"

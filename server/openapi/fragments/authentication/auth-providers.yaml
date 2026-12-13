@@ -130,6 +130,7 @@ paths:
       summary: Complete external authentication
       description: >-
         Checks the provider's callback and uses up the one-time sign-in state. It then creates or updates only the account link that this sign-in was started for, and redirects to the checked return path. A single-factor provider sign-in for a User with active Proctor two-step verification instead sets a separate HttpOnly binding and redirects the browser to the verification page. The original return path is used after the code succeeds.
+        If the provider rejects a web sign-in after the server verifies and consumes the browser-bound state, the browser returns to `/login#external_login=failed` without provider details or a new session.
       tags:
         - Authentication
       x-proctor-auth: public

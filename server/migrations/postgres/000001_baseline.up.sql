@@ -13,6 +13,17 @@
 -- concurrency where applicable.
 
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE EXTENSION IF NOT EXISTS unaccent;
+
+-- proctor_fold is the text normalisation search matches on: accents removed,
+-- lower case, and every run of non-alphanumeric characters one space, so
+-- "Zoë O'Neil" and "zoe o neil" fold alike and a word is a space-separated
+-- token. The dictionary form of unaccent is immutable; search_path is pinned
+-- so a generated column folds the same under any caller's path.
+CREATE FUNCTION proctor_fold(value text) RETURNS text
+    LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+    SET search_path FROM CURRENT
+    RETURN btrim(regexp_replace(lower(unaccent('unaccent'::regdictionary, value)), '[^[:alnum:]]+', ' ', 'g'));
 
 -- ---------------------------------------------------------------------------
 -- Structural academic domain
@@ -55,9 +66,14 @@ CREATE TABLE academic_units (
     name varchar(64) NOT NULL,
     display_name varchar(512) NOT NULL,
     description varchar(4096) NOT NULL DEFAULT '',
+    -- What search matches: see proctor_fold.
+    search_text text GENERATED ALWAYS AS (proctor_fold(name || ' ' || display_name)) STORED,
     CONSTRAINT academic_units_parent_id_not_self_check CHECK (parent_id IS NULL OR parent_id <> id),
     CONSTRAINT academic_units_lifecycle_check CHECK (updated_at >= created_at)
 );
+
+CREATE INDEX academic_units_search_text_idx
+    ON academic_units USING gin (search_text gin_trgm_ops) WHERE archived_at IS NULL;
 
 CREATE UNIQUE INDEX academic_units_institution_id_parent_id_name_key
     ON academic_units (institution_id, name) WHERE archived_at IS NULL;
@@ -79,8 +95,13 @@ CREATE TABLE programmes (
     name varchar(64) NOT NULL,
     display_name varchar(512) NOT NULL,
     description varchar(4096) NOT NULL DEFAULT '',
+    -- What search matches: see proctor_fold.
+    search_text text GENERATED ALWAYS AS (proctor_fold(name || ' ' || display_name)) STORED,
     CONSTRAINT programmes_lifecycle_check CHECK (updated_at >= created_at)
 );
+
+CREATE INDEX programmes_search_text_idx
+    ON programmes USING gin (search_text gin_trgm_ops) WHERE archived_at IS NULL;
 
 CREATE UNIQUE INDEX programmes_academic_unit_id_name_key
     ON programmes (academic_unit_id, name) WHERE archived_at IS NULL;
@@ -98,8 +119,13 @@ CREATE TABLE programme_levels (
     name varchar(64) NOT NULL,
     display_name varchar(512) NOT NULL,
     description varchar(4096) NOT NULL DEFAULT '',
+    -- What search matches: see proctor_fold.
+    search_text text GENERATED ALWAYS AS (proctor_fold(name || ' ' || display_name)) STORED,
     CONSTRAINT programme_levels_lifecycle_check CHECK (updated_at >= created_at)
 );
+
+CREATE INDEX programme_levels_search_text_idx
+    ON programme_levels USING gin (search_text gin_trgm_ops) WHERE archived_at IS NULL;
 
 CREATE UNIQUE INDEX programme_levels_programme_id_name_key
     ON programme_levels (programme_id, name) WHERE archived_at IS NULL;
@@ -121,6 +147,8 @@ CREATE TABLE academic_periods (
     description varchar(4096) NOT NULL DEFAULT '',
     start_at timestamptz NOT NULL,
     end_at timestamptz NOT NULL,
+    -- What search matches: see proctor_fold.
+    search_text text GENERATED ALWAYS AS (proctor_fold(name || ' ' || display_name)) STORED,
     CONSTRAINT academic_periods_owner_check CHECK (
         (owner_type = 'institution' AND institution_id IS NOT NULL AND academic_unit_id IS NULL)
         OR (owner_type = 'academic_unit' AND institution_id IS NULL AND academic_unit_id IS NOT NULL)
@@ -128,6 +156,9 @@ CREATE TABLE academic_periods (
     CONSTRAINT academic_periods_start_at_end_at_check CHECK (end_at > start_at),
     CONSTRAINT academic_periods_lifecycle_check CHECK (updated_at >= created_at)
 );
+
+CREATE INDEX academic_periods_search_text_idx
+    ON academic_periods USING gin (search_text gin_trgm_ops) WHERE archived_at IS NULL;
 
 -- Period pages order by start, and the active_at filter narrows by it.
 CREATE INDEX academic_periods_start_at_idx
@@ -154,9 +185,14 @@ CREATE TABLE classes (
     name varchar(64) NOT NULL,
     display_name varchar(512) NOT NULL,
     description varchar(4096) NOT NULL DEFAULT '',
+    -- What search matches: see proctor_fold.
+    search_text text GENERATED ALWAYS AS (proctor_fold(name || ' ' || display_name)) STORED,
     CONSTRAINT classes_id_academic_period_id_key UNIQUE (id, academic_period_id),
     CONSTRAINT classes_lifecycle_check CHECK (updated_at >= created_at)
 );
+
+CREATE INDEX classes_search_text_idx
+    ON classes USING gin (search_text gin_trgm_ops) WHERE archived_at IS NULL;
 
 CREATE UNIQUE INDEX classes_programme_level_id_academic_period_id_name_key
     ON classes (programme_level_id, academic_period_id, name) WHERE archived_at IS NULL;
@@ -369,6 +405,8 @@ CREATE TABLE users (
     sort_name text GENERATED ALWAYS AS (
         lower(left(CASE WHEN display_name <> '' THEN display_name ELSE username END, 64))
     ) STORED,
+    -- What search matches: see proctor_fold.
+    search_text text GENERATED ALWAYS AS (proctor_fold(display_name || ' ' || first_name || ' ' || last_name || ' ' || username)) STORED,
     CONSTRAINT users_lifecycle_check CHECK (updated_at >= created_at),
     CONSTRAINT users_disabled_record_check CHECK (
         disabled_at IS NOT NULL OR (disabled_by_user_id IS NULL AND disabled_reason IS NULL)
@@ -388,6 +426,9 @@ CREATE TABLE users (
         AND last_name !~ '[\x01-\x1f\x7f-\x9f]'
     )
 );
+
+CREATE INDEX users_search_text_idx
+    ON users USING gin (search_text gin_trgm_ops) WHERE archived_at IS NULL;
 
 CREATE UNIQUE INDEX users_username_key ON users (username) WHERE archived_at IS NULL;
 -- Managed-file purge proves a profile picture is unreferenced before removal.
@@ -426,6 +467,30 @@ CREATE TABLE user_settings_documents (
     CONSTRAINT user_settings_documents_lifecycle_check CHECK (updated_at >= created_at)
 );
 
+-- What one person opened most recently, for the command palette on every
+-- device they use. Only the person reads it, it is never audited, and an item
+-- is re-read through the person's current visibility before it is shown.
+-- The store keeps the newest 20 per person; a daily job removes rows older
+-- than 90 days.
+CREATE TABLE user_recent_items (
+    user_id varchar(26) NOT NULL REFERENCES users(id) ON DELETE CASCADE
+        CONSTRAINT user_recent_items_user_id_canonical_check
+        CHECK (user_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    item_type varchar(32) NOT NULL
+        CONSTRAINT user_recent_items_item_type_check
+        CHECK (item_type IN (
+            'user', 'class', 'academic_unit', 'programme', 'programme_level', 'academic_period', 'role', 'invitation',
+            'onboarding_import'
+        )),
+    item_id varchar(26) NOT NULL
+        CONSTRAINT user_recent_items_item_id_canonical_check
+        CHECK (item_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    opened_at timestamptz NOT NULL,
+    PRIMARY KEY (user_id, item_type, item_id)
+);
+CREATE INDEX user_recent_items_user_opened_idx ON user_recent_items (user_id, opened_at DESC, item_type, item_id);
+CREATE INDEX user_recent_items_opened_idx ON user_recent_items (opened_at);
+
 -- An Invitation exists before its recipient has a User row. It freezes one
 -- exact relationship package and stores only a domain-separated
 -- digest of the 256-bit claim delivered by mail. Its inviter chooses a
@@ -462,6 +527,8 @@ CREATE TABLE invitations (
     accepted_class_member_id varchar(26),
     accepted_academic_unit_member_id varchar(26),
     accepted_role_binding_id varchar(26),
+    -- What search matches: see proctor_fold.
+    search_text text GENERATED ALWAYS AS (proctor_fold(target_email || ' ' || suggested_display_name || ' ' || suggested_first_name || ' ' || suggested_last_name)) STORED,
     CONSTRAINT invitations_package_check CHECK (
         (purpose = 'student_class' AND class_id IS NOT NULL AND academic_period_id IS NOT NULL
             AND academic_unit_id IS NULL AND role_id IS NULL AND role_actions = '{}' AND scope_type = 'class' AND scope_id = class_id) OR
@@ -494,6 +561,9 @@ CREATE TABLE invitations (
         (accepted_at IS NULL OR (accepted_at >= created_at AND accepted_at < expires_at))
     )
 );
+
+CREATE INDEX invitations_search_text_idx
+    ON invitations USING gin (search_text gin_trgm_ops);
 
 CREATE UNIQUE INDEX invitations_pending_student_period_key
     ON invitations (target_email, academic_period_id)
@@ -552,6 +622,11 @@ CREATE TABLE onboarding_imports (
     no_op_rows integer NOT NULL DEFAULT 0 CHECK (no_op_rows >= 0),
     failed_rows integer NOT NULL DEFAULT 0 CHECK (failed_rows >= 0),
     skipped_rows integer NOT NULL DEFAULT 0 CHECK (skipped_rows >= 0),
+    -- to_process_rows is how many rows the commit admitted for execution;
+    -- processed_rows is how many of them have left pending in any outcome
+    -- other than cancellation, so "512 of 1,269" survives a stop.
+    to_process_rows integer NOT NULL DEFAULT 0 CHECK (to_process_rows >= 0),
+    processed_rows integer NOT NULL DEFAULT 0 CHECK (processed_rows >= 0 AND processed_rows <= to_process_rows),
     commit_policy varchar(32) CHECK (commit_policy IN ('require_all_valid', 'valid_rows_only')),
     commit_expected_revision bigint CHECK (commit_expected_revision > 0),
     commit_at timestamptz,
@@ -571,7 +646,10 @@ CREATE TABLE onboarding_imports (
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL,
     expires_at timestamptz NOT NULL,
+    finished_at timestamptz,
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    -- What search matches: see proctor_fold.
+    search_text text GENERATED ALWAYS AS (proctor_fold(COALESCE(file_name, ''))) STORED,
     CONSTRAINT onboarding_imports_progression_package_check CHECK (
         (mode = 'student_progression' AND source_period_id IS NOT NULL AND source_class_id IS NOT NULL AND
          destination_period_id IS NOT NULL AND destination_class_id IS NOT NULL AND
@@ -598,9 +676,25 @@ CREATE TABLE onboarding_imports (
         (state NOT IN ('uploading', 'parsing') OR preview_digest = '') AND
         (state NOT IN ('preview_ready', 'executing', 'completed', 'completed_with_errors') OR preview_digest <> '') AND
         ((state IN ('executing', 'completed', 'completed_with_errors') AND execution_job_id IS NOT NULL) OR
-         state NOT IN ('executing', 'completed', 'completed_with_errors'))
+         state NOT IN ('executing', 'completed', 'completed_with_errors')) AND
+        ((state IN ('completed', 'completed_with_errors', 'canceled', 'failed')) = (finished_at IS NOT NULL)) AND
+        (finished_at IS NULL OR finished_at >= created_at)
     )
 );
+
+-- Hold the CSV identity until the parse Job commits or removal succeeds.
+CREATE TABLE onboarding_import_uploads (
+    import_id varchar(26) PRIMARY KEY,
+    parse_job_id varchar(26) NOT NULL UNIQUE,
+    cleanup_pending boolean NOT NULL DEFAULT false,
+    cleanup_at timestamptz NOT NULL,
+    CONSTRAINT onboarding_import_uploads_import_id_canonical_check CHECK (import_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    CONSTRAINT onboarding_import_uploads_parse_job_id_canonical_check CHECK (parse_job_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$')
+);
+CREATE INDEX onboarding_import_uploads_cleanup_idx ON onboarding_import_uploads (cleanup_at, import_id);
+
+CREATE INDEX onboarding_imports_search_text_idx
+    ON onboarding_imports USING gin (search_text gin_trgm_ops) WHERE file_name IS NOT NULL;
 
 CREATE UNIQUE INDEX onboarding_imports_active_scope_idx
     ON onboarding_imports (mode, scope_type, scope_id)
@@ -610,6 +704,10 @@ CREATE UNIQUE INDEX onboarding_imports_active_progression_source_idx
     WHERE mode = 'student_progression' AND state = 'executing';
 CREATE INDEX onboarding_imports_expiry_idx ON onboarding_imports (expires_at, id);
 CREATE INDEX onboarding_imports_created_at_id_idx ON onboarding_imports (created_at DESC, id DESC);
+-- A person lists their own filter previews to bring back a change after a relaunch.
+CREATE INDEX onboarding_imports_filter_actor_idx
+    ON onboarding_imports (actor_user_id, created_at DESC, id DESC)
+    WHERE mode = 'academic_administration_filter';
 -- The student progression list filters by either Class newest first.
 CREATE INDEX onboarding_imports_progression_destination_idx
     ON onboarding_imports (destination_class_id, created_at DESC, id DESC)
@@ -837,6 +935,11 @@ CREATE TABLE mail_fanout_bundles (
 -- when a later operation promotes the same primary again.
 CREATE TABLE mail_key_state (
     singleton boolean PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    settings_fallback_key_ids varchar(32)[] NOT NULL DEFAULT '{}'
+        CHECK (cardinality(settings_fallback_key_ids) <= 8 AND
+               array_position(settings_fallback_key_ids, NULL) IS NULL),
+    settings_primary_key_id varchar(32)
+        CHECK (settings_primary_key_id = '' OR settings_primary_key_id ~ '^[0-9a-f]{32}$'),
     required_primary_key_id char(32)
         CHECK (required_primary_key_id ~ '^[0-9a-f]{32}$'),
     active_rekey_job_id varchar(26) REFERENCES jobs(id),
@@ -1575,8 +1678,13 @@ CREATE TABLE roles (
     -- The person who last created, changed or archived the Role. Built-in
     -- roles change only with the server, so theirs stays empty.
     updated_by_user_id varchar(26) REFERENCES users(id),
+    -- What search matches: see proctor_fold.
+    search_text text GENERATED ALWAYS AS (proctor_fold(name || ' ' || display_name)) STORED,
     CONSTRAINT roles_lifecycle_check CHECK (updated_at >= created_at)
 );
+
+CREATE INDEX roles_search_text_idx
+    ON roles USING gin (search_text gin_trgm_ops) WHERE archived_at IS NULL;
 
 -- Removing a User checks the roles they last changed.
 CREATE INDEX roles_updated_by_user_id_idx
@@ -1789,6 +1897,11 @@ CREATE TABLE exam_attempts (
     updated_at timestamptz NOT NULL,
     submitted_at timestamptz,
     submit_admitted_at timestamptz,
+    submit_admission_digest bytea,
+    CONSTRAINT exam_attempts_submit_admission_check CHECK (
+        (submit_admitted_at IS NULL) = (submit_admission_digest IS NULL)
+        AND octet_length(submit_admission_digest) = 32
+    ),
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
     UNIQUE (exam_sitting_id, candidate_user_id),
     UNIQUE (exam_sitting_id, id),
@@ -3016,6 +3129,8 @@ CREATE INDEX mfa_recovery_codes_user_id_idx
 -- cannot write behind the rekey scan or its zero-reference proof.
 CREATE TABLE mfa_key_state (
     singleton boolean PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    settings_primary_key_id varchar(32)
+        CHECK (settings_primary_key_id = '' OR settings_primary_key_id ~ '^[0-9a-f]{32}$'),
     required_primary_key_id char(32)
         CHECK (required_primary_key_id ~ '^[0-9a-f]{32}$'),
     active_rekey_job_id varchar(26) REFERENCES jobs(id),
@@ -4959,6 +5074,16 @@ CREATE TABLE audit_exports (
     CHECK ((state = 'ready' AND archive_attempt_id IS NOT NULL AND archive_size_bytes >= 0 AND archive_sha256 ~ '^[0-9a-f]{64}$' AND ready_at >= created_at AND ready_at < expires_at) OR
         (state <> 'ready' AND archive_attempt_id IS NULL AND archive_size_bytes IS NULL AND archive_sha256 IS NULL AND ready_at IS NULL))
 );
+
+-- Keep only identities during construction. A selection must never prevent
+-- the audit retention policy from deleting an event.
+CREATE TABLE audit_export_members (
+    export_id varchar(26) NOT NULL REFERENCES audit_exports(id),
+    event_id varchar(26) NOT NULL,
+    PRIMARY KEY (export_id, event_id),
+    CONSTRAINT audit_export_members_export_id_canonical_check CHECK (export_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    CONSTRAINT audit_export_members_event_id_canonical_check CHECK (event_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$')
+);
 CREATE INDEX audit_exports_requester_user_id_idx ON audit_exports (requester_user_id);
 CREATE INDEX audit_exports_cleanup_idx ON audit_exports (expires_at, id);
 CREATE TABLE audit_export_artifacts (
@@ -5487,6 +5612,22 @@ CREATE TABLE exam_attempt_environments (
         (settle_requested = 0) = (settle_requested_at IS NULL)
     )
 );
+
+-- A replacement commits the old placement here before releasing its lease.
+-- Cleanup outlives the Attempt and any retention of its Workspace.
+CREATE TABLE retired_execution_grants (
+    exam_attempt_id varchar(26) NOT NULL,
+    incarnation bigint NOT NULL CHECK (incarnation >= 0),
+    host varchar(63) NOT NULL,
+    host_revision bigint NOT NULL CHECK (host_revision >= 0),
+    grant_id varchar(128) NOT NULL,
+    retry_at timestamptz NOT NULL,
+    PRIMARY KEY (exam_attempt_id, incarnation, host),
+    CONSTRAINT retired_execution_grants_exam_attempt_id_canonical_check CHECK (exam_attempt_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$')
+);
+
+CREATE INDEX retired_execution_grants_due_idx
+    ON retired_execution_grants (retry_at, exam_attempt_id, incarnation, host);
 CREATE INDEX exam_attempt_environments_sitting_idx ON exam_attempt_environments (exam_sitting_id);
 CREATE INDEX exam_attempt_environments_profile_idx ON exam_attempt_environments (environment_profile_id);
 CREATE INDEX exam_attempt_environments_live_idx ON exam_attempt_environments (exam_attempt_id)
@@ -5929,6 +6070,7 @@ CREATE TABLE exam_attempt_assistant_sessions (
  reserved_milliseconds bigint NOT NULL CHECK (reserved_milliseconds >= 0),
  read_offset bigint NOT NULL DEFAULT 0 CHECK (read_offset >= 0),
  state varchar(8) NOT NULL CHECK (state IN ('running','ended')),
+ stop_requested boolean NOT NULL DEFAULT false,
  started_at timestamptz NOT NULL,
  ended_at timestamptz,
  PRIMARY KEY (exam_attempt_id,tag),

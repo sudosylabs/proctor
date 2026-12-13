@@ -85,6 +85,8 @@ codes:
     description: "An Affiliation field or reference is invalid."
   - code: affiliation.student_has_active_enrollment
     description: "A student Affiliation cannot end while the student has an open Class enrollment."
+  - code: allowed_actions.invalid
+    description: "The allowed actions request is invalid; `fields.items` marks an empty or oversized list, or an item with an unknown type or malformed ID."
   - code: assistant_profile.invalid
     description: "The assistant profile is outside its bounds; `fields.field` names the part."
   - code: assistant_profile.limit_reached
@@ -243,9 +245,9 @@ codes:
   - code: authentication.mfa.unavailable
     description: "Multi-factor processing failed; retry later."
   - code: authentication.password.common_invalid
-    description: "The new password appears on the bundled list of commonly used passwords, alone or followed only by digits and symbols."
+    description: "The new password appears on the bundled list of common passwords and predictable variants."
   - code: authentication.password.identity_invalid
-    description: "The new password equals or contains the account's username, email local part, or name."
+    description: "The new password matches the account's username, email address, email local part, or name after normalization."
   - code: authentication.password.invalid
     description: "The password is not valid UTF-8 or falls outside the configured length bounds."
   - code: authentication.password.pattern_invalid
@@ -850,6 +852,10 @@ codes:
     description: "The Programme Level conflicts with an existing level or its current state."
   - code: programme_level.invalid
     description: "A Programme Level field or reference is invalid; `fields` names the rejected input when known."
+  - code: recent_items.invalid
+    description: "The recent item is invalid; `fields` names the rejected `type` or `id`."
+  - code: recent_items.unavailable
+    description: "Recent items could not be read or saved; retry later."
   - code: request.invalid
     description: "The request encoding, shape, or a parameter is invalid; `fields` names the rejected input when known."
     transport: true
@@ -901,6 +907,9 @@ codes:
     problem: true
   - code: search.query.invalid
     description: "A search parameter is invalid; `fields` names the rejected `q`, `types`, or `limit`."
+  - code: search.rate_limited
+    description: "The caller searched too often; retry after the `Retry-After` interval."
+    retry_after: 1
   - code: server.internal
     description: "An unexpected server fault; record the `request_id` for support."
     problem: true

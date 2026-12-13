@@ -32,16 +32,20 @@ func (f *commandOutcomeCleanerFake) DeleteExpired(_ context.Context, limit int) 
 	return f.deleted, f.err
 }
 
+func commandOutcomeCleanup(outcomes store.CommandOutcomeStore) expiredCleanup {
+	return expiredCleanup{jobType: model.JobTypeCommandOutcomeCleanup, name: "command-outcome-cleanup", deleteExpired: outcomes.DeleteExpired}
+}
+
 func TestCommandOutcomeCleanupDeletesOneBoundedPage(t *testing.T) {
 	cleaner := &commandOutcomeCleanerFake{deleted: 17}
-	command, _ := json.Marshal(CommandOutcomeCleanupCommand{BatchSize: 500})
+	command, _ := json.Marshal(ExpiredCleanupCommand{BatchSize: 500})
 	at := time.Now().UTC()
 	record, err := model.NewJob(model.NewJobID(), model.JobTypeCommandOutcomeCleanup, command, "cleanup", at, at, 3)
 	require.NoError(t, err)
-	outcome := (commandOutcomeCleanupHandler{outcomes: cleaner}).Run(context.Background(), job.NewExecution(record, nil, nil, nil))
+	outcome := (expiredCleanupHandler{cleanup: commandOutcomeCleanup(cleaner)}).Run(context.Background(), job.NewExecution(record, nil, nil, nil))
 	require.Equal(t, job.OutcomeSucceeded, outcome.Kind, "outcome = %#v, limit", outcome)
 	require.Equal(t, 500, cleaner.limit, "outcome = %#v, limit", outcome)
-	var result CommandOutcomeCleanupResult
+	var result ExpiredCleanupResult
 	err = json.Unmarshal(outcome.Result, &result)
 	require.NoError(t, err, "result = %#v, err", result)
 	require.Equal(t, int64(17), result.Deleted, "result = %#v, err", result)
@@ -49,7 +53,7 @@ func TestCommandOutcomeCleanupDeletesOneBoundedPage(t *testing.T) {
 
 func TestCommandOutcomeCleanupContinuesOnlyAfterAFullBatch(t *testing.T) {
 	at := time.Date(2026, time.November, 14, 9, 0, 0, 0, time.UTC)
-	command, _ := json.Marshal(CommandOutcomeCleanupCommand{BatchSize: 500})
+	command, _ := json.Marshal(ExpiredCleanupCommand{BatchSize: 500})
 	parent, err := model.NewJob(model.NewJobID(), model.JobTypeCommandOutcomeCleanup, command, "cleanup", at, at, 3)
 	require.NoError(t, err)
 
@@ -64,8 +68,8 @@ func TestCommandOutcomeCleanupContinuesOnlyAfterAFullBatch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			jobs := &deduplicatingJobEnqueuerFake{jobs: map[string]*model.Job{}}
-			handler := commandOutcomeCleanupHandler{
-				outcomes:      &commandOutcomeCleanerFake{deleted: tc.deleted},
+			handler := expiredCleanupHandler{
+				cleanup:       commandOutcomeCleanup(&commandOutcomeCleanerFake{deleted: tc.deleted}),
 				continuations: jobs,
 				now:           func() time.Time { return at },
 			}
@@ -93,11 +97,11 @@ func TestCommandOutcomeCleanupContinuesOnlyAfterAFullBatch(t *testing.T) {
 
 func TestCommandOutcomeCleanupRetriesWhenItCannotEnqueueItsSuccessor(t *testing.T) {
 	at := time.Date(2026, time.November, 14, 9, 0, 0, 0, time.UTC)
-	command, _ := json.Marshal(CommandOutcomeCleanupCommand{BatchSize: 500})
+	command, _ := json.Marshal(ExpiredCleanupCommand{BatchSize: 500})
 	parent, err := model.NewJob(model.NewJobID(), model.JobTypeCommandOutcomeCleanup, command, "cleanup", at, at, 3)
 	require.NoError(t, err)
-	handler := commandOutcomeCleanupHandler{
-		outcomes:      &commandOutcomeCleanerFake{deleted: 500},
+	handler := expiredCleanupHandler{
+		cleanup:       commandOutcomeCleanup(&commandOutcomeCleanerFake{deleted: 500}),
 		continuations: failingJobEnqueuer{},
 		now:           func() time.Time { return at },
 	}

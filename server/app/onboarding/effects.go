@@ -32,6 +32,17 @@ func (a announcingImports) CreateOnboardingImport(
 	return a.announced(ctx, value, err)
 }
 
+func (a announcingImports) ResolveOnboardingUpload(
+	ctx context.Context,
+	upload store.OnboardingUpload,
+) (store.OnboardingUploadResolution, error) {
+	result, err := a.OnboardingImportStore.ResolveOnboardingUpload(ctx, upload)
+	if err == nil && result.Committed != nil {
+		a.service.publishImportChanged(ctx, result.Committed)
+	}
+	return result, err
+}
+
 func (a announcingImports) CompleteOnboardingImportPreview(
 	ctx context.Context,
 	input *store.OnboardingImportPreviewCompletion,
@@ -113,7 +124,11 @@ func (s *Service) publishImportChanged(ctx context.Context, value *store.Onboard
 // publishCreatorImportChanged announces a filter preview to its creator
 // alone, because only the creator may read it.
 func (s *Service) publishCreatorImportChanged(ctx context.Context, value *store.OnboardingImport) {
-	event, err := realtime.NewCreatorOnboardingImportChangedEvent(value.ActorUserID, value.ID, value.State)
+	event, err := realtime.NewCreatorOnboardingImportChangedEvent(value.ActorUserID, value.ID, value.State, realtime.OnboardingImportProgress{
+		ProcessedRows: value.ProcessedRows,
+		ToProcess:     value.ToProcessRows,
+		Revision:      value.Revision,
+	})
 	if err == nil {
 		err = s.publisher.Publish(ctx, event)
 	}

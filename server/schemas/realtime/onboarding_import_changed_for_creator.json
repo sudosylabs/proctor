@@ -1,0 +1,51 @@
+{
+  "title": "Onboarding import changed (creator)",
+  "description": "Names an onboarding import its creator alone may read, with how far its execution has come. Sent when the import enters a new state and, while it executes, at most once a second per import. Only counts are included: never rows, people or the file name.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "import_id",
+    "state",
+    "processed_rows",
+    "to_process",
+    "revision"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "import_id": {
+      "$ref": "id.json"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "uploading",
+        "parsing",
+        "preview_ready",
+        "executing",
+        "completed",
+        "completed_with_errors",
+        "canceled",
+        "failed"
+      ]
+    },
+    "processed_rows": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Admitted rows that have run, in any outcome. It never goes down."
+    },
+    "to_process": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Rows the commit admitted to run. Zero before the commit."
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The import's revision when the event was sent. A read with a higher revision is newer."
+    }
+  }
+}

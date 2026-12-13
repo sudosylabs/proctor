@@ -176,6 +176,8 @@ type SQLStoreStores struct {
 	clusterDiscovery           store.ClusterDiscoveryStore
 	servingNodeLease           store.ServingNodeLeaseStore
 	commandOutcome             store.CommandOutcomeStore
+	search                     store.SearchStore
+	recentItem                 store.RecentItemStore
 }
 
 // SQLStore owns PostgreSQL connections and all concrete model stores.
@@ -197,15 +199,18 @@ type SQLStore struct {
 // timestamptz (for example, a retention cutoff of 30 days) follows the
 // session zone, so a server running in a
 // daylight-saving zone would otherwise shift lifetimes by an hour across a
-// transition. A read-only connector likewise replaces any
-// default_transaction_read_only the data source names.
+// transition. JIT compilation is turned off the same way: Proctor's queries
+// are short, and the planner overestimates ranked searches enough to spend
+// most of a second compiling one that runs in a fraction of that. A
+// read-only connector likewise replaces any default_transaction_read_only the
+// data source names.
 func sessionConnector(dataSource string, readOnly bool, applicationName string) (*pq.Connector, error) {
 	cfg, err := pq.NewConfig(dataSource)
 	if err != nil {
 		return nil, err
 	}
 	for name := range cfg.Runtime {
-		if strings.EqualFold(name, "TimeZone") {
+		if strings.EqualFold(name, "TimeZone") || strings.EqualFold(name, "jit") {
 			delete(cfg.Runtime, name)
 		}
 	}
@@ -213,6 +218,7 @@ func sessionConnector(dataSource string, readOnly bool, applicationName string) 
 		cfg.Runtime = map[string]string{}
 	}
 	cfg.Runtime["TimeZone"] = "UTC"
+	cfg.Runtime["jit"] = "off"
 	if applicationName != "" {
 		for name := range cfg.Runtime {
 			if strings.EqualFold(name, "application_name") {
@@ -270,6 +276,11 @@ func New(ctx context.Context, settings Settings) (*SQLStore, error) {
 		return nil, err
 	}
 
+	initializeStores(sqlStore)
+	return sqlStore, nil
+}
+
+func initializeStores(sqlStore *SQLStore) {
 	sqlStore.stores.institution = newSQLInstitutionStore(sqlStore)
 	sqlStore.stores.academicUnit = newSQLAcademicUnitStore(sqlStore)
 	sqlStore.stores.programme = newSQLProgrammeStore(sqlStore)
@@ -334,9 +345,10 @@ func New(ctx context.Context, settings Settings) (*SQLStore, error) {
 	sqlStore.stores.clusterDiscovery = newSQLClusterDiscoveryStore(sqlStore)
 	sqlStore.stores.servingNodeLease = newSQLServingNodeLeaseStore(sqlStore)
 	sqlStore.stores.commandOutcome = newSQLCommandOutcomeStore(sqlStore)
+	sqlStore.stores.search = newSQLSearchStore(sqlStore)
+	sqlStore.stores.recentItem = newSQLRecentItemStore(sqlStore)
 	sqlStore.stores.domainEvent = newSQLDomainEventStore(sqlStore)
 	sqlStore.stores.notification = newSQLNotificationStore(sqlStore)
-	return sqlStore, nil
 }
 
 func (ss *SQLStore) Close() error {
@@ -604,6 +616,10 @@ func (ss *SQLStore) ServingNodeLease() store.ServingNodeLeaseStore {
 }
 
 func (ss *SQLStore) CommandOutcome() store.CommandOutcomeStore { return ss.stores.commandOutcome }
+
+func (ss *SQLStore) Search() store.SearchStore { return ss.stores.search }
+
+func (ss *SQLStore) RecentItem() store.RecentItemStore { return ss.stores.recentItem }
 
 // DomainEvent returns the domain-event outbox adapter.
 func (ss *SQLStore) DomainEvent() store.DomainEventStore { return ss.stores.domainEvent }

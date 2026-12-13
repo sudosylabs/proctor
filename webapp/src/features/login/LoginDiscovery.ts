@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
+  hasLoginMethod,
   sharedPublicAccessDiscovery,
   type PublicAccessDiscovery,
   type PublicAccessDiscoveryResult,
@@ -28,7 +29,7 @@ export function resolveLoginDiscovery(
   if (!discovery.initialized) {
     return { kind: "setup", discovery };
   }
-  if (!discovery.capabilities.local_login && discovery.providers.length === 0) {
+  if (!hasLoginMethod(discovery)) {
     return { kind: "unavailable", discovery };
   }
   return { kind: "ready", discovery };

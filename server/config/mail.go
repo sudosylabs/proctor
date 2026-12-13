@@ -11,8 +11,13 @@ import (
 	"fmt"
 	"strings"
 
+	mailpkg "github.com/sudosylabs/proctor/packages/mail"
 	"github.com/sudosylabs/proctor/server/model"
 )
+
+// MinimumMessageBytes allows for quoted-printable expansion of a frozen
+// message, the embedded logo, headers and MIME boundaries.
+const MinimumMessageBytes = 4 << 20
 
 type MailSMTP struct {
 	Address         string   `json:"Address"`
@@ -75,10 +80,10 @@ func validateMail(mailConfig Mail, add func(string, message)) {
 	if mailConfig.SecretSealing.EncryptionKey == "" {
 		add("mail.secret_sealing.encryption_key", problem("required_when_mail_enabled"))
 	}
-	if !validMailbox(mailConfig.FromAddress) {
+	if !validMailbox(mailConfig.FromAddress) || (mailpkg.Address{Address: mailConfig.FromAddress}).Validate() != nil {
 		add("mail.from_address", problem("email"))
 	}
-	if strings.ContainsAny(mailConfig.FromName, "\x00\r\n") {
+	if (mailpkg.Address{Name: mailConfig.FromName, Address: "from@example.test"}).Validate() != nil {
 		add("mail.from_name", problem("invalid_characters"))
 	}
 	if !validHostPort(mailConfig.SMTP.Address) {
@@ -117,13 +122,12 @@ func validateMail(mailConfig Mail, add func(string, message)) {
 		add("mail.smtp.timeout", problem("positive"))
 	}
 
-	if mailConfig.SMTP.MessageIDDomain == "" ||
-		strings.ContainsAny(mailConfig.SMTP.MessageIDDomain, "\x00\r\n @") {
+	if _, err := mailpkg.NewComposer(mailpkg.ComposerConfig{MessageIDDomain: mailConfig.SMTP.MessageIDDomain}); err != nil {
 		add("mail.smtp.message_id_domain", problem("domain"))
 	}
 
-	if mailConfig.SMTP.MaxMessageBytes < 1024 || mailConfig.SMTP.MaxMessageBytes > 100<<20 {
-		add("mail.smtp.max_message_bytes", between("1024", "104857600"))
+	if mailConfig.SMTP.MaxMessageBytes < MinimumMessageBytes || mailConfig.SMTP.MaxMessageBytes > 100<<20 {
+		add("mail.smtp.max_message_bytes", between("4194304", "104857600"))
 	}
 	if mailConfig.SMTP.MaxRecipients < 1 || mailConfig.SMTP.MaxRecipients > 1000 {
 		add("mail.smtp.max_recipients", between("1", "1000"))

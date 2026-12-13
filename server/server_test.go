@@ -65,6 +65,7 @@ func TestInertServerFacadeOwnsConstructedRuntime(t *testing.T) {
 	events := &lifecycleEvents{}
 	readiness := &lifecycleReadiness{}
 	components := runtimeComponents{
+		settings:  runtimeSettingsFromConfig(config.Default().Server),
 		platform:  &lifecyclePlatform{events: events},
 		transport: &lifecycleTransport{events: events},
 		readiness: readiness,

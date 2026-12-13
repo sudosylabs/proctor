@@ -463,7 +463,7 @@ func TestAcademicAdministrationPreviewIntegration(t *testing.T) {
 		rows, listErr := persistence.OnboardingImport().ListOnboardingImportRows(ctx, model.OnboardingImportID(preview.ID), 0, 10)
 		require.NoError(t, listErr)
 		require.Len(t, rows.Rows, 1)
-		require.Equal(t, "authorization.denied", rows.Rows[0].PublicCode)
+		require.Equal(t, "academic_administration_preview.authorization_lost", rows.Rows[0].PublicCode)
 		memberships, memberErr := persistence.ClassMember().ListByUser(ctx, delta.ID)
 		require.NoError(t, memberErr)
 		require.Empty(t, memberships, "the refused row enrolled nobody")

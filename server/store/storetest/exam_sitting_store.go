@@ -1205,11 +1205,12 @@ type ExamSittingPrivateActionProbe struct {
 }
 
 type ExamSittingLifecycleSQLProbe struct {
-	FinalizeDelay    time.Duration
-	FinalizeJob      func(model.ExamSittingID, int64, time.Time) (*model.Job, error)
-	SetSchedule      func(*testing.T, context.Context, model.ExamSittingID, time.Time, time.Time)
-	PrivateActions   func(*testing.T, context.Context, model.ExamSittingID) []ExamSittingPrivateActionProbe
-	AssertAppendOnly func(*testing.T, context.Context, model.ExamSittingID)
+	ForceArchiveClass func(*testing.T, context.Context, model.ClassID)
+	FinalizeDelay     time.Duration
+	FinalizeJob       func(model.ExamSittingID, int64, time.Time) (*model.Job, error)
+	SetSchedule       func(*testing.T, context.Context, model.ExamSittingID, time.Time, time.Time)
+	PrivateActions    func(*testing.T, context.Context, model.ExamSittingID) []ExamSittingPrivateActionProbe
+	AssertAppendOnly  func(*testing.T, context.Context, model.ExamSittingID)
 }
 
 func scheduleLifecycleTestSitting(
@@ -1325,6 +1326,8 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 	require.Equal(t, store.ExamSittingTransitionOpened, opened.Transition)
 	require.Equal(t, model.ExamSittingOpen, opened.Value.Sitting.State)
 	require.Equal(t, int64(2), opened.Value.Sitting.Revision)
+	_, err = ArchiveClass(ctx, ss, fixture.class.ID, DatabaseNow(t, ss))
+	requireConflictConstraint(t, err, "class_has_active_dependents")
 	// A successful schedule replay is the exact committed outcome even after a
 	// later lifecycle transaction advances the current row.
 	replayScheduled := *active.Value.Sitting
@@ -1493,11 +1496,13 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 	require.Equal(t, store.ExamSittingTransitionScheduleElapsed, elapsedResult.Transition)
 	require.Equal(t, model.ExamSittingCanceled, elapsedResult.Value.Sitting.State)
 
-	// A lineage archived after scheduling cancels at opening revalidation.
+	// Normal archival refuses scheduled dependencies. An already damaged
+	// lineage still cancels safely at opening revalidation.
 	invalidClass := saveClass(t, ctx, ss, fixture.levelID.String(), fixture.period.ID.String(), "sitting-lifecycle-invalid-class")
 	invalid := schedule("sitting-invalid-structure", invalidClass.ID, fixture.period.StartsAt.Add(10*time.Hour), fixture.period.StartsAt.Add(11*time.Hour))
 	_, err = ArchiveClass(ctx, ss, invalidClass.ID, DatabaseNow(t, ss))
-	require.NoError(t, err)
+	requireConflictConstraint(t, err, "class_has_active_dependents")
+	probe.ForceArchiveClass(t, ctx, invalidClass.ID)
 	probe.SetSchedule(t, ctx, invalid.Value.Sitting.ID, DatabaseNow(t, ss).Add(-time.Minute), DatabaseNow(t, ss).Add(time.Hour))
 	invalidAudit := saveExamSittingSystemAudit(t, ctx, ss, invalid.Value.Sitting.ID, fixture.unitID)
 	invalidResult, err := ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{SittingID: invalid.Value.Sitting.ID,

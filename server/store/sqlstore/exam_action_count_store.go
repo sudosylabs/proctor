@@ -93,10 +93,10 @@ func (s SQLExamAuthoringStore) CountExamActions(
 
 	visibleSittings := map[model.ExamID]bool{}
 	for _, row := range rows {
-		examID, err := model.ParseExamID(row.ExamID)
-		if err != nil || row.ReviewVisible != row.PendingReview.Valid || row.PendingReview.Int64 < 0 ||
+		examID, parseErr := model.ParseExamID(row.ExamID)
+		if parseErr != nil || row.ReviewVisible != row.PendingReview.Valid || row.PendingReview.Int64 < 0 ||
 			row.PendingReview.Int64 > int64(options.Maximum) {
-			return nil, invalidPersistedState("exam", "action_counts", errors.Join(err, errors.New("invalid review count")))
+			return nil, invalidPersistedState("exam", "action_counts", errors.Join(parseErr, errors.New("invalid review count")))
 		}
 		value := store.ExamActionCounts{}
 		if row.ReviewVisible {

@@ -39,7 +39,7 @@ func TestInboxWithdrawsWhatTheReaderMayNoLongerSee(t *testing.T) {
 	require.Equal(t, "notification.account.session_ended.body.administrator", page.Items[0].Message.BodyID)
 	require.Equal(t, []model.NotificationID{mail.Notification.ID}, inbox.dismissed)
 	require.Equal(t, 1, page.Unread, "the count comes from the inbox after the withdrawal")
-	require.Equal(t, int64(9), page.SyncCursor)
+	require.Equal(t, int64(8), page.SyncCursor, "dismissal cannot move the snapshot cursor")
 	require.Nil(t, page.Next)
 	requireAnnounced(t, publisher, reader, 9)
 }
@@ -196,6 +196,7 @@ type fakeInbox struct {
 	expiring       []store.NotificationExpiringToken
 	expiringWithin time.Duration
 	openGroups     []string
+	resolveErr     error
 	mailFailing    bool
 	actionsListed  []model.Action
 }

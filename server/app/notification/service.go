@@ -117,7 +117,9 @@ func (s *Service) Inbox(ctx context.Context, inv invocation.Invocation, after *I
 		return nil, err
 	}
 	if dismissal != nil {
-		result.Unread, result.SyncCursor = dismissal.Unread, dismissal.SyncCursor
+		// The dismissal has its own change. Advancing the page cursor
+		// here could skip a publication that arrived after the page read.
+		result.Unread = dismissal.Unread
 	}
 	return result, nil
 }

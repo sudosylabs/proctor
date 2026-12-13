@@ -159,48 +159,15 @@ func (s *Authorizer) CurrentGrant(ctx context.Context, userID model.UserID, acti
 
 func (s *Authorizer) currentRoleGrant(ctx context.Context, userID model.UserID, action model.Action, resource model.Resource,
 	definition model.ActionDefinition, resolved resolvedAuthorizationResource) (bool, error) {
-	bindings, err := s.deps.Bindings.ListActiveByUser(
-		ctx,
-		userID,
-		model.TimeUTC(s.now()),
-	)
+	active, err := s.loadActiveRoleBindings(ctx, userID, []string{string(action)})
 	if err != nil {
-		return false, UnavailableError(err)
+		return false, err
 	}
-
-	roleIDs := make([]model.RoleID, 0, len(bindings))
-	seen := make(map[model.RoleID]struct{}, len(bindings))
-	for _, binding := range bindings {
-		if _, exists := seen[binding.RoleID]; !exists {
-			seen[binding.RoleID] = struct{}{}
-			roleIDs = append(roleIDs, binding.RoleID)
-		}
-	}
-
-	roles, err := s.deps.Roles.GetByIDs(ctx, roleIDs)
-	if err != nil {
-		return false, UnavailableError(err)
-	}
-
-	permissionByRole := make(map[string]map[string]struct{}, len(roles))
-	for _, role := range roles {
-		permissions := make(map[string]struct{}, len(role.Permissions))
-		for _, permission := range role.Permissions {
-			permissions[permission] = struct{}{}
-		}
-
-		permissionByRole[role.ID.String()] = permissions
-	}
-
-	for _, binding := range bindings {
-		if !roleBindingApplies(binding, definition, resource, resolved) {
-			continue
-		}
-		if _, grants := permissionByRole[binding.RoleID.String()][string(action)]; grants {
+	for _, binding := range active.bindings {
+		if active.grants(binding, action) && roleBindingApplies(binding, definition, resource, resolved) {
 			return true, nil
 		}
 	}
-
 	return false, nil
 }
 
@@ -432,6 +399,16 @@ func (s *Authorizer) AuthorizeAccountStateManage(
 	return s.authorizeInstitutionUser(ctx, inv, userID, model.ActionUserManage)
 }
 
+// CanManageAccountState is AuthorizeAccountStateManage without recording a
+// decision. A missing or archived user is not allowed.
+func (s *Authorizer) CanManageAccountState(ctx context.Context, inv invocation.Invocation, userID model.UserID) (bool, error) {
+	allowed, _, err := s.decideInstitutionUser(ctx, inv.Principal(), userID, model.ActionUserManage)
+	if apperror.Is(err, "resource.not_found") {
+		return false, nil
+	}
+	return allowed, err
+}
+
 // authorizeInstitutionUser checks an institution-level action on any
 // unarchived account, including a disabled account the admin can manage.
 func (s *Authorizer) authorizeInstitutionUser(
@@ -441,36 +418,7 @@ func (s *Authorizer) authorizeInstitutionUser(
 	action model.Action,
 ) error {
 	principal := inv.Principal()
-	resource := model.Resource{Type: model.ResourceUser, ID: userID.String()}
-	definition, known := model.DefinitionForAction(action)
-	if principal.Validate() != nil {
-		return InvalidTokenAppError()
-	}
-	if !known || resource.Validate() != nil || !definition.AcceptsResource(resource.Type) {
-		return apperror.New("authorization.request.invalid")
-	}
-
-	user, err := s.deps.Resolver.deps.Users.Get(ctx, userID)
-	if err != nil {
-		return ResourceError("user", err)
-	}
-	if user == nil || user.IsArchived() {
-		return apperror.New("resource.not_found").WithField("resource", "user")
-	}
-
-	institution, err := s.deps.Resolver.deps.Institutions.GetSingleton(ctx)
-	if err != nil {
-		return ResourceError("institution", err)
-	}
-	if institution == nil || institution.IsArchived() {
-		return apperror.New("resource.not_found").WithField("resource", "institution")
-	}
-
-	resolved := resolvedAuthorizationResource{
-		institutionID:  institution.ID,
-		academicUnitID: make(map[model.AcademicUnitID]struct{}),
-	}
-	allowed, appErr := s.evaluateResolved(ctx, principal, action, resource, definition, resolved)
+	allowed, institutionID, appErr := s.decideInstitutionUser(ctx, principal, userID, action)
 	if appErr != nil {
 		return appErr
 	}
@@ -479,9 +427,9 @@ func (s *Authorizer) authorizeInstitutionUser(
 		ctx,
 		principal,
 		action,
-		resource,
+		model.Resource{Type: model.ResourceUser, ID: userID.String()},
 		model.RoleScopeInstitution,
-		institution.ID.String(),
+		institutionID.String(),
 		inv.RequestMetadata(),
 		allowed,
 	); appErr != nil {
@@ -493,6 +441,46 @@ func (s *Authorizer) authorizeInstitutionUser(
 	}
 
 	return nil
+}
+
+// decideInstitutionUser is the decision authorizeInstitutionUser records.
+func (s *Authorizer) decideInstitutionUser(
+	ctx context.Context,
+	principal model.Principal,
+	userID model.UserID,
+	action model.Action,
+) (bool, model.InstitutionID, error) {
+	resource := model.Resource{Type: model.ResourceUser, ID: userID.String()}
+	definition, known := model.DefinitionForAction(action)
+	if principal.Validate() != nil {
+		return false, "", InvalidTokenAppError()
+	}
+	if !known || resource.Validate() != nil || !definition.AcceptsResource(resource.Type) {
+		return false, "", apperror.New("authorization.request.invalid")
+	}
+
+	user, err := s.deps.Resolver.deps.Users.Get(ctx, userID)
+	if err != nil {
+		return false, "", ResourceError("user", err)
+	}
+	if user == nil || user.IsArchived() {
+		return false, "", apperror.New("resource.not_found").WithField("resource", "user")
+	}
+
+	institution, err := s.deps.Resolver.deps.Institutions.GetSingleton(ctx)
+	if err != nil {
+		return false, "", ResourceError("institution", err)
+	}
+	if institution == nil || institution.IsArchived() {
+		return false, "", apperror.New("resource.not_found").WithField("resource", "institution")
+	}
+
+	resolved := resolvedAuthorizationResource{
+		institutionID:  institution.ID,
+		academicUnitID: make(map[model.AcademicUnitID]struct{}),
+	}
+	allowed, appErr := s.evaluateResolved(ctx, principal, action, resource, definition, resolved)
+	return allowed, institution.ID, appErr
 }
 
 // authorizeCurrentStateWithScope returns the scope it recorded, so the
@@ -680,12 +668,11 @@ func (s *Authorizer) RoleBindingViewScope(
 	inv invocation.Invocation,
 	at time.Time,
 ) (store.UserVisibilityScope, error) {
-	constraint, err := s.GrantedScopesAt(
+	constraint, err := s.GrantedScopes(
 		ctx,
 		inv.Principal(),
 		model.ActionRoleBindingView,
 		model.ResourceInstitution,
-		model.TimeUTC(at),
 	)
 	if err != nil {
 		return store.UserVisibilityScope{}, err

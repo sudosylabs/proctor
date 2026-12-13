@@ -247,3 +247,71 @@ func TestAbruptStableIDRestartReclaimsDeadAddress(t *testing.T) {
 	}
 	require.NotEqual(t, int32(0), received.Load(), "replacement did not reclaim the stable node ID after abrupt shutdown")
 }
+
+func TestSendingDuringPeerIncarnationUpdates(t *testing.T) {
+	discovery := NewMemoryDiscovery()
+	start := func(name string) *Transport {
+		cfg := validInternalConfig(make([]byte, 32))
+		cfg.NodeID, cfg.Discovery = name, discovery
+		cfg.BindAddress = net.JoinHostPort("127.0.0.1", fmt.Sprint(admissionFreePort(t)))
+		cfg.AdvertiseAddress = cfg.BindAddress
+		node, err := New(cfg)
+		require.NoError(t, err)
+		require.NoError(t, node.Start(t.Context()))
+		t.Cleanup(func() { _ = node.Stop(context.Background()) })
+		return node
+	}
+	peer := start("peer")
+	local := start("local")
+	require.Equal(t, 1, local.PeerCount())
+	var receivedSmall, receivedQueued atomic.Bool
+	require.NoError(t, peer.RegisterHandler("test.churn", func(_ context.Context, message *cluster.Message) error {
+		if len(message.Data) > local.packetLimit {
+			receivedQueued.Store(true)
+		} else {
+			receivedSmall.Store(true)
+		}
+		return nil
+	}))
+
+	// Even an update with identical metadata rewrites Memberlist's internal
+	// node in place. Exercise both send paths under the race detector.
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		tick := time.NewTicker(20 * time.Millisecond)
+		defer tick.Stop()
+		messages := []*cluster.Message{
+			{Event: "test.churn"},
+			{Event: "test.churn", Data: make([]byte, local.packetLimit+1)},
+		}
+		for {
+			select {
+			case <-ctx.Done():
+				done <- nil
+				return
+			case <-tick.C:
+				for _, msg := range messages {
+					if err := local.SendToNode(t.Context(), "peer", msg); err != nil {
+						done <- err
+						return
+					}
+					if err := local.Broadcast(t.Context(), msg); err != nil {
+						done <- err
+						return
+					}
+				}
+			}
+		}
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	for range 3 {
+		require.NoError(t, peer.list.UpdateNode(10*time.Second))
+	}
+	require.Eventually(t, func() bool {
+		return receivedSmall.Load() && receivedQueued.Load()
+	}, 5*time.Second, 10*time.Millisecond)
+}

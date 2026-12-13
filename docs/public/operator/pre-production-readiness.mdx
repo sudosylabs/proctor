@@ -16,8 +16,8 @@ Proctor for production.
 - You recorded the archive checksum or the image digest.
 - The binary's `version --json`, `BUILD_METADATA` and the hosted build identity
   match.
-- You copied the configuration example, rather than using it as a source that
-  holds secrets.
+- You copied `deploy/compose/proctor.env.example` to a private file and set
+  permissions before entering the installation secrets.
 - The service runs as a non-root user, from application files it can't change.
 
 ## Configuration and secrets
@@ -67,6 +67,32 @@ Proctor for production.
 - Metrics are reachable only on loopback, or protected by both TLS and a bearer
   token.
 - Operational screenshots and reports use synthetic data.
+
+## Record a qualification run
+
+Keep the build identity and actual versions alongside each result. Include
+the node OS and architecture, PostgreSQL version, Redis mode and namespace,
+file backend and versioning, identity provider, execution host and network
+topology. Record the candidate count, concurrency, file sizes, duration and
+which failures you injected. Repeat after changing a dependency or topology.
+
+Agree on objectives with the institution before the exercise. Record the
+target, observation and pass or fail for each row below. Include failed
+runs. Investigate gaps before increasing load.
+
+| Decision | Measure in the rehearsal |
+| --- | --- |
+| Can candidates start on time? | Admission delay and remaining lease at first usable response |
+| Can they recover work? | Compare the last acknowledged save with the recovered manifest after disconnection and node loss |
+| Is submission certain? | Match original and retried receipts, count missing or duplicate seals and time the last automatic seal |
+| Can staff review promptly? | Age of the oldest queued evidence and time to a consistent review and export |
+| Can the service recover? | Time from node loss to a successful renewal through a surviving node |
+| Is backup coverage adequate? | Last verified durable write before backup and elapsed time to a verified restore |
+
+Use a representative candidate device and assistive technology for the
+sign-in, recovery and submission journeys. Verify keyboard focus, announced
+errors, zoom and contrast. Record the OS, screen reader and browser with any
+failures. Automated checks alone cannot establish that the journey is usable.
 
 ## Claims Proctor doesn't make yet
 

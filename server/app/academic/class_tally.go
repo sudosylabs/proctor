@@ -46,11 +46,11 @@ func (s *Service) tallyClasses(
 	at := model.TimeUTC(s.now())
 
 	var err error
-	counts.Classes, err = s.tallyVisible(ctx, inv, model.ActionClassView, by, ids, time.Time{}, at)
+	counts.Classes, err = s.tallyVisible(ctx, inv, model.ActionClassView, by, ids, time.Time{})
 	if err != nil || !students {
 		return err
 	}
-	counts.Students, err = s.tallyVisible(ctx, inv, model.ActionClassMembersView, by, ids, at, at)
+	counts.Students, err = s.tallyVisible(ctx, inv, model.ActionClassMembersView, by, ids, at)
 	return err
 }
 
@@ -60,9 +60,9 @@ func (s *Service) tallyVisible(
 	action model.Action,
 	by store.ClassTallyContainer,
 	ids []string,
-	studentsAt, at time.Time,
+	studentsAt time.Time,
 ) (map[string]int, error) {
-	grant, err := s.authorizer.GrantedScopesAt(ctx, inv.Principal(), action, model.ResourceClass, at)
+	grant, err := s.authorizer.GrantedScopes(ctx, inv.Principal(), action, model.ResourceClass)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +104,7 @@ func (s *Service) countProgrammeLevels(
 	}
 	// A grant narrower than the unit, such as one Class's, may reach only
 	// some programmes, so it shows no level count rather than guess.
-	granted, err := s.unitsGranted(ctx, inv, model.ActionProgrammeLevelView, model.ResourceProgramme, []model.AcademicUnitID{unitID}, model.TimeUTC(s.now()))
+	granted, err := s.unitsGranted(ctx, inv, model.ActionProgrammeLevelView, model.ResourceProgramme, []model.AcademicUnitID{unitID})
 	if err != nil || len(granted) == 0 {
 		return err
 	}

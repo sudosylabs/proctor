@@ -170,7 +170,7 @@ func requireLiveCredentialMutationSession(ctx context.Context, executor sqlxExec
 		Idle     time.Time `db:"idle_expires_at"`
 		Absolute time.Time `db:"expires_at"`
 	}
-	if err := executor.Get(
+	if err = executor.Get(
 		ctx,
 		&expiry,
 		`SELECT idle_expires_at, expires_at

@@ -128,7 +128,9 @@ func newPreparedRig(t *testing.T, timing environment.OwnerTiming, prepare func(*
 	r.newOwner = factory
 	if r.runtimeLeases != nil {
 		r.runtime, err = environment.NewRuntime(environment.RuntimeDependencies{Leases: r.runtimeLeases,
-			NodeID: "node-a", Owners: 1, NewOwner: factory, LeaseLifetime: 300 * time.Millisecond})
+			// The lease outlives a scheduler stall under the race detector: a
+			// lapsed lease stops the owner in the middle of the test.
+			NodeID: "node-a", Owners: 1, NewOwner: factory, LeaseLifetime: 3 * time.Second})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, r.runtime.Close(context.Background())) })
 		require.NoError(t, r.runtime.Start(t.Context()))
@@ -440,6 +442,35 @@ func TestOwnerSignalsACompletedSettle(t *testing.T) {
 	require.Equal(t, "last", held, "the settle harvested the guest's last change")
 }
 
+func TestOwnerTakeoverDrainsBeforeClosingSettle(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, environment.OwnerTiming{})
+	r.running()
+	r.cancel()
+	require.NoError(t, <-r.done)
+	require.NoError(t, r.host.WriteGuest(t.Context(), r.grant(), "src/unobserved", []byte("last")))
+	r.environments.mu.Lock()
+	r.environments.row.Desired = model.AttemptEnvironmentDesiredFrozen
+	r.environments.row.SettleRequested++
+	r.environments.row.SettleRequestedAt = time.Now()
+	r.environments.row.Revision++
+	r.environments.mu.Unlock()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		r.done <- r.newOwner(r.attemptID).Run(ctx, store.AttemptRuntimeLease{
+			AttemptID: r.attemptID, NodeID: "node-b", Fence: 8, ExpiresAt: time.Now().Add(time.Minute),
+		}, r.wake)
+	}()
+	defer func() { cancel(); require.NoError(t, <-r.done) }()
+	select {
+	case <-r.settled:
+	case <-time.After(eventually):
+		t.Fatal("the successor did not settle the inherited machine")
+	}
+	require.True(t, r.workspaceHolds("src/unobserved", "last")(), "the workspace must contain the last guest edit before signaling")
+}
+
 func TestOwnerJournalsAChangeByTheProcessThatWroteIt(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, environment.OwnerTiming{})
@@ -462,9 +493,18 @@ func TestOwnerJournalsAChangeByTheProcessThatWroteIt(t *testing.T) {
 	require.NoError(t, r.host.WriteGuest(ctx, grant, "src/plain.txt", []byte("plain")))
 	require.Eventually(t, r.workspaceHolds("src/tagged.txt", "hi\n"), eventually, tick)
 	require.Eventually(t, r.workspaceHolds("src/plain.txt", "plain"), eventually, tick)
-	require.Equal(t, []model.AttemptWorkspaceAuthor{model.NewEnvironmentWorkspaceAuthor(0, "terminal:1")},
-		r.workspace.authors("src/tagged.txt"))
-	require.Equal(t, []model.AttemptWorkspaceAuthor{model.NewEnvironmentWorkspaceAuthor(0, "")}, r.workspace.authors("src/plain.txt"))
+	// A write the guest reports as a create and a write may be harvested
+	// as two changes, each by the same writer.
+	requireAuthoredBy(t, r.workspace.authors("src/tagged.txt"), model.NewEnvironmentWorkspaceAuthor(0, "terminal:1"))
+	requireAuthoredBy(t, r.workspace.authors("src/plain.txt"), model.NewEnvironmentWorkspaceAuthor(0, ""))
+}
+
+func requireAuthoredBy(t *testing.T, authors []model.AttemptWorkspaceAuthor, author model.AttemptWorkspaceAuthor) {
+	t.Helper()
+	require.NotEmpty(t, authors)
+	for _, got := range authors {
+		require.Equal(t, author, got)
+	}
 }
 
 func TestNewOwnersRefusesMissingDependencies(t *testing.T) {
@@ -549,6 +589,12 @@ func (f *heldOwnerLeaseFixture) ClaimAvailable(_ context.Context, input *store.A
 	return leases, nil
 }
 
+// Claim finds the lease held elsewhere: the runtime claims again only
+// after the owner stopped, which the test reports by itself.
+func (*heldOwnerLeaseFixture) Claim(context.Context, *store.AttemptRuntimeLeaseClaim) (*store.AttemptRuntimeLease, error) {
+	return nil, nil
+}
+
 func (f *heldOwnerLeaseFixture) Renew(_ context.Context, input *store.AttemptRuntimeLeaseRenewal) (*store.AttemptRuntimeLease, error) {
 	lease := input.Lease
 	lease.ExpiresAt = time.Now().Add(input.Lifetime)
@@ -583,7 +629,11 @@ func TestOwnerRecordsASuspendedMachineAndThawsIt(t *testing.T) {
 	require.Eventually(t, func() bool { return r.environments.snapshot().State == model.AttemptEnvironmentFrozen }, eventually, tick)
 
 	// The host saves the frozen machine once it has been idle.
-	states <- environment.GrantSuspended
+	select {
+	case states <- environment.GrantSuspended:
+	case <-time.After(eventually):
+		t.Fatal("the owner stopped watching its machine")
+	}
 	require.Eventually(t, func() bool { return r.environments.snapshot().State == model.AttemptEnvironmentSuspended }, eventually, tick)
 
 	// Lose the resume wake and fail the first read even as the unchanged

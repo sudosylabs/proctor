@@ -41,19 +41,27 @@ func TestSettingsStorageMoveRequiresEmptyInstallation(t *testing.T) {
 	require.NoError(t, err)
 	save := func(path string) error {
 		t.Helper()
-		doc, err := ring.SealCategory("VFS", cfg)
-		require.NoError(t, err)
-		audit, err := db.Audit().Save(ctx, &model.AuditEvent{ActorID: actor.ID, Action: string(model.ActionConfigurationChange),
+		doc, saveErr := ring.SealCategory("VFS", cfg)
+		require.NoError(t, saveErr)
+		audit, saveErr := db.Audit().Save(ctx, &model.AuditEvent{ActorID: actor.ID, Action: string(model.ActionConfigurationChange),
 			Resource:  model.Resource{Type: model.ResourceInstitution, ID: institution.ID.String()},
 			ScopeType: model.RoleScopeInstitution, ScopeID: institution.ID.String(),
 			Status: model.AuditStatusAttempt, NodeID: "settings-test"})
-		require.NoError(t, err)
+		require.NoError(t, saveErr)
 		revisions := readSettingsRevisions(t, persistence)
-		_, err = persistence.Save(ctx, &store.SettingsSave{Category: "VFS", ExpectedRevision: revisions["VFS"], ExpectedRevisions: revisions, AuditID: audit.ID,
+		_, saveErr = persistence.Save(ctx, &store.SettingsSave{Category: "VFS", ExpectedRevision: revisions["VFS"], ExpectedRevisions: revisions, AuditID: audit.ID,
 			Value: doc, Author: store.SettingsAuthor{Kind: store.SettingsAuthorUser, UserID: actor.ID}, ChangedPaths: []string{path}})
-		return err
+		return saveErr
 	}
+	csv := store.OnboardingUpload{ID: model.NewOnboardingImportID(), ParseJobID: model.NewJobID()}
+	require.NoError(t, db.OnboardingImport().ReserveOnboardingUpload(ctx, csv))
 	cfg.VFS.S3.Bucket = "new-bucket"
+	require.True(t, store.IsConflict(save("VFS.S3.Bucket")))
+	resolution, err := db.OnboardingImport().ResolveOnboardingUpload(ctx, csv)
+	require.NoError(t, err)
+	require.True(t, resolution.CleanupPending)
+	require.True(t, store.IsConflict(save("VFS.S3.Bucket")))
+	require.NoError(t, db.OnboardingImport().ConfirmOnboardingUploadCleanup(ctx, csv))
 	require.NoError(t, save("VFS.S3.Bucket"))
 	node := store.SettingsNode{NodeID: model.NewID(), Hostname: "storage-first", SettingsKeyID: seed.WrappingKey.ID(), DataKeyID: keys[0].DataKeyID, AppliedRevisions: map[string]int64{"VFS": 1}}
 	lease := store.ServingNodeLeaseClaim{NodeID: node.NodeID, LeaseID: model.NewID(), Lifetime: time.Minute}
@@ -80,6 +88,7 @@ func TestSettingsStorageMoveRequiresEmptyInstallation(t *testing.T) {
 	}
 	require.ErrorIs(t, persistence.CheckStorageUpload(ctx), model.ErrStorageMoving)
 	checkFencedReservations(t, db, actor.ID)
+	require.ErrorIs(t, db.OnboardingImport().ReserveOnboardingUpload(ctx, store.OnboardingUpload{ID: model.NewOnboardingImportID(), ParseJobID: model.NewJobID()}), model.ErrStorageMoving)
 	require.ErrorIs(t, upload(), model.ErrStorageMoving)
 	node.AppliedRevisions = map[string]int64{"VFS": 2}
 	require.NoError(t, persistence.UpsertNode(ctx, &node))

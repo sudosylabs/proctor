@@ -95,6 +95,39 @@ advisory locks, constraints and statement order.
 Don't split a guarantee into several public Store calls just to make each call
 smaller. Another node can act between those calls.
 
+## Decide who owns an uncertain outcome
+
+`runSQLTransaction` in `server/store/sqlstore/transaction_execution.go`
+owns begin, rollback and commit. The operation body owns lock order and
+writes. Keep external effects outside that body. An error reaching the caller
+can mean several things.
+
+| Last known state | What the caller can do |
+| --- | --- |
+| Creation never attempted, or rollback confirmed | Release staging that this caller still owns. |
+| Commit acknowledged | Return the saved result and run the effects for this commit. |
+| Commit sent, acknowledgement lost | Look up the durable identity or retry the same idempotent command. Leave possible owned resources for reconciliation. |
+
+For a CSV example, follow `app/onboarding/import.go`. Reserve the import ID
+and parse Job ID in PostgreSQL before staging the file. Creation consumes
+that reservation in the transaction that saves the import, Job and audit.
+If the reply is lost, `ResolveOnboardingUpload` checks the same pair of IDs.
+It can return the committed import, mark the reservation for cleanup or
+leave the outcome unknown. Only a cleanup reservation permits the uploader
+to remove the file. A failed removal leaves the reservation for maintenance.
+
+After an hour, invitation maintenance can claim an abandoned reservation.
+Claiming it prevents a delayed creator from assigning the file to a parser.
+Maintenance retries until storage confirms the file is absent. The orphan
+sweep checks reservations and active parsers in one database snapshot.
+See `TestOnboardingUploadFencesDelayedCreator`,
+`TestUploadPreservesCSVAfterUncertainCommit` and `TestImportJobRecovery`.
+
+Keep the replay result small and independent of effects. For example, an
+Attempt admission records enough to return that admission on retry. The
+list of Sessions to invalidate belongs only to the committing call. Saving
+the list would tie admission size to the candidate's credential history.
+
 ## Use constraints and locks together
 
 Choose the narrowest PostgreSQL mechanism that protects the rule:
@@ -125,6 +158,26 @@ commit, and workers can still find queued Jobs when a wake is missed.
 When a transaction touches several aggregates, lock them in one agreed order.
 Before you add another order, review the existing named operations that touch
 the same rows.
+
+## Choose the clock for a decision
+
+Use PostgreSQL wall time after acquiring the locks that can delay the
+decision. A transaction start timestamp can already be stale by then.
+Use the Store's `databaseWallTime` helper. A request timestamp, a client
+heartbeat and the scheduled wake of a Job each describe an observation.
+None extends a lease. A local timer can schedule a recheck.
+
+Record the decision instant when the policy allows finishing admitted work
+after a deadline. At seal, verify the same intent and locked state. At
+closure, distinguish a lease that expired strictly before the cutoff from
+one capped by the Sitting end. Preserve a cause already recorded for that
+generation. A timestamp advanced to order two writes must never grant time
+or extend authority.
+
+Test just before, at and after each boundary. Hold a competing lock until
+the boundary passes, and repeat with a leading node clock. The
+`time_authority_*` PostgreSQL tests cover skew. The Attempt and Submission
+Store suites cover renewal, extension, replay and delayed sealing.
 
 ## Keep revisions, time and idempotency apart
 

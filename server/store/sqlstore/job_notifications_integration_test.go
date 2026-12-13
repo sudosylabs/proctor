@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"testing"
 	"time"
 
@@ -101,7 +102,7 @@ func TestJobNotificationsWakeEveryListener(t *testing.T) {
 	require.Equal(t, []model.JobType{model.JobTypeMailDeliver}, nextWake("rollback barrier"))
 
 	_, err = persistence.GetMaster().Exec(ctx,
-		`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = ?`, PoolListener)
+		`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = ?`, PoolListener)
 	require.NoError(t, err)
 	require.Empty(t, nextWake("reconnected"), "a reconnected listener wakes every type")
 
@@ -111,5 +112,58 @@ func TestJobNotificationsWakeEveryListener(t *testing.T) {
 		require.NoError(t, err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("ListenJobs did not return after its context ended")
+	}
+}
+
+func TestListenerCancellationBeforeFirstSubscription(t *testing.T) {
+	for _, channel := range []string{jobNotificationChannel, settingsNotificationChannel} {
+		for _, mode := range []string{"refused", "stalled-handshake"} {
+			t.Run(channel+"/"+mode, func(t *testing.T) {
+				t.Parallel()
+				listener, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+				require.NoError(t, err)
+				defer listener.Close()
+				require.NoError(t, listener.SetDeadline(time.Now().Add(5*time.Second)))
+				url := "postgres://test@" + listener.Addr().String() + "/test?sslmode=disable"
+				ss := &SQLStore{settings: databaseSettings(url)}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				if mode == "refused" {
+					require.NoError(t, listener.Close())
+				}
+				done := make(chan error, 1)
+				woke := make(chan struct{}, 1)
+				go func() {
+					if channel == jobNotificationChannel {
+						done <- ss.ListenJobs(ctx, func(...model.JobType) { woke <- struct{}{} })
+					} else {
+						done <- ss.ListenSettings(ctx, func() { woke <- struct{}{} })
+					}
+				}()
+				if mode == "refused" {
+					// Cancellation during lib/pq's retry delay must wake Listen.
+					select {
+					case <-time.After(listenerMinimumReconnect / 2):
+					case err := <-done:
+						t.Fatalf("unexpected return before cancellation: %v", err)
+					}
+				} else {
+					conn, err := listener.Accept()
+					require.NoError(t, err)
+					defer conn.Close()
+					require.NoError(t, conn.SetReadDeadline(time.Now().Add(time.Second)))
+					_, err = conn.Read(make([]byte, 1))
+					require.NoError(t, err)
+				}
+				cancel()
+				select {
+				case err := <-done:
+					require.NoError(t, err)
+					require.Empty(t, woke)
+				case <-time.After(time.Second):
+					t.Fatal("cancellation did not interrupt initial LISTEN")
+				}
+			})
+		}
 	}
 }

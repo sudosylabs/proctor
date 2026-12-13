@@ -11,6 +11,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -146,7 +147,9 @@ func TestRuntimeClaimsWakesRenewsAndReleases(t *testing.T) {
 	leases := newLeaseStoreFake(first, second, third)
 	owners := newOwnerFake()
 	runtime, err := NewRuntime(RuntimeDependencies{Leases: leases, NodeID: "node-a", NewOwner: owners.factory, Owners: 2,
-		LeaseLifetime: 30 * time.Millisecond * 3, Backstop: time.Hour})
+		// A renewal timer that fires late lapses a short lease before it is
+		// renewed; this one survives a race-enabled run on a busy runner.
+		LeaseLifetime: 300 * time.Millisecond, Backstop: time.Hour})
 	require.NoError(t, err)
 	require.NoError(t, runtime.Start(t.Context()))
 	t.Cleanup(func() { _ = runtime.Close(context.Background()) })
@@ -161,7 +164,7 @@ func TestRuntimeClaimsWakesRenewsAndReleases(t *testing.T) {
 		leases.mu.Lock()
 		defer leases.mu.Unlock()
 		return leases.renewals > 0
-	}, time.Second, 5*time.Millisecond, "held leases are renewed")
+	}, 5*time.Second, 5*time.Millisecond, "held leases are renewed")
 
 	// A lost lease stops its owner and frees room for another environment.
 	leases.mu.Lock()
@@ -322,4 +325,38 @@ func TestChangingOwnerLimitKeepsHeldLeasesAndClaimsNewCapacity(t *testing.T) {
 	require.True(t, r.Holds(first) && r.Holds(second))
 	r.setOwnerLimit(3)
 	require.Eventually(t, func() bool { return r.Holds(third) }, time.Second, time.Millisecond)
+}
+
+func TestRuntimeShutdownJoinsOwnersAfterDeadline(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		id := model.NewExamAttemptID()
+		leases := newLeaseStoreFake(id)
+		started, release := make(chan struct{}), make(chan struct{})
+		runtime, err := NewRuntime(RuntimeDependencies{Leases: leases, NodeID: "node-a", Owners: 1,
+			NewOwner: func(model.ExamAttemptID) Owner {
+				return ownerFunc(func(context.Context, store.AttemptRuntimeLease, <-chan struct{}) error {
+					close(started)
+					<-release
+					return nil
+				})
+			}})
+		require.NoError(t, err)
+		require.NoError(t, runtime.Start(t.Context()))
+		<-started
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		result := make(chan error, 1)
+		go func() { result <- runtime.Close(ctx) }()
+		synctest.Wait()
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		early := len(result) != 0
+		close(release)
+		err = <-result
+		require.False(t, early, "Close returned while an owner still held its lease")
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Len(t, leases.released, 1)
+		require.Equal(t, id, leases.released[0].AttemptID)
+	})
 }

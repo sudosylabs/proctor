@@ -302,6 +302,34 @@ func toNetwork(network model.EnvironmentNetwork) execenv.Network {
 	return execenv.NetworkNone
 }
 
+// ListGrants reads only a currently configured endpoint. If settings
+// changed after the readiness probe, the next inventory will retry.
+func (h *Hosts) ListGrants(ctx context.Context, report environment.HostReport) ([]string, error) {
+	p, err := h.acquire(ctx, environment.GrantRef{Revision: report.Revision, Host: report.Name}, true)
+	if err != nil {
+		return nil, err
+	}
+	defer h.release(p)
+	client, err := p.client(ctx, report.Name)
+	if err != nil {
+		return nil, err
+	}
+	grants, err := client.ListGrants(ctx)
+	if err != nil {
+		if errors.Is(err, execenv.ErrConnection) {
+			p.broken(report.Name, client)
+		}
+		return nil, translate("list grants", err)
+	}
+	ids := make([]string, 0, len(grants))
+	for _, grant := range grants {
+		if grant.State != execenv.GrantRevoked {
+			ids = append(ids, string(grant.ID))
+		}
+	}
+	return ids, nil
+}
+
 // Revoke ends a machine, or acknowledges a lost one.
 func (h *hostPool) Revoke(ctx context.Context, grant environment.GrantRef) error {
 	client, err := h.client(ctx, grant.Host)

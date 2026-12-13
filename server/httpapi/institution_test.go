@@ -18,7 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/access/accesstest"
-	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/httpapi/route/routetest"
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -74,18 +73,19 @@ func TestInstitutionResourceRejectsUnknownPatchFields(t *testing.T) {
 	principal := academicCaller()
 	fixture := newAcademicFixture(t, academicOptions{Grants: []accesstest.Grant{institutionWide(principal.UserID, model.ActionInstitutionManage)}})
 	httpAPI := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, institutionResource(fixture.service))
-	request := httptest.NewRequestWithContext(t.Context(),
-		http.MethodPatch, "/api/v1/institution",
-		strings.NewReader(`{"display_name":"Northbridge","unknown":true}`),
-	)
-	request.Header.Set("Authorization", "Bearer test-credential")
-	request.Header.Set("Content-Type", "application/json")
-	response := httptest.NewRecorder()
-	httpAPI.ServeHTTP(response, request)
-	require.Equal(t, http.StatusBadRequest, response.Code, "status = %d: %s", response.Code, response.Body.String())
-	var problem route.Problem
-	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &problem))
-	require.Equal(t, "request.invalid", problem.Code, "problem code")
+	const path = "/api/v1/institution"
+	contract := publishedOperation(t, http.MethodPatch, path)
+	for _, body := range []string{
+		`{"display_name":"Northbridge","unknown":true}`,
+		`{"exam_capacity":{"resource_maximum_count":25,"resource_maximum_bytes":20971520,"workspace_maximum_entries":750,"workspace_maximum_file_bytes":20971520,"workspace_maximum_total_bytes":104857600,"unknown":true}}`,
+	} {
+		require.Error(t, contract.requestError(t, body))
+		request := newJSONRequest(http.MethodPatch, path, strings.NewReader(body))
+		request.Header.Set("Authorization", "Bearer test-credential")
+		response := httptest.NewRecorder()
+		httpAPI.ServeHTTP(response, request)
+		contract.checkResponse(t, response, http.StatusBadRequest, "request.invalid")
+	}
 	require.Empty(t, fixture.institution.updates, "a rejected PATCH reached the Institution Store")
 }
 

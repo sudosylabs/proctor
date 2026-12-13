@@ -146,6 +146,7 @@ ClassStore.ListByProgrammeLevel                            always
 ClassStore.ListByAcademicPeriod                            always
 ClassStore.SearchByAcademicUnit                            always
 ClassStore.SearchVisible                                   always
+RecentItemStore.List                                       always
 ClassStore.GetAcademicUnitID                               always
 
 UserStore.Get                                              always
@@ -212,6 +213,7 @@ RoleBindingStore.ListTeachersByClasses                     always
 RoleBindingStore.ListCurrentByRoles                        always
 RoleBindingStore.CountCurrentByRoles                       always
 RoleBindingStore.CountHoldersByRoles                       always
+RoleBindingStore.ListCurrentGrants                         always
 RoleBindingStore.ListActiveByUser                          always
 
 AuditStore.Get                                             always

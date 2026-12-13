@@ -116,6 +116,27 @@ func TestMailRekeyHandlerReencryptsBoundPayloadAndCheckpoints(t *testing.T) {
 	require.True(t, result.RetirementSafe, "result = %#v, error", result)
 	require.Equal(t, int64(1), result.Processed, "result = %#v, error", result)
 	require.Equal(t, int64(1), result.Reencrypted, "result = %#v, error", result)
+
+	t.Run("a late delivery precedes the saved cursor", func(t *testing.T) {
+		// The initial proof sees no remaining work. A writer on the old
+		// primary then commits a delivery before the last fanout page.
+		record.Checkpoint, err = json.Marshal(mail.RekeyCheckpoint{AfterKind: store.MailRekeyTargetFanoutBundle,
+			AfterID: model.NewID(), Processed: 1, Reencrypted: 1})
+		require.NoError(t, err)
+		retry := &mailRekeyStoreFake{
+			pages: []*store.MailRekeyTargetPage{{Targets: []store.MailRekeyTarget{{
+				Kind: store.MailRekeyTargetDelivery, ID: deliveryID.String(), KeyID: envelope.KeyID,
+				EncryptedPayload: encrypted,
+			}}}},
+			proof: &store.MailRekeyProof{PrimaryKeyID: sealer.PrimaryKeyID(), RetiringKeyID: envelope.KeyID, RetirementSafe: true},
+		}
+		resumed := (mailRekeyHandler{mail: retry, sealer: sealer}).Run(t.Context(), execution)
+		require.Equal(t, job.OutcomeSucceeded, resumed.Kind, "%v", resumed.Err)
+		require.Len(t, retry.replacements, 1)
+		require.Len(t, checkpoints, 2)
+		require.Equal(t, int64(2), checkpoints[1].Progress.Current)
+		require.Equal(t, int64(2), checkpoints[1].Progress.Total)
+	})
 }
 
 func TestMailRekeyHandlerFailsClosedForUnavailableActiveKey(t *testing.T) {

@@ -21,6 +21,7 @@ import (
 
 type assistantSessionRow struct {
 	AccessEnded          bool         `db:"access_ended"`
+	StopRequested        bool         `db:"stop_requested"`
 	Starting             bool         `db:"starting"`
 	CandidateUserID      model.UserID `db:"candidate_user_id"`
 	Tag                  string       `db:"tag"`
@@ -33,7 +34,7 @@ type assistantSessionRow struct {
 	EndedAt              *time.Time   `db:"ended_at"`
 }
 
-const assistantSessionColumns = `tag,call_id,conversation_id,reserved_milliseconds,read_offset,state,started_at,ended_at`
+const assistantSessionColumns = `tag,call_id,conversation_id,reserved_milliseconds,read_offset,state,started_at,ended_at,stop_requested`
 
 func (s *SQLAssistantTranscriptStore) ReserveSession(ctx context.Context,
 	input *store.AssistantSessionReservation) (*store.AssistantSessionSlot, error) {
@@ -145,6 +146,54 @@ func (s *SQLAssistantTranscriptStore) AdvanceSessionRead(ctx context.Context, ac
 	return err
 }
 
+func (s *SQLAssistantTranscriptStore) RequestSessionStop(ctx context.Context, input store.AssistantSessionStop) error {
+	if !model.ValidAssistantProcessTag(input.Tag) {
+		return store.NewErrInvalidInput("assistant_session", "stop", nil)
+	}
+	if input.Run == nil {
+		if !validAttemptWorkspaceWriteAccess(input.Editor) || !input.AuditEventID.IsValid() || input.AuditAt.IsZero() {
+			return store.NewErrInvalidInput("assistant_session", "stop_authority", nil)
+		}
+	} else if input.Editor != (store.ExamAttemptWorkspaceEditorAccess{}) || !input.AuditEventID.IsZero() {
+		return store.NewErrInvalidInput("assistant_session", "stop_authority", nil)
+	}
+	_, err := runSQLTransaction(ctx, s.GetMaster().Begin, "request assistant session stop", func(
+		ctx context.Context, tx *sqlxTxWrapper,
+	) (struct{}, error) {
+		id := input.Editor.AttemptID
+		if input.Run == nil {
+			if _, _, err := lockAttemptWorkspaceMutationTarget(ctx, tx, input.Editor); err != nil {
+				return struct{}{}, err
+			}
+		} else {
+			if _, _, err := lockAssistantRun(ctx, tx, *input.Run, true); err != nil {
+				return struct{}{}, err
+			}
+			id = input.Run.Editor.AttemptID
+		}
+		row, err := lockAssistantSession(ctx, tx, id, input.Tag)
+		if err != nil {
+			return struct{}{}, err
+		}
+		if row.State == "running" && !row.StopRequested {
+			if _, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_sessions SET stop_requested=true
+				WHERE exam_attempt_id=? AND tag=?`, id.String(), row.Tag); err != nil {
+				return struct{}{}, err
+			}
+		}
+		if input.Run != nil {
+			return struct{}{}, nil
+		}
+		data, err := model.EncodeAuditData(map[string]any{"attempt_id": id.String(), "process_tag": row.Tag, "outcome": "stop_requested"})
+		if err != nil {
+			return struct{}{}, err
+		}
+		_, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", data, input.AuditAt)
+		return struct{}{}, err
+	})
+	return err
+}
+
 func (s *SQLAssistantTranscriptStore) EndSession(ctx context.Context, input *store.AssistantSessionEnd) (*store.AssistantSessionEndResult, error) {
 	if input == nil || !model.ValidAssistantProcessTag(input.Tag) ||
 		!model.ValidAssistantSessionOutcome(input.Outcome) || input.Outcome == "sealed" || input.DurationMilliseconds < 0 {
@@ -237,7 +286,7 @@ func endAssistantSession(ctx context.Context, tx *sqlxTxWrapper, id model.ExamAt
 		duration = max(0, endedAt.Sub(row.StartedAt).Milliseconds())
 	}
 	call.DurationMilliseconds = duration
-	if _, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_sessions SET state='ended',ended_at=GREATEST(started_at,?)
+	if _, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_sessions SET state='ended',stop_requested=false,ended_at=GREATEST(started_at,?)
 		WHERE exam_attempt_id=? AND tag=?`, endedAt, id.String(), row.Tag); err != nil {
 		return nil, err
 	}
@@ -331,7 +380,8 @@ func (s *SQLAssistantTranscriptStore) ListSessions(ctx context.Context, query st
 				return nil, invalidPersistedState("assistant_session", "command", err)
 			}
 			session := model.AssistantSession{Tag: row.Tag, Starting: row.Starting, AccessEnded: row.AccessEnded, CandidateUserID: row.CandidateUserID,
-				TurnID: request.Call.TurnID, CallID: request.Call.CallID, ConversationID: request.Call.ConversationID,
+				StopRequested: row.StopRequested,
+				TurnID:        request.Call.TurnID, CallID: request.Call.CallID, ConversationID: request.Call.ConversationID,
 				Command: args.Command, ReservedMilliseconds: row.ReservedMilliseconds, ReadOffset: row.ReadOffset, State: row.State,
 				StartedAt: model.TimeUTC(row.StartedAt)}
 			if row.EndedAt != nil {

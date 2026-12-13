@@ -36,6 +36,7 @@ const (
 	JobTypeRetentionNotices             JobType = "retention.notices"
 	JobTypeRetentionExpire              JobType = "retention.expire"
 	JobTypeCommandOutcomeCleanup        JobType = "command_outcome.cleanup"
+	JobTypeRecentItemCleanup            JobType = "recent_item.cleanup"
 	JobTypeAuditAttemptSweep            JobType = "audit.attempt_sweep"
 	JobTypeSessionPurgeRetired          JobType = "session.purge_retired"
 	JobTypeExamSittingLifecycle         JobType = "exam_sitting.lifecycle"
@@ -509,6 +510,7 @@ var jobTypes = []JobType{
 	JobTypeRetentionNotices,
 	JobTypeRetentionExpire,
 	JobTypeCommandOutcomeCleanup,
+	JobTypeRecentItemCleanup,
 	JobTypeAuditAttemptSweep,
 	JobTypeSessionPurgeRetired,
 	JobTypeExamSittingLifecycle,

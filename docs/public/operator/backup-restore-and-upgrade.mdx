@@ -1,11 +1,11 @@
 ---
-title: Back up, restore, upgrade and roll back
-description: Back up PostgreSQL, managed file bytes, configuration and key rings as one consistent set, restore them in order and check the result, and upgrade or roll back within the pre-release reset policy.
+title: Back up and restore Proctor
+description: Back up PostgreSQL, managed file bytes, configuration and key rings as one consistent set, restore them in order and check the result.
 audience: operator
 maturity: preview
 ---
 
-# Back up, restore, upgrade and roll back
+# Back up and restore Proctor
 
 Proctor has no built-in backup command. To be able to recover an installation,
 you back up four things together and restore them together:
@@ -55,8 +55,9 @@ would be referred to by the database but missing from VFS.
 
 ## Back up PostgreSQL
 
-Proctor needs PostgreSQL 14 or later and the `pg_trgm` extension, which the
-baseline migration installs. Either backup method works. Choose by what you
+Use a [supported PostgreSQL release](https://www.postgresql.org/support/versioning/)
+at its latest patch level. The compatibility floor is 14, which reached end of
+support on 12 November 2026. The baseline installs `pg_trgm`. Either backup method works. Choose by what you
 need to recover.
 
 - **Logical backup** (`pg_dump --format=custom`) captures one consistent
@@ -105,8 +106,12 @@ might still restore needs it.
 3. Restore PostgreSQL.
 4. Restore VFS to the configured root, or bucket and prefix. Extra objects do
    no harm. Missing ones make their content unreadable.
-5. If the cluster uses a Redis cache, flush it. Its entries are disposable, and
-   nothing ever needs stale entries from before the restore.
+5. If Redis is shared, select a fresh, unique cache namespace for the
+   restored installation on every node. Verify another installation retains
+   its keys. Never flush a shared database. If the entire database belongs
+   exclusively to this installation, you can clear it while all nodes are
+   stopped. Check separate expiry rules for old namespaces, object versions,
+   backups and execution-host volumes.
 6. Run `proctor migrate status`. The database schema version must equal the
    server schema version of the binary you will start, with no pending
    migrations. A binary refuses to serve a schema newer than its own, so use
@@ -128,54 +133,8 @@ might still restore needs it.
 - Record what the drill restored and how long it took. Proctor itself sets no
   objective.
 
-## Upgrade
+## Pre-release databases
 
-Every pre-release build ships a single squashed baseline migration, recorded
-as schema version 1. The baseline's contents change between pre-release builds
-while its version stays at 1. So `proctor migrate status` can't tell you that a
-database came from an earlier baseline. Read the changelog for the build you
-install:
-
-- If an entry says the pre-release SQL baseline changed and databases must be
-  reset, there is **no upgrade path**. Recreate the database and VFS content
-  and set the installation up again. Never edit old rows to fit the new
-  baseline.
-- If an entry says nodes must be upgraded together, you can't mix builds, even
-  briefly. One example is the change to the advisory lock key scheme, after
-  which an older node no longer keeps a newer one out.
-
-Until a supported release says otherwise, upgrade **all nodes together**:
-
-1. Take a backup as described above, and keep the matching old binary.
-2. Stop every node, and confirm with `proctor cluster status` that no lease is
-   live.
-3. Install the new binary and supply its startup environment.
-4. Run `proctor migrate up`, or let the first node migrate at startup under the
-   migration lock.
-5. Start one node, wait for readiness, then start the rest.
-
-A rolling restart, one node at a time behind the load balancer, is for changes
-within the same build. That means configuration, settings that need a restart,
-and the staged key rotations in
-[maintenance and recovery](./maintenance-and-recovery.mdx). The first
-supported release freezes the baseline. After that, schema changes are designed
-as append-only migrations that work with rolling startup, and that release's
-notes will say when rolling upgrades are supported.
-
-## Roll back
-
-A node refuses a schema newer than its build, so rolling back the binary means
-rolling back the database too.
-
-- **Restore the pre-upgrade backup.** Stop every node. Restore PostgreSQL, VFS,
-  configuration and key rings from the backup taken before the upgrade, in the
-  order above, and start the old binary. You lose any changes made after the
-  upgrade.
-- **`proctor migrate down`** reverts a number of the newest migrations that you
-  give it, while every node is stopped. With the single pre-release baseline,
-  reverting it leaves an **empty schema** and drops every table and all data.
-  It is a reset, not a rollback that keeps your data. See the
-  [CLI reference](../reference/command-line.mdx).
-
-Rollback never happens automatically. A node never reverts migrations at
-startup.
+Restore with the build that created the backup. During development, different
+builds can use version 1 for different schemas. If the baseline has changed,
+recreate the dedicated development database with the new build.

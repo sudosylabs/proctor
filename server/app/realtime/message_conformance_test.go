@@ -146,7 +146,7 @@ func conformanceConstructors() map[string]func() (Event, error) {
 		},
 		"onboarding_import.changed_for_creator": func() (Event, error) {
 			return NewCreatorOnboardingImportChangedEvent(model.NewUserID(), model.NewOnboardingImportID(),
-				model.OnboardingImportPreviewReady)
+				model.OnboardingImportExecuting, OnboardingImportProgress{ProcessedRows: 512, ToProcess: 1269, Revision: 517})
 		},
 		"manager.sitting_board.changed": func() (Event, error) {
 			return NewManagerSittingBoardChangedEvent(examID, sittingID)

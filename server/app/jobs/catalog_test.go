@@ -26,6 +26,7 @@ func testRegistrations(onboarding OnboardingImportService) []job.Registration {
 	registrations := []job.Registration{
 		NewFilePurge(FilePurgeDependencies{}),
 		NewCommandOutcomeCleanup(nil, nil, nil),
+		NewRecentItemCleanup(nil, nil, nil),
 		NewAuditAttemptSweep(nil, nil, nil),
 		NewSessionPurge(nil, nil, nil, nil, nil),
 		NewMailDelivery(MailDeliveryDependencies{}),
@@ -83,6 +84,7 @@ func TestCatalogDeclaresTheCompleteCoreDurableWorkGraph(t *testing.T) {
 		model.JobTypeSettingsApply:                true,
 		model.JobTypeFilePurgeExpiredContent:      true,
 		model.JobTypeCommandOutcomeCleanup:        true,
+		model.JobTypeRecentItemCleanup:            true,
 		model.JobTypeAuditAttemptSweep:            true,
 		model.JobTypeSessionPurgeRetired:          true,
 		model.JobTypeMailDeliver:                  true,
@@ -114,6 +116,7 @@ func TestCatalogDeclaresTheCompleteCoreDurableWorkGraph(t *testing.T) {
 		"file-purge-expired-content":      true,
 		"job-history-cleanup":             true,
 		"command-outcome-cleanup":         true,
+		"recent-item-cleanup":             true,
 		"audit-attempt-sweep":             true,
 		"session-purge-retired":           true,
 		"mail-cleanup":                    true,

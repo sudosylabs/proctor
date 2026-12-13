@@ -94,6 +94,8 @@ var openAPIDTOs = map[string]reflect.Type{
 	"AddExamManagerRequest":                          reflect.TypeOf(addExamManagerRequest{}),
 	"AdmittedSecurity":                               reflect.TypeOf(model.AdmittedSecurity{}),
 	"AffiliationResponse":                            reflect.TypeOf(affiliationResponse{}),
+	"AllowedActionsRequest":                          reflect.TypeOf(allowedActionsRequest{}),
+	"AllowedActionsResponse":                         reflect.TypeOf(allowedActionsResponse{}),
 	"ApplyExamSittingCorrectionRequest":              reflect.TypeOf(applyExamSittingCorrectionRequest{}),
 	"ArchiveAcademicRequest":                         reflect.TypeOf(archiveAcademicRequest{}),
 	"ArchiveExamRequest":                             reflect.TypeOf(archiveExamRequest{}),
@@ -488,6 +490,7 @@ var openAPIDTOs = map[string]reflect.Type{
 	"ScheduleExamSittingRequest":        reflect.TypeOf(scheduleExamSittingRequest{}),
 	"ExamSittingJoinWindow":             reflect.TypeOf(examSittingJoinWindowRequest{}),
 	"ScreenRecordingDisclosure":         reflect.TypeOf(model.ScreenRecordingDisclosure{}),
+	"RecentItemsResponse":               reflect.TypeOf(recentItemsResponse{}),
 	"SearchResponse":                    reflect.TypeOf(searchResponse{}),
 	"SecurityCatalogBinding":            reflect.TypeOf(model.SecurityCatalogBinding{}),
 	"SecurityControlResult":             reflect.TypeOf(securityControlResponse{}),
@@ -582,6 +585,11 @@ var openAPIDTOs = map[string]reflect.Type{
 // and which JSON nulls it refuses. Keep each entry to what the derivation
 // gets wrong, and say why.
 var openAPIDTOExceptions = map[string]dtoSchemaException{
+	// A pointer distinguishes explicit false from an omitted or null choice.
+	"RequestExamAttemptScreenClipRequest": {
+		Required:    []string{"from_session_start"},
+		NonNullable: []string{"from_session_start"},
+	},
 	// PUT-style replacements: Optional detects an omitted setting so the
 	// handler can name it, and every member must be supplied and non-null,
 	// except a Session length, whose null keeps the deployment default.

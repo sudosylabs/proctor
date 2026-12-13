@@ -50,8 +50,8 @@ components:
     onboarding_import.changed_for_creator:
       name: onboarding_import.changed
       title: Onboarding import changed (creator)
-      summary: Refetch an onboarding import you created; it entered a new state.
-      description: Refetch an onboarding import you created; it entered a new state. Imports that only their creator may read, such as academic administration filter previews, are delivered to the creator's connections alone instead of to onboarding_batch.view subscribers.
+      summary: An onboarding import you created entered a new state or made progress.
+      description: An onboarding import that only its creator may read, such as an academic administration filter preview, entered a new state or, while it executes, made progress. It goes to the creator's connections alone, instead of to onboarding_batch.view subscribers. Progress is sent at most once a second per import, and always on a state change. The counts are enough to draw progress without a read; refetch for the rest, and ignore an event whose revision is lower than one you already have.
       tags:
         - name: event
         - name: Onboarding
@@ -68,7 +68,7 @@ components:
                 type: string
                 const: onboarding_import.changed
               data:
-                $ref: '../../../schemas/realtime/onboarding_import_changed.json'
+                $ref: '../../../schemas/realtime/onboarding_import_changed_for_creator.json'
             not:
               required:
                 - action
@@ -85,7 +85,10 @@ components:
             data:
               schema_version: 1
               import_id: z47ydgjcx1ia56br8kpous3h9n
-              state: preview_ready
+              state: executing
+              processed_rows: 512
+              to_process: 1269
+              revision: 517
     invitation.changed:
       name: invitation.changed
       title: Invitation changed

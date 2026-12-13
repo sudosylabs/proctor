@@ -9,7 +9,6 @@ package academic
 
 import (
 	"context"
-	"time"
 
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/paging"
@@ -63,7 +62,7 @@ func (s *Service) summarizeAcademicUnits(
 		ids = append(ids, unit.ID)
 	}
 
-	counted, err := s.unitsGranted(ctx, inv, model.ActionAcademicUnitMembersView, model.ResourceAcademicUnit, ids, at)
+	counted, err := s.unitsGranted(ctx, inv, model.ActionAcademicUnitMembersView, model.ResourceAcademicUnit, ids)
 	if err != nil {
 		return summaries, err
 	}
@@ -80,7 +79,7 @@ func (s *Service) summarizeAcademicUnits(
 		}
 	}
 
-	named, err := s.unitsGranted(ctx, inv, model.ActionRoleBindingView, model.ResourceAcademicUnit, ids, at)
+	named, err := s.unitsGranted(ctx, inv, model.ActionRoleBindingView, model.ResourceAcademicUnit, ids)
 	if err != nil || len(named) == 0 {
 		return summaries, err
 	}
@@ -108,9 +107,8 @@ func (s *Service) unitsGranted(
 	action model.Action,
 	resourceType model.ResourceType,
 	ids []model.AcademicUnitID,
-	at time.Time,
 ) ([]model.AcademicUnitID, error) {
-	grant, err := s.authorizer.GrantedScopesAt(ctx, inv.Principal(), action, resourceType, at)
+	grant, err := s.authorizer.GrantedScopes(ctx, inv.Principal(), action, resourceType)
 	if err != nil {
 		return nil, err
 	}

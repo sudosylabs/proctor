@@ -221,6 +221,7 @@ func TestRoleBindingEndFailurePublishesNoInvalidation(t *testing.T) {
 	service := &Service{roleBindings: persistence, roles: &roleBindingRoleStoreFake{events: &events}, users: relationshipUserStoreTestFake{}, institutions: anyInstitution(), authorizer: fixture.Authorizer, capabilities: deploymentCapabilities(providers, false), auditor: fixture.Auditor.MutationAudit(), mail: mail, security: publisherIn(&events), publisher: publisherIn(&events), now: time.Now}
 	_, err := service.EndRoleBinding(context.Background(), inv, EndRoleBindingCommand{ID: binding.ID})
 	require.True(t, apperror.Is(err, "role_binding.last_system_admin"), "error = %v", err)
+	require.True(t, persistence.endInput.Immediate)
 	_, available := persistence.endInput.Capabilities.Providers["campus"]
 	require.True(t, available, "Store capability snapshot = %#v, want configured campus provider", persistence.endInput.Capabilities)
 	require.NotNil(t, persistence.endInput.Notice, "role ending mail = %#v", persistence.endInput)

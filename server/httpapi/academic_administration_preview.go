@@ -66,6 +66,10 @@ type academicAdministrationPreviewSummaryResponse struct {
 	NoOp        int                                         `json:"no_op"`
 	Skipped     int                                         `json:"skipped"`
 	SkipReasons []academicAdministrationPreviewSkipResponse `json:"skip_reasons"`
+	// Failed counts will_change rows whose execution failed, and
+	// FailureReasons groups them by the public code each recorded.
+	Failed         int                                         `json:"failed"`
+	FailureReasons []academicAdministrationPreviewSkipResponse `json:"failure_reasons"`
 }
 
 type academicAdministrationPreviewResponse struct {
@@ -87,11 +91,17 @@ type academicAdministrationPreviewResponse struct {
 	NoOpRows        int                                           `json:"no_op_rows"`
 	FailedRows      int                                           `json:"failed_rows"`
 	SkippedRows     int                                           `json:"skipped_rows"`
-	PreviewJobID    string                                        `json:"preview_job_id"`
-	ExecutionJobID  string                                        `json:"execution_job_id,omitempty"`
-	FailureCode     string                                        `json:"failure_code,omitempty"`
-	CreatedAt       string                                        `json:"created_at"`
-	UpdatedAt       string                                        `json:"updated_at"`
+	// ToProcess is how many rows the commit admitted, and ProcessedRows how
+	// many of them have run. A stopped change ends with fewer processed.
+	ToProcess      int    `json:"to_process"`
+	ProcessedRows  int    `json:"processed_rows"`
+	StartedAt      string `json:"started_at,omitempty"`
+	FinishedAt     string `json:"finished_at,omitempty"`
+	PreviewJobID   string `json:"preview_job_id"`
+	ExecutionJobID string `json:"execution_job_id,omitempty"`
+	FailureCode    string `json:"failure_code,omitempty"`
+	CreatedAt      string `json:"created_at"`
+	UpdatedAt      string `json:"updated_at"`
 	// PreviewExpiresAt is when a ready preview stops admitting its commit.
 	PreviewExpiresAt string `json:"preview_expires_at,omitempty"`
 	ExpiresAt        string `json:"expires_at"`
@@ -108,6 +118,28 @@ type academicAdministrationPreviewRowResponse struct {
 	Status      string `json:"status"`
 	PublicCode  string `json:"public_code,omitempty"`
 	ResourceID  string `json:"resource_id,omitempty"`
+}
+
+// academicAdministrationPreviewCursor is the last listed preview, newest
+// first.
+type academicAdministrationPreviewCursor struct {
+	CreatedAt string `json:"created_at"`
+	ID        string `json:"id"`
+}
+
+func academicAdministrationPreviewCursorSpec() route.CursorSpec[academicAdministrationPreviewCursor] {
+	return route.CursorSpec[academicAdministrationPreviewCursor]{
+		Label:                "academic administration preview",
+		MaximumEncodedLength: route.DefaultMaximumCursorLength,
+		Members:              []string{"created_at", "id"},
+		Validate: func(cursor academicAdministrationPreviewCursor) error {
+			createdAt, err := model.ParseRFC3339(cursor.CreatedAt)
+			if err != nil || createdAt.IsZero() || !model.OnboardingImportID(cursor.ID).IsValid() {
+				return errors.New("invalid academic administration preview keyset")
+			}
+			return nil
+		},
+	}
 }
 
 // academicAdministrationPreviewRowCursor is the last listed row and the
@@ -169,6 +201,21 @@ func academicAdministrationPreviewResource(app *onboarding.Service) route.Resour
 				"student_progression.unavailable",
 			},
 			Handle: h.create,
+		},
+		route.Endpoint{
+			Method: http.MethodGet,
+			Path:   "/academic-administration-previews",
+			Auth:   route.AuthSessionRequired,
+			Errors: []string{
+				"authorization.denied",
+				"authorization.request.invalid",
+				"authorization.unavailable",
+				"request.invalid",
+				"resource.not_found",
+				"invitation.unavailable",
+				"onboarding_import.unavailable",
+			},
+			Handle: h.list,
 		},
 		route.Endpoint{
 			Method: http.MethodGet,
@@ -294,6 +341,53 @@ func (h academicAdministrationPreviewHandlers) create(request route.Request) (ro
 	}
 
 	return route.JSON(http.StatusAccepted, academicAdministrationPreviewResponseFromView(view)).WithHeaders(noStoreHeaders()), nil
+}
+
+func (h academicAdministrationPreviewHandlers) list(request route.Request) (route.Result, error) {
+	page, err := request.Page()
+	if err != nil {
+		return route.Result{}, err
+	}
+	values := request.HTTP.URL.Query()
+	for key := range values {
+		if key != "state" && key != "limit" && key != "cursor" {
+			return route.Result{}, route.InvalidRequest(errors.New("unknown academic administration preview query parameter"))
+		}
+	}
+	query := onboarding.ListAcademicAdministrationPreviewsQuery{Limit: page.Limit}
+	for _, raw := range values["state"] {
+		if raw == "" {
+			return route.Result{}, route.InvalidRequest(errors.New("state must be non-empty"))
+		}
+		query.States = append(query.States, model.OnboardingImportState(raw))
+	}
+	cursor, continued, err := route.DecodePageCursor(page, academicAdministrationPreviewCursorSpec())
+	if err != nil {
+		return route.Result{}, err
+	}
+	if continued {
+		query.BeforeCreatedAt, _ = model.ParseRFC3339(cursor.CreatedAt)
+		query.BeforeID = model.OnboardingImportID(cursor.ID)
+	}
+
+	result, err := h.app.ListAcademicAdministrationPreviews(request.Context, request.Invocation(), query)
+	if err != nil {
+		return route.Result{}, err
+	}
+	if len(result.Items) > query.Limit {
+		return route.Result{}, route.ErrUnpresentable
+	}
+	response, err := route.NewList(result.Items, result.HasMore, academicAdministrationPreviewResponseFromView,
+		func(last onboarding.AcademicAdministrationPreviewView) (string, error) {
+			return route.EncodeCursor(academicAdministrationPreviewCursor{
+				CreatedAt: model.FormatRFC3339(last.Import.CreatedAt),
+				ID:        last.Import.ID.String(),
+			}, academicAdministrationPreviewCursorSpec())
+		})
+	if err != nil {
+		return route.Result{}, err
+	}
+	return route.JSON(http.StatusOK, response).WithHeaders(noStoreHeaders()), nil
 }
 
 func (h academicAdministrationPreviewHandlers) get(request route.Request) (route.Result, error) {
@@ -444,6 +538,10 @@ func academicAdministrationPreviewResponseFromView(view onboarding.AcademicAdmin
 		NoOpRows:        value.NoOpRows,
 		FailedRows:      value.FailedRows,
 		SkippedRows:     value.SkippedRows,
+		ToProcess:       value.ToProcessRows,
+		ProcessedRows:   value.ProcessedRows,
+		StartedAt:       optionalRFC3339(value.CommittedAt),
+		FinishedAt:      optionalRFC3339(value.FinishedAt),
 		PreviewJobID:    value.ParseJobID.String(),
 		ExecutionJobID:  value.ExecutionJobID.String(),
 		FailureCode:     value.FailureCode,
@@ -474,7 +572,10 @@ func academicAdministrationPreviewResponseFromView(view onboarding.AcademicAdmin
 	}
 
 	if view.Groups != nil {
-		summary := &academicAdministrationPreviewSummaryResponse{SkipReasons: []academicAdministrationPreviewSkipResponse{}}
+		summary := &academicAdministrationPreviewSummaryResponse{
+			SkipReasons:    []academicAdministrationPreviewSkipResponse{},
+			FailureReasons: []academicAdministrationPreviewSkipResponse{},
+		}
 		for _, group := range view.Groups {
 			switch group.Class {
 			case store.AcademicAdministrationPreviewWillChange:
@@ -484,6 +585,9 @@ func academicAdministrationPreviewResponseFromView(view onboarding.AcademicAdmin
 			case store.AcademicAdministrationPreviewSkipped:
 				summary.Skipped += group.Rows
 				summary.SkipReasons = append(summary.SkipReasons, academicAdministrationPreviewSkipResponse{Reason: group.Reason, Rows: group.Rows})
+			case store.AcademicAdministrationPreviewFailed:
+				summary.Failed += group.Rows
+				summary.FailureReasons = append(summary.FailureReasons, academicAdministrationPreviewSkipResponse{Reason: group.Reason, Rows: group.Rows})
 			}
 		}
 		response.Summary = summary

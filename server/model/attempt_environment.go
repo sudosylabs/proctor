@@ -8,6 +8,7 @@
 package model
 
 import (
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -475,6 +476,26 @@ const (
 	// AttemptEnvironmentEpochMaximumBytes bounds the opaque grant epoch.
 	AttemptEnvironmentEpochMaximumBytes = 128
 )
+
+// AttemptEnvironmentGrantID is the stable identity used on every placement retry.
+func AttemptEnvironmentGrantID(id ExamAttemptID, incarnation int64) string {
+	return id.String() + "." + strconv.FormatInt(incarnation, 10)
+}
+
+// ParseAttemptEnvironmentGrantID accepts only canonical identities that
+// placement could have issued. Other host workloads can use opaque IDs.
+func ParseAttemptEnvironmentGrantID(value string) (ExamAttemptID, int64, bool) {
+	raw, generation, found := strings.Cut(value, ".")
+	id := ExamAttemptID(raw)
+	if !found || !id.IsValid() || len(value) > AttemptEnvironmentGrantIDMaximumBytes {
+		return "", 0, false
+	}
+	incarnation, err := strconv.ParseInt(generation, 10, 64)
+	if err != nil || incarnation < 0 || AttemptEnvironmentGrantID(id, incarnation) != value {
+		return "", 0, false
+	}
+	return id, incarnation, true
+}
 
 // IsValidAttemptEnvironmentGrantID reports whether value is a grant identity
 // of 1..64 bytes drawn from [A-Za-z0-9._:-].

@@ -661,7 +661,7 @@ func makeExamResourceUploadCurrent(ctx context.Context, tx *sqlxTxWrapper, input
 		return store.NewErrConflict("exam_resource", "exam_resource_upload", nil)
 	}
 	r := input.Rendition
-	if _, err := tx.Exec(
+	if _, err = tx.Exec(
 		ctx,
 		`INSERT INTO file_renditions (
 			id, file_revision_id, created_at, name, media_type, size_bytes, width, height, sha256

@@ -24,12 +24,12 @@ import (
 )
 
 func TestBrowserHistoryExportRejectsOverrideAndRechecksBeforeOpeningBytes(t *testing.T) {
-	for _, removed := range []string{"manager"} {
-		t.Run(removed, func(t *testing.T) {
+	for _, categories := range [][]model.RetentionCategory{{model.RetentionCategoryBrowserActivity}, {model.RetentionCategoryIntegrity}, {model.RetentionCategoryWork, model.RetentionCategoryIntegrity}} {
+		t.Run(string(categories[0]), func(t *testing.T) {
 			f, service, persistence, content := newExportFixture(t)
 			f.persistence.actorIsManager = true
 			f.memberships.items = []*model.AcademicUnitMember{{AcademicUnitID: f.unitID, UserID: f.userID}}
-			persistence.value.Categories = []model.RetentionCategory{model.RetentionCategoryBrowserActivity}
+			persistence.value.Categories = categories
 			query := ExportQuery{Scope: persistence.value.Scope, ExportID: persistence.value.ID}
 			_, err := service.GetExamExport(context.Background(), f.inv, query)
 			require.NoError(t, err)

@@ -65,14 +65,8 @@ func (e Endpoint) CompilePath(apiPrefix string) (template, shape string, err err
 }
 
 func (e Endpoint) errorCodes() []string {
-	return routeErrorCodes(e.Auth, e.Method, e.Errors)
-}
-
-// routeErrorCodes appends the kernel codes the auth requirement and method
-// imply, so an endpoint declares only the codes its operation adds.
-func routeErrorCodes(auth AuthRequirement, method string, errorCodes []string) []string {
-	result := append([]string(nil), errorCodes...)
-	for _, code := range KernelErrorCodes(auth, method) {
+	result := append([]string(nil), e.Errors...)
+	for _, code := range e.KernelErrorCodes() {
 		if !slices.Contains(result, code) {
 			result = append(result, code)
 		}
@@ -83,8 +77,17 @@ func routeErrorCodes(auth AuthRequirement, method string, errorCodes []string) [
 // KernelErrorCodes returns the codes the kernel itself can answer with before
 // an operation runs: browser-request and CSRF refusals for unsafe methods,
 // credential extraction and DPoP failures, and the assurance refusals of the
-// requirement. An endpoint must not repeat them in Errors.
-func KernelErrorCodes(auth AuthRequirement, method string) []string {
+// requirement, plus unsupported idempotency keys. An endpoint must not
+// repeat them in Errors.
+func (e Endpoint) KernelErrorCodes() []string {
+	codes := credentialErrorCodes(e.Auth, e.Method)
+	if EffectiveIdempotency(e.Idempotency) == IdempotencyNone {
+		codes = append(codes, "idempotency.not_supported")
+	}
+	return codes
+}
+
+func credentialErrorCodes(auth AuthRequirement, method string) []string {
 	spec, ok := specFor(auth)
 	if !ok {
 		return nil

@@ -250,7 +250,7 @@ func completeExportPurge(ctx context.Context, s *SQLStore, kind exportArtifactKi
 		if err != nil {
 			return false, err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM `+kind.artifactsTable+` a USING `+kind.exportsTable+` e
+		if _, err = tx.Exec(ctx, `DELETE FROM `+kind.artifactsTable+` a USING `+kind.exportsTable+` e
 			WHERE e.id = a.export_id
 				AND a.export_id = ?
 				AND a.attempt_id = ?

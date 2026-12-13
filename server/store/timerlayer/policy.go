@@ -24,6 +24,8 @@ const (
 	aggregateClassMember                aggregateName = "class_member"
 	aggregateClusterDiscovery           aggregateName = "cluster_discovery"
 	aggregateCommandOutcome             aggregateName = "command_outcome"
+	aggregateSearch                     aggregateName = "search"
+	aggregateRecentItem                 aggregateName = "recent_item"
 	aggregateBrowserAuthentication      aggregateName = "browser_authentication"
 	aggregateDesktopCompatibilityPolicy aggregateName = "desktop_compatibility_policy"
 	aggregatePluginSettings             aggregateName = "plugin_settings"

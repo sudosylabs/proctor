@@ -328,6 +328,7 @@ type correctionLedger struct {
 	reservations []*store.ExamCorrectionResourceStageReservation
 	readiness    []*store.ExamCorrectionResourceStageReadiness
 	applications []*store.ExamCorrectionApplication
+	applyErr     error
 	commands     []*store.CommandIdempotency
 }
 
@@ -370,6 +371,9 @@ func (s *correctionLedger) MarkResourceStageReady(_ context.Context, input *stor
 // Sitting to it.
 func (s *correctionLedger) Apply(_ context.Context, input *store.ExamCorrectionApplication, command *store.CommandIdempotency) (*store.ExamCorrectionResult, error) {
 	s.applications, s.commands = append(s.applications, input), append(s.commands, command)
+	if s.applyErr != nil {
+		return nil, s.applyErr
+	}
 	record, err := s.sittings.fenced(input.ExamID, input.SittingID, input.ExpectedSittingRevision)
 	if err != nil {
 		return nil, err

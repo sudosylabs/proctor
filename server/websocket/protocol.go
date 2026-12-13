@@ -188,7 +188,7 @@ type Error struct {
 	Details           any    `json:"details,omitempty"` // Command-owned object.
 }
 
-// Hello is the first-event payload identifying a connection.
+// Hello identifies a connection after any replayed events.
 type Hello struct {
 	ConnectionID string `json:"connection_id"`
 	NodeID       string `json:"node_id"`

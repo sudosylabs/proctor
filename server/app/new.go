@@ -16,6 +16,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/access/security"
 	"github.com/sudosylabs/proctor/server/app/administration"
+	"github.com/sudosylabs/proctor/server/app/allowedaction"
 	"github.com/sudosylabs/proctor/server/app/configuration"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
@@ -111,11 +112,12 @@ func New(deps Dependencies) (*App, error) {
 	if deps.SettingsSealer != nil {
 		settingsService = configuration.New(deps.Store.Settings(), deps.SettingsSealer, authorizer, time.Now)
 		settingsService.EnableDraftTests(configuration.DraftTests{
-			User: deps.Store.User().Get, MailTo: drafttest.MailTo,
+			PrepareReceipts: deps.MailTemplateRenderer.CheckReceipts,
+			User:            deps.Store.User().Get, MailTo: drafttest.MailTo,
 			Node: configuration.TestNode{ID: deps.NodeID, Hostname: deps.Hostname},
 			Registry: drafttest.Registry{
 				"Assistant":      drafttest.Assistant,
-				"Authentication": drafttest.Authentication,
+				"Authentication": drafttest.Authentication(deps.Store.MFA().InspectKeyState),
 				"Mail":           drafttest.Mail,
 				"Log":            drafttest.Log,
 				"Metrics":        drafttest.Metrics(deps.MetricsServingAddress),
@@ -197,7 +199,7 @@ func New(deps Dependencies) (*App, error) {
 			onboardingPorts.Module(deps.Store, deps.FileContent, now),
 			administrations.Module(deps.Store, deps.FileContent, shared.audit, shared.mail, now),
 			shared.realtime.Module(deps.Store.RoleBinding()),
-			jobs.OperationsModule(deps.Store.CommandOutcome(), queue, deps.JobRecorder, changes, now),
+			jobs.OperationsModule(deps.Store.CommandOutcome(), deps.Store.RecentItem(), queue, deps.JobRecorder, changes, now),
 		}
 		if settingsService != nil {
 			modules = append(modules, settingsService.DeferredModule())
@@ -209,10 +211,12 @@ func New(deps Dependencies) (*App, error) {
 	}
 
 	searches := search.New(search.Dependencies{
-		Exams:              exams.authoring,
-		Users:              users,
-		ClassAuthorization: authorizer,
-		Classes:            deps.Store.Class(),
+		Authorizer: authorizer,
+		Store:      deps.Store.Search(),
+		Users:      deps.Store.User(),
+		Recents:    deps.Store.RecentItem(),
+		Exams:      exams.authoring,
+		Now:        time.Now,
 	})
 	counts := administration.NewCounts(administrationCountsDependencies(onboardingPorts, runtime, identities))
 
@@ -274,13 +278,16 @@ func New(deps Dependencies) (*App, error) {
 		StarterWorkspaces:    exams.starterWorkspaces,
 		Users:                users,
 		Search:               searches,
-		Counts:               counts,
-		Realtime:             shared.realtime,
-		ExamChanges:          shared.examChanges,
-		RealtimeAdmission:    realtimeAdmission,
-		Jobs:                 runtime.operations,
-		Mail:                 runtime.mail,
-		jobEngine:            runtime.engine,
+		AllowedActions: allowedaction.New(allowedaction.Dependencies{
+			Authorizer: authorizer, Users: deps.Store.User(), Invitations: deps.Store.Invitation(), MFAEnabled: deps.MFA.Enabled,
+		}),
+		Counts:            counts,
+		Realtime:          shared.realtime,
+		ExamChanges:       shared.examChanges,
+		RealtimeAdmission: realtimeAdmission,
+		Jobs:              runtime.operations,
+		Mail:              runtime.mail,
+		jobEngine:         runtime.engine,
 	}, nil
 }
 
@@ -391,6 +398,7 @@ func newSharedMechanics(deps Dependencies) (sharedMechanics, error) {
 	}
 
 	composer, err := mail.NewComposer(mail.ComposerDependencies{
+		Current:     deps.CurrentMailPreparation,
 		Renderer:    deps.MailTemplateRenderer,
 		Sender:      deps.MailDeliverySender,
 		Sealer:      deps.MailSecretSealer,

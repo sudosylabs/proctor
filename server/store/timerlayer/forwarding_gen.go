@@ -74,9 +74,12 @@ const (
 	methodClaimDueHoldNotifications                methodName = "claim_due_hold_notifications"
 	methodClaimNext                                methodName = "claim_next"
 	methodClaimObjectsForCleanup                   methodName = "claim_objects_for_cleanup"
+	methodClaimOnboardingUploadCleanup             methodName = "claim_onboarding_upload_cleanup"
 	methodClaimPurgeCandidate                      methodName = "claim_purge_candidate"
 	methodClaimResultReleaseBatch                  methodName = "claim_result_release_batch"
+	methodClaimRetiredGrants                       methodName = "claim_retired_grants"
 	methodCleanupTerminal                          methodName = "cleanup_terminal"
+	methodClear                                    methodName = "clear"
 	methodClose                                    methodName = "close"
 	methodCloseConnection                          methodName = "close_connection"
 	methodCommitCopy                               methodName = "commit_copy"
@@ -96,6 +99,8 @@ const (
 	methodCompleteRecords                          methodName = "complete_records"
 	methodCompleteResultReleaseBatch               methodName = "complete_result_release_batch"
 	methodCompleteScreenClipUpload                 methodName = "complete_screen_clip_upload"
+	methodConfirmGrantRevoked                      methodName = "confirm_grant_revoked"
+	methodConfirmOnboardingUploadCleanup           methodName = "confirm_onboarding_upload_cleanup"
 	methodConnect                                  methodName = "connect"
 	methodConsume                                  methodName = "consume"
 	methodConsumeEmailChangeUndo                   methodName = "consume_email_change_undo"
@@ -180,6 +185,7 @@ const (
 	methodFinishSealing                            methodName = "finish_sealing"
 	methodFinishSettingsDataKey                    methodName = "finish_settings_data_key"
 	methodFinishWriter                             methodName = "finish_writer"
+	methodForget                                   methodName = "forget"
 	methodForgetNode                               methodName = "forget_node"
 	methodGet                                      methodName = "get"
 	methodGetAcademicUnitID                        methodName = "get_academic_unit_id"
@@ -237,6 +243,7 @@ const (
 	methodLink                                     methodName = "link"
 	methodList                                     methodName = "list"
 	methodListAcademicAdministrationPreviewRows    methodName = "list_academic_administration_preview_rows"
+	methodListAcademicAdministrationPreviews       methodName = "list_academic_administration_previews"
 	methodListAcademicUnitAdministrators           methodName = "list_academic_unit_administrators"
 	methodListAcrossExams                          methodName = "list_across_exams"
 	methodListActionCandidates                     methodName = "list_action_candidates"
@@ -264,6 +271,7 @@ const (
 	methodListCorrections                          methodName = "list_corrections"
 	methodListCreationScope                        methodName = "list_creation_scope"
 	methodListCurrentByRoles                       methodName = "list_current_by_roles"
+	methodListCurrentGrants                        methodName = "list_current_grants"
 	methodListDeliveries                           methodName = "list_deliveries"
 	methodListDirectorySummaries                   methodName = "list_directory_summaries"
 	methodListDiscrepancies                        methodName = "list_discrepancies"
@@ -344,6 +352,8 @@ const (
 	methodNativeDeliveryReceipt                    methodName = "native_delivery_receipt"
 	methodNativeDeliveryStatus                     methodName = "native_delivery_status"
 	methodNextDue                                  methodName = "next_due"
+	methodOnboardingFileInUse                      methodName = "onboarding_file_in_use"
+	methodOpen                                     methodName = "open"
 	methodPause                                    methodName = "pause"
 	methodPendingDraft                             methodName = "pending_draft"
 	methodPing                                     methodName = "ping"
@@ -364,6 +374,7 @@ const (
 	methodPutCertificate                           methodName = "put_certificate"
 	methodQueueDepth                               methodName = "queue_depth"
 	methodQueueSnapshot                            methodName = "queue_snapshot"
+	methodQueueSupersededGrants                    methodName = "queue_superseded_grants"
 	methodRead                                     methodName = "read"
 	methodReadSecurityPolicyOverview               methodName = "read_security_policy_overview"
 	methodReallowAttempt                           methodName = "reallow_attempt"
@@ -374,6 +385,7 @@ const (
 	methodReconcileCleanupAuditExpiry              methodName = "reconcile_cleanup_audit_expiry"
 	methodReconcileExpiry                          methodName = "reconcile_expiry"
 	methodReconcileFailedDeliveries                methodName = "reconcile_failed_deliveries"
+	methodReconcileFailedOnboardingImports         methodName = "reconcile_failed_onboarding_imports"
 	methodReconcileMail                            methodName = "reconcile_mail"
 	methodReconcileSittingAttention                methodName = "reconcile_sitting_attention"
 	methodReconcileSubmission                      methodName = "reconcile_submission"
@@ -412,6 +424,7 @@ const (
 	methodReportSecurityPreflight                  methodName = "report_security_preflight"
 	methodRequestHelp                              methodName = "request_help"
 	methodRequestScreenClip                        methodName = "request_screen_clip"
+	methodRequestSessionStop                       methodName = "request_session_stop"
 	methodRequestSettle                            methodName = "request_settle"
 	methodResealSettingsHistoryAndCertificates     methodName = "reseal_settings_history_and_certificates"
 	methodResend                                   methodName = "resend"
@@ -420,6 +433,7 @@ const (
 	methodReserveModel                             methodName = "reserve_model"
 	methodReserveObject                            methodName = "reserve_object"
 	methodReserveObjects                           methodName = "reserve_objects"
+	methodReserveOnboardingUpload                  methodName = "reserve_onboarding_upload"
 	methodReserveResourceStage                     methodName = "reserve_resource_stage"
 	methodReserveSession                           methodName = "reserve_session"
 	methodReserveUpload                            methodName = "reserve_upload"
@@ -443,6 +457,7 @@ const (
 	methodResolveLiveEvidence                      methodName = "resolve_live_evidence"
 	methodResolveNativeDeliveryTarget              methodName = "resolve_native_delivery_target"
 	methodResolveOnboardingInvitationNoOp          methodName = "resolve_onboarding_invitation_no_op"
+	methodResolveOnboardingUpload                  methodName = "resolve_onboarding_upload"
 	methodResolveOrProvision                       methodName = "resolve_or_provision"
 	methodResolveParticipationExpiry               methodName = "resolve_participation_expiry"
 	methodResolveSealTarget                        methodName = "resolve_seal_target"
@@ -468,8 +483,17 @@ const (
 	methodSealForSittingClose                      methodName = "seal_for_sitting_close"
 	methodSealNativeDelivery                       methodName = "seal_native_delivery"
 	methodSearch                                   methodName = "search"
+	methodSearchAcademicPeriods                    methodName = "search_academic_periods"
+	methodSearchAcademicUnits                      methodName = "search_academic_units"
 	methodSearchByAcademicUnit                     methodName = "search_by_academic_unit"
 	methodSearchByProgramme                        methodName = "search_by_programme"
+	methodSearchClasses                            methodName = "search_classes"
+	methodSearchInvitations                        methodName = "search_invitations"
+	methodSearchOnboardingImports                  methodName = "search_onboarding_imports"
+	methodSearchProgrammeLevels                    methodName = "search_programme_levels"
+	methodSearchProgrammes                         methodName = "search_programmes"
+	methodSearchRoles                              methodName = "search_roles"
+	methodSearchUsers                              methodName = "search_users"
 	methodSearchVisible                            methodName = "search_visible"
 	methodSeed                                     methodName = "seed"
 	methodSetDisabled                              methodName = "set_disabled"
@@ -649,6 +673,10 @@ type timedStores struct {
 	servingNodeLeaseOnce           sync.Once
 	commandOutcome                 store.CommandOutcomeStore
 	commandOutcomeOnce             sync.Once
+	search                         store.SearchStore
+	searchOnce                     sync.Once
+	recentItem                     store.RecentItemStore
+	recentItemOnce                 sync.Once
 }
 
 type timedInstitutionStore struct {
@@ -989,6 +1017,16 @@ type timedServingNodeLeaseStore struct {
 type timedCommandOutcomeStore struct {
 	layer *Layer
 	next  store.CommandOutcomeStore
+}
+
+type timedSearchStore struct {
+	layer *Layer
+	next  store.SearchStore
+}
+
+type timedRecentItemStore struct {
+	layer *Layer
+	next  store.RecentItemStore
 }
 
 func (l *Layer) Institution() store.InstitutionStore {
@@ -1669,6 +1707,26 @@ func (l *Layer) CommandOutcome() store.CommandOutcomeStore {
 		}
 	})
 	return l.stores.commandOutcome
+}
+
+func (l *Layer) Search() store.SearchStore {
+	l.stores.searchOnce.Do(func() {
+		next := l.next.Search()
+		if next != nil {
+			l.stores.search = &timedSearchStore{layer: l, next: next}
+		}
+	})
+	return l.stores.search
+}
+
+func (l *Layer) RecentItem() store.RecentItemStore {
+	l.stores.recentItemOnce.Do(func() {
+		next := l.next.RecentItem()
+		if next != nil {
+			l.stores.recentItem = &timedRecentItemStore{layer: l, next: next}
+		}
+	})
+	return l.stores.recentItem
 }
 
 func (l *Layer) Ping(arg0 context.Context) error {
@@ -4371,6 +4429,36 @@ func (s *timedInvitationStore) Maintain(arg0 context.Context, arg1 int) (*store.
 	})
 }
 
+func (s *timedOnboardingImportStore) ReserveOnboardingUpload(arg0 context.Context, arg1 store.OnboardingUpload) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodReserveOnboardingUpload), func(callCtx context.Context) error {
+		return s.next.ReserveOnboardingUpload(callCtx, arg1)
+	})
+}
+
+func (s *timedOnboardingImportStore) ResolveOnboardingUpload(arg0 context.Context, arg1 store.OnboardingUpload) (store.OnboardingUploadResolution, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodResolveOnboardingUpload), func(callCtx context.Context) (store.OnboardingUploadResolution, error) {
+		return s.next.ResolveOnboardingUpload(callCtx, arg1)
+	})
+}
+
+func (s *timedOnboardingImportStore) ClaimOnboardingUploadCleanup(arg0 context.Context, arg1 int) ([]store.OnboardingUpload, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodClaimOnboardingUploadCleanup), func(callCtx context.Context) ([]store.OnboardingUpload, error) {
+		return s.next.ClaimOnboardingUploadCleanup(callCtx, arg1)
+	})
+}
+
+func (s *timedOnboardingImportStore) ConfirmOnboardingUploadCleanup(arg0 context.Context, arg1 store.OnboardingUpload) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodConfirmOnboardingUploadCleanup), func(callCtx context.Context) error {
+		return s.next.ConfirmOnboardingUploadCleanup(callCtx, arg1)
+	})
+}
+
+func (s *timedOnboardingImportStore) OnboardingFileInUse(arg0 context.Context, arg1 model.OnboardingImportID) (bool, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodOnboardingFileInUse), func(callCtx context.Context) (bool, error) {
+		return s.next.OnboardingFileInUse(callCtx, arg1)
+	})
+}
+
 func (s *timedOnboardingImportStore) CreateOnboardingImport(arg0 context.Context, arg1 *store.OnboardingImportCreation) (*store.OnboardingImport, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodCreateOnboardingImport), func(callCtx context.Context) (*store.OnboardingImport, error) {
 		return s.next.CreateOnboardingImport(callCtx, arg1)
@@ -4386,6 +4474,12 @@ func (s *timedOnboardingImportStore) GetOnboardingImport(arg0 context.Context, a
 func (s *timedOnboardingImportStore) ListOnboardingImports(arg0 context.Context, arg1 store.OnboardingImportListOptions) ([]*store.OnboardingImport, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodListOnboardingImports), func(callCtx context.Context) ([]*store.OnboardingImport, error) {
 		return s.next.ListOnboardingImports(callCtx, arg1)
+	})
+}
+
+func (s *timedOnboardingImportStore) ListAcademicAdministrationPreviews(arg0 context.Context, arg1 store.AcademicAdministrationPreviewListOptions) ([]*store.OnboardingImport, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodListAcademicAdministrationPreviews), func(callCtx context.Context) ([]*store.OnboardingImport, error) {
+		return s.next.ListAcademicAdministrationPreviews(callCtx, arg1)
 	})
 }
 
@@ -4407,9 +4501,9 @@ func (s *timedOnboardingImportStore) CountStudentProgressions(arg0 context.Conte
 	})
 }
 
-func (s *timedOnboardingImportStore) ListStudentProgressionRoster(arg0 context.Context, arg1 model.ClassID, arg2 time.Time, arg3 int) ([]*model.ClassMember, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodListStudentProgressionRoster), func(callCtx context.Context) ([]*model.ClassMember, error) {
-		return s.next.ListStudentProgressionRoster(callCtx, arg1, arg2, arg3)
+func (s *timedOnboardingImportStore) ListStudentProgressionRoster(arg0 context.Context, arg1 store.StudentProgressionRosterQuery) ([]store.StudentProgressionMember, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodListStudentProgressionRoster), func(callCtx context.Context) ([]store.StudentProgressionMember, error) {
+		return s.next.ListStudentProgressionRoster(callCtx, arg1)
 	})
 }
 
@@ -4464,6 +4558,12 @@ func (s *timedOnboardingImportStore) CancelOnboardingImport(arg0 context.Context
 func (s *timedOnboardingImportStore) FailOnboardingImport(arg0 context.Context, arg1 *store.OnboardingImportFailure) (*store.OnboardingImport, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodFailOnboardingImport), func(callCtx context.Context) (*store.OnboardingImport, error) {
 		return s.next.FailOnboardingImport(callCtx, arg1)
+	})
+}
+
+func (s *timedOnboardingImportStore) ReconcileFailedOnboardingImports(arg0 context.Context, arg1 int) (int, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodReconcileFailedOnboardingImports), func(callCtx context.Context) (int, error) {
+		return s.next.ReconcileFailedOnboardingImports(callCtx, arg1)
 	})
 }
 
@@ -5013,6 +5113,12 @@ func (s *timedRoleBindingStore) CountHoldersByRoles(arg0 context.Context, arg1 s
 	})
 }
 
+func (s *timedRoleBindingStore) ListCurrentGrants(arg0 context.Context, arg1 model.UserID, arg2 store.RoleGrantQuery) ([]*model.RoleBinding, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateRoleBinding, methodListCurrentGrants), func(callCtx context.Context) ([]*model.RoleBinding, error) {
+		return s.next.ListCurrentGrants(callCtx, arg1, arg2)
+	})
+}
+
 func (s *timedRoleBindingStore) ListActiveByUser(arg0 context.Context, arg1 model.UserID, arg2 time.Time) ([]*model.RoleBinding, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateRoleBinding, methodListActiveByUser), func(callCtx context.Context) ([]*model.RoleBinding, error) {
 		return s.next.ListActiveByUser(callCtx, arg1, arg2)
@@ -5277,6 +5383,12 @@ func (s *timedAssistantTranscriptStore) AdvanceSessionRead(arg0 context.Context,
 	})
 }
 
+func (s *timedAssistantTranscriptStore) RequestSessionStop(arg0 context.Context, arg1 store.AssistantSessionStop) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateAssistantTranscript, methodRequestSessionStop), func(callCtx context.Context) error {
+		return s.next.RequestSessionStop(callCtx, arg1)
+	})
+}
+
 func (s *timedAssistantTranscriptStore) EndSession(arg0 context.Context, arg1 *store.AssistantSessionEnd) (*store.AssistantSessionEndResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAssistantTranscript, methodEndSession), func(callCtx context.Context) (*store.AssistantSessionEndResult, error) {
 		return s.next.EndSession(callCtx, arg1)
@@ -5370,6 +5482,24 @@ func (s *timedAttemptEnvironmentStore) Get(arg0 context.Context, arg1 model.Exam
 func (s *timedAttemptEnvironmentStore) SaveOwner(arg0 context.Context, arg1 *store.AttemptEnvironmentOwnerSave) (*model.AttemptEnvironment, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAttemptEnvironment, methodSaveOwner), func(callCtx context.Context) (*model.AttemptEnvironment, error) {
 		return s.next.SaveOwner(callCtx, arg1)
+	})
+}
+
+func (s *timedAttemptEnvironmentStore) QueueSupersededGrants(arg0 context.Context, arg1 *store.ObservedExecutionGrants) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateAttemptEnvironment, methodQueueSupersededGrants), func(callCtx context.Context) error {
+		return s.next.QueueSupersededGrants(callCtx, arg1)
+	})
+}
+
+func (s *timedAttemptEnvironmentStore) ClaimRetiredGrants(arg0 context.Context) ([]store.RetiredExecutionGrant, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAttemptEnvironment, methodClaimRetiredGrants), func(callCtx context.Context) ([]store.RetiredExecutionGrant, error) {
+		return s.next.ClaimRetiredGrants(callCtx)
+	})
+}
+
+func (s *timedAttemptEnvironmentStore) ConfirmGrantRevoked(arg0 context.Context, arg1 store.RetiredExecutionGrant) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateAttemptEnvironment, methodConfirmGrantRevoked), func(callCtx context.Context) error {
+		return s.next.ConfirmGrantRevoked(callCtx, arg1)
 	})
 }
 
@@ -5583,6 +5713,90 @@ func (s *timedCommandOutcomeStore) DeleteExpired(arg0 context.Context, arg1 int)
 	})
 }
 
+func (s *timedSearchStore) SearchUsers(arg0 context.Context, arg1 store.SearchQuery, arg2 store.UserVisibilityScope) ([]store.UserSearchHit, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSearch, methodSearchUsers), func(callCtx context.Context) ([]store.UserSearchHit, error) {
+		return s.next.SearchUsers(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedSearchStore) SearchClasses(arg0 context.Context, arg1 store.SearchQuery, arg2 store.ClassVisibilityScope) ([]store.ClassSearchHit, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSearch, methodSearchClasses), func(callCtx context.Context) ([]store.ClassSearchHit, error) {
+		return s.next.SearchClasses(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedSearchStore) SearchAcademicUnits(arg0 context.Context, arg1 store.SearchQuery, arg2 store.AcademicSubtreeScope) ([]store.AcademicUnitSearchHit, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSearch, methodSearchAcademicUnits), func(callCtx context.Context) ([]store.AcademicUnitSearchHit, error) {
+		return s.next.SearchAcademicUnits(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedSearchStore) SearchProgrammes(arg0 context.Context, arg1 store.SearchQuery, arg2 store.AcademicSubtreeScope) ([]store.ProgrammeSearchHit, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSearch, methodSearchProgrammes), func(callCtx context.Context) ([]store.ProgrammeSearchHit, error) {
+		return s.next.SearchProgrammes(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedSearchStore) SearchProgrammeLevels(arg0 context.Context, arg1 store.SearchQuery, arg2 store.AcademicSubtreeScope) ([]store.ProgrammeLevelSearchHit, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSearch, methodSearchProgrammeLevels), func(callCtx context.Context) ([]store.ProgrammeLevelSearchHit, error) {
+		return s.next.SearchProgrammeLevels(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedSearchStore) SearchAcademicPeriods(arg0 context.Context, arg1 store.SearchQuery, arg2 store.AcademicPeriodVisibilityScope) ([]store.AcademicPeriodSearchHit, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSearch, methodSearchAcademicPeriods), func(callCtx context.Context) ([]store.AcademicPeriodSearchHit, error) {
+		return s.next.SearchAcademicPeriods(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedSearchStore) SearchRoles(arg0 context.Context, arg1 store.SearchQuery) ([]store.RoleSearchHit, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSearch, methodSearchRoles), func(callCtx context.Context) ([]store.RoleSearchHit, error) {
+		return s.next.SearchRoles(callCtx, arg1)
+	})
+}
+
+func (s *timedSearchStore) SearchInvitations(arg0 context.Context, arg1 store.SearchQuery, arg2 store.InvitationVisibilityScope) ([]store.InvitationSearchHit, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSearch, methodSearchInvitations), func(callCtx context.Context) ([]store.InvitationSearchHit, error) {
+		return s.next.SearchInvitations(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedSearchStore) SearchOnboardingImports(arg0 context.Context, arg1 store.SearchQuery, arg2 store.OnboardingImportVisibilityScope) ([]store.OnboardingImportSearchHit, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSearch, methodSearchOnboardingImports), func(callCtx context.Context) ([]store.OnboardingImportSearchHit, error) {
+		return s.next.SearchOnboardingImports(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedRecentItemStore) Open(ctx context.Context, userID model.UserID, itemType string, itemID string) error {
+	return timeStoreCall0(ctx, s.layer, storeOperation(aggregateRecentItem, methodOpen), func(callCtx context.Context) error {
+		return s.next.Open(callCtx, userID, itemType, itemID)
+	})
+}
+
+func (s *timedRecentItemStore) List(ctx context.Context, userID model.UserID) ([]store.RecentItem, error) {
+	return timeStoreCall1(ctx, s.layer, storeOperation(aggregateRecentItem, methodList), func(callCtx context.Context) ([]store.RecentItem, error) {
+		return s.next.List(callCtx, userID)
+	})
+}
+
+func (s *timedRecentItemStore) Forget(ctx context.Context, userID model.UserID, items []store.RecentItem) error {
+	return timeStoreCall0(ctx, s.layer, storeOperation(aggregateRecentItem, methodForget), func(callCtx context.Context) error {
+		return s.next.Forget(callCtx, userID, items)
+	})
+}
+
+func (s *timedRecentItemStore) Clear(ctx context.Context, userID model.UserID) error {
+	return timeStoreCall0(ctx, s.layer, storeOperation(aggregateRecentItem, methodClear), func(callCtx context.Context) error {
+		return s.next.Clear(callCtx, userID)
+	})
+}
+
+func (s *timedRecentItemStore) DeleteExpired(ctx context.Context, limit int) (int64, error) {
+	return timeStoreCall1(ctx, s.layer, storeOperation(aggregateRecentItem, methodDeleteExpired), func(callCtx context.Context) (int64, error) {
+		return s.next.DeleteExpired(callCtx, limit)
+	})
+}
+
 var (
 	_ store.Store                           = (*Layer)(nil)
 	_ store.InstitutionStore                = (*timedInstitutionStore)(nil)
@@ -5653,4 +5867,6 @@ var (
 	_ store.ClusterDiscoveryStore           = (*timedClusterDiscoveryStore)(nil)
 	_ store.ServingNodeLeaseStore           = (*timedServingNodeLeaseStore)(nil)
 	_ store.CommandOutcomeStore             = (*timedCommandOutcomeStore)(nil)
+	_ store.SearchStore                     = (*timedSearchStore)(nil)
+	_ store.RecentItemStore                 = (*timedRecentItemStore)(nil)
 )

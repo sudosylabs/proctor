@@ -70,7 +70,7 @@ components:
               minimum_version: 1
               maximum_version: 1
             support_address: exams-help@example.edu
-            password_minimum_length: 12
+            password_minimum_length: 15
   schemas:
     PublicInstitutionPresentationResponse:
       description: The Institution's identity, safe to show on sign-in pages before anyone signs in.

@@ -35,7 +35,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List your own academic administration previews
+         * @description Lists the previews you created that have not expired, newest first, so you can bring back a change that is still running after a relaunch or on another device, or show one that finished while you were away. Only previews you created are listed, and only where you can still see onboarding batches at their scope. Each item is the same as reading that preview, with its progress, but without `summary`: read the preview for its counts by group and its failure reasons. Previews are kept for seven days after they are created.
+         */
+        get: operations["listAcademicAdministrationPreviews"];
         put?: never;
         /**
          * Preview one academic administration operation over the Users a directory filter matches
@@ -88,7 +92,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel one unfinished academic administration preview
-         * @description Cancels your own preview before it finishes. Rows that have not run yet are canceled. A row that is already running finishes, and rows that already completed are never undone.
+         * @description Cancels your own preview before it finishes, including while its rows run. Rows that have not run yet are canceled. A row that is already running finishes, and rows that already completed are never undone. The preview becomes `canceled` with its counts and `finished_at`, so `processed_rows` says how many ran before it stopped. Only the preview's creator can cancel it; the cancel is audited with the counts at that moment. A preview that already finished answers `onboarding_import.conflict`.
          */
         post: operations["cancelAcademicAdministrationPreview"];
         delete?: never;
@@ -112,7 +116,8 @@ export interface paths {
         /**
          * Commit one exact academic administration preview
          * @description Commits your own ready preview if its revision and digest still match, within 15 minutes of it becoming ready, measured by the server's database clock. After that the commit is refused with `academic_administration_preview.expired`, and you need a new preview. A preview another User created reads as not found, and the commit is refused with `academic_administration_preview.authorization_lost` once your User directory would refuse the preview's filter.
-         *     One background Job then runs the saved rows. It never runs the filter again, so a User who starts matching after the preview is not changed. Each row is authorized again when it runs. A row whose User your directory no longer shows fails with `authorization.denied`, and once your directory would refuse the filter, every remaining row fails the same way. The first commit records one audit entry for the whole batch, with the operation, filter, counts and preview ID. Each row also gets its own audit entry naming the preview and row, whether it succeeds or fails. The response is the preview as the commit recorded it, and repeating the request with the same Idempotency-Key returns that same commit. Requires a strong, recent interactive Session.
+         *     One background Job then runs the saved rows. It never runs the filter again, so a User who starts matching after the preview is not changed. Each row is authorized again when it runs. A row whose User your directory no longer shows fails with `academic_administration_preview.authorization_lost`, and once your directory would refuse the filter, every remaining row fails the same way. The rest of the change keeps running. The first commit records one audit entry for the whole batch, with the operation, filter, counts and preview ID. Each row also gets its own audit entry naming the preview and row, whether it succeeds or fails. The response is the preview as the commit recorded it, and repeating the request with the same Idempotency-Key returns that same commit. Requires a strong, recent interactive Session.
+         *     The server runs the rows, so the change keeps going when you quit or lose your connection. Each row acts as the Session that committed and checks it again first: once that Session ends, for example when you sign out, the rows not yet run fail with `authentication.token_invalid` and change nothing. Rows run in row order. If the server stops, another one resumes after the last finished row and never runs a row twice. Each server runs two committed imports or previews at a time, and a third waits for a free slot. While the rows run, `processed_rows` counts toward `to_process`, and `onboarding_import.changed_for_creator` reports it to your connections at most once a second.
          */
         post: operations["commitAcademicAdministrationPreview"];
         delete?: never;
@@ -133,7 +138,7 @@ export interface paths {
         };
         /**
          * Show who is in one group of an academic administration preview
-         * @description Pages through the saved rows of one group of your own preview, in row order. Each row names its User and, after commit, its outcome. A row appears only while your User directory still shows its User, so if your visibility has narrowed since the preview was made, you no longer see the Users you lost. Once your directory would refuse the preview's filter, the read is refused with `academic_administration_preview.authorization_lost`. A cursor only continues the group and reason it was issued for.
+         * @description Pages through the saved rows of one group of your own preview, in row order. Each row names its User and, after commit, its outcome. The `failed` group lists the `will_change` rows that failed when they ran, and its `reason` is the code each one failed with. A row appears only while your User directory still shows its User, so if your visibility has narrowed since the preview was made, you no longer see the Users you lost. Once your directory would refuse the preview's filter, the read is refused with `academic_administration_preview.authorization_lost`. A cursor only continues the group and reason it was issued for.
          */
         get: operations["listAcademicAdministrationPreviewRows"];
         put?: never;
@@ -516,6 +521,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/allowed-actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get the actions the caller may take on items
+         * @description Answers, for up to 20 items, which actions the caller may take on each one now, so a menu offers only what the server would accept. Each answer comes from the same decision the action's own operation makes, and also needs the item to be in a state the action applies to: `user.disable` an enabled User other than the caller, `user.enable` a disabled User, `user.mfa_reset` a User other than the caller when MFA is on, and `invitation.revoke` a pending Invitation. `role_binding.create` means the caller may grant roles at some scope and can see the User; the grant is checked at the scope it names. An item that is missing or hidden from the caller answers no actions, the same as one the caller may do nothing with. Nothing is changed or recorded, and an answer is not authority: each action is checked again when it runs.
+         */
+        post: operations["listAllowedActions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assistant-profiles": {
         parameters: {
             query?: never;
@@ -654,7 +679,7 @@ export interface paths {
         put?: never;
         /**
          * Export the audit history to a file
-         * @description Queues a CSV or JSON Lines file of the audit Events the audit listing would show you for the same filters. Your audit visibility is frozen when you ask: with Institution-wide `audit.view` the file has every matching Event, and an Academic Unit auditor's file has the same redacted Events their listing shows. Events written after the request aren't included. The file has the listing's fields under the listing's names, except `summary`, `actor` and `repeat`. Both formats flatten `resource` into `resource_type` and `resource_id`. It never has raw request parameters, earlier state or results. At most 100,000 Events fit in one export, and a larger selection is refused, so narrow the filters. The policy's export lifetime must be set to 1 to 7 days, and the expiry counts from the request. The request is audited. Poll the export to see when it is ready. Job viewers can also observe `job.changed` for `job_id`.
+         * @description Queues a CSV or JSON Lines file of the audit Events the audit listing would show you for the same filters. Your audit visibility is frozen when you ask: with Institution-wide `audit.view` the file has every matching Event, and an Academic Unit auditor's file has the same redacted Events their listing shows. The request fixes Event identities in one database snapshot. Each selected Event shows its values when the builder reads it. An attempt completed after selection remains in the file with its updated status. Events committed later are excluded even when their timestamps precede the request. Retention can still remove a selected Event before the file is built. The file has the listing's fields under the listing's names, except `summary`, `actor` and `repeat`. Both formats flatten `resource` into `resource_type` and `resource_id`. It never has raw request parameters, earlier state or results. At most 100,000 Events fit in one export, and a larger selection is refused, so narrow the filters. The policy's export lifetime must be set to 1 to 7 days, and the expiry counts from the request. The request is audited. Poll the export to see when it is ready. Job viewers can also observe `job.changed` for `job_id`.
          */
         post: operations["createAuditExport"];
         delete?: never;
@@ -1379,7 +1404,7 @@ export interface paths {
         };
         /**
          * Complete external authentication
-         * @description Checks the provider's callback and uses up the one-time sign-in state. It then creates or updates only the account link that this sign-in was started for, and redirects to the checked return path. A single-factor provider sign-in for a User with active Proctor two-step verification instead sets a separate HttpOnly binding and redirects the browser to the verification page. The original return path is used after the code succeeds.
+         * @description Checks the provider's callback and uses up the one-time sign-in state. It then creates or updates only the account link that this sign-in was started for, and redirects to the checked return path. A single-factor provider sign-in for a User with active Proctor two-step verification instead sets a separate HttpOnly binding and redirects the browser to the verification page. The original return path is used after the code succeeds. If the provider rejects a web sign-in after the server verifies and consumes the browser-bound state, the browser returns to `/login#external_login=failed` without provider details or a new session.
          */
         get: operations["completeExternalAuthentication"];
         put?: never;
@@ -1552,7 +1577,7 @@ export interface paths {
         put?: never;
         /**
          * Replace the current User's local password after strong recent authentication
-         * @description Replaces the current User's local password. This works only when the Access Policy allows local sign-in and the interactive Session has passed two-step verification and has signed in or reauthenticated recently. The new password must meet the password rules. It must fit the configured length limits and must not be a common password or a simple pattern. It must not contain the username, the part of the email address before the @, or the person's name, and it must not match one of the account's recent passwords. The calling Session stays signed in. Every other Session of the User is revoked, outstanding password-reset links stop working, and the account's email address receives a password-changed notice.
+         * @description Replaces the current User's local password. This works only when the Access Policy allows local sign-in and the interactive Session has passed two-step verification and has signed in or reauthenticated recently. The new password must meet the password rules. It must fit the configured length limits and must not be a common password or a simple pattern. It must not match the username, email address, the part before the @, or the person's name, and it must not match one of the account's recent passwords. The calling Session stays signed in. Every other Session of the User is revoked, outstanding password-reset links stop working, and the account's email address receives a password-changed notice.
          */
         post: operations["changePassword"];
         delete?: never;
@@ -1672,8 +1697,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Archive a Class with no active members or role bindings
-         * @description Archives one Class, but only when it has no active members or Role Bindings. Past enrollment and audit records are kept. Archiving never ends a membership or Role Binding for you.
+         * Archive a Class with no current or scheduled dependencies
+         * @description Archives one Class when it has no active or scheduled memberships or Role Bindings and every Sitting is Closed or Canceled. Past enrollment and audit records are kept. Archiving never ends a membership or Role Binding for you.
          */
         delete: operations["archiveClass"];
         options?: never;
@@ -1982,7 +2007,7 @@ export interface paths {
         put?: never;
         /**
          * Stop an assistant session
-         * @description Stops the candidate’s assistant session and returns its recorded outcome, even if its environment is stopped or frozen. Repeating the request returns the same session.
+         * @description Records a stop request and returns the confirmed session outcome. If the machine is frozen or unavailable, the request remains pending and the environment owner retries when control resumes. The session keeps its reservation until exit is confirmed or submission seals the transcript. Repeating the request after confirmation returns the recorded outcome.
          */
         post: operations["stopCandidateAssistantSession"];
         delete?: never;
@@ -4548,7 +4573,7 @@ export interface paths {
         put?: never;
         /**
          * Create a Sitting export
-         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. An integrity export also needs current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Choose work, integrity or both explicitly. The whole selected scope is captured at once, so a Sitting archive is never partial. The limits are 200 Submissions, 50,000 workspace entries, 50,000 structured records, 8 GiB of original files and 64 MiB of structured JSON. A request over any limit is rejected. The policy's export lifetime must be set to 1 to 7 days. While it is 0, exports can't be created until someone changes it. The expiry counts from when the request is made, and the archive must be built within 24 hours. The audit record, the build Job and the protection of the selected source records are saved together. A retry returns the same export and never extends its expiry. The archive holds the original workspace files, structured records, a manifest and SHA-256 hashes. Archives can't be imported back.
+         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. Integrity and Browser Activity exports also need current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Choose work, integrity, both or Browser Activity alone. The whole selected scope is captured at once, so a Sitting archive is never partial. The limits are 200 Submissions, 50,000 workspace entries, 50,000 structured records, 8 GiB of original files and 64 MiB of structured JSON. A request over any limit is rejected. The policy's export lifetime must be set to 1 to 7 days. While it is 0, exports can't be created until someone changes it. The expiry counts from when the request is made, and the archive must be built within 24 hours. The audit record, the build Job and the protection of the selected source records are saved together. A retry returns the same export and never extends its expiry. The archive holds the original workspace files, structured records, a manifest and SHA-256 hashes. Archives can't be imported back.
          */
         post: operations["createSittingExport"];
         delete?: never;
@@ -4566,7 +4591,7 @@ export interface paths {
         };
         /**
          * Get a Sitting export
-         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. An integrity export also needs current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Only the User who requested the export can read it. Credentials, ordinary read access and the exact scope are checked again on every read. The state is `queued`, `ready`, `failed` or `expired`. An expired export never returns its content hash or anything that could fetch the archive. The expiry shown is fixed, even if the policy changes later. No storage keys or public download URLs are returned.
+         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. Integrity and Browser Activity exports also need current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Only the User who requested the export can read it. Credentials, ordinary read access and the exact scope are checked again on every read. The state is `queued`, `ready`, `failed` or `expired`. An expired export never returns its content hash or anything that could fetch the archive. The expiry shown is fixed, even if the policy changes later. No storage keys or public download URLs are returned.
          */
         get: operations["getSittingExport"];
         put?: never;
@@ -4586,7 +4611,7 @@ export interface paths {
         };
         /**
          * Download a Sitting export
-         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. An integrity export also needs current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Only the User who requested the export can download it, while it is ready and unexpired, with current credentials and ordinary read access. The response is an `application/zip` attachment with private, no-store caching and a safe file name. No presigned or public URL is issued. The `ETag` header and the `archive_sha256` field give the SHA-256 of the whole ZIP, and `manifest.json` lists the size and SHA-256 of each data file. Hashes detect changes but aren't a signature. Expiry blocks new downloads but doesn't cut off a download already in progress. Cleanup later checks that the archive is gone from current storage. It can't certify secure erasure of the storage media, or removal from backups, earlier object versions or replicas that operators manage.
+         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. Integrity and Browser Activity exports also need current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Only the User who requested the export can download it, while it is ready and unexpired, with current credentials and ordinary read access. The response is an `application/zip` attachment with private, no-store caching and a safe file name. No presigned or public URL is issued. The `ETag` header and the `archive_sha256` field give the SHA-256 of the whole ZIP, and `manifest.json` lists the size and SHA-256 of each data file. Hashes detect changes but aren't a signature. Expiry blocks new downloads but doesn't cut off a download already in progress. Cleanup later checks that the archive is gone from current storage. It can't certify secure erasure of the storage media, or removal from backups, earlier object versions or replicas that operators manage.
          */
         get: operations["downloadSittingExport"];
         put?: never;
@@ -4782,7 +4807,7 @@ export interface paths {
         put?: never;
         /**
          * Create a Submission export
-         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. An integrity export also needs current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Choose work, integrity or both explicitly. The whole selected scope is captured at once, so a Sitting archive is never partial. The limits are 200 Submissions, 50,000 workspace entries, 50,000 structured records, 8 GiB of original files and 64 MiB of structured JSON. A request over any limit is rejected. The policy's export lifetime must be set to 1 to 7 days. While it is 0, exports can't be created until someone changes it. The expiry counts from when the request is made, and the archive must be built within 24 hours. The audit record, the build Job and the protection of the selected source records are saved together. A retry returns the same export and never extends its expiry. The archive holds the original workspace files, structured records, a manifest and SHA-256 hashes. Archives can't be imported back.
+         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. Integrity and Browser Activity exports also need current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Choose work, integrity, both or Browser Activity alone. The whole selected scope is captured at once, so a Sitting archive is never partial. The limits are 200 Submissions, 50,000 workspace entries, 50,000 structured records, 8 GiB of original files and 64 MiB of structured JSON. A request over any limit is rejected. The policy's export lifetime must be set to 1 to 7 days. While it is 0, exports can't be created until someone changes it. The expiry counts from when the request is made, and the archive must be built within 24 hours. The audit record, the build Job and the protection of the selected source records are saved together. A retry returns the same export and never extends its expiry. The archive holds the original workspace files, structured records, a manifest and SHA-256 hashes. Archives can't be imported back.
          */
         post: operations["createSubmissionExport"];
         delete?: never;
@@ -4800,7 +4825,7 @@ export interface paths {
         };
         /**
          * Get a Submission export
-         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. An integrity export also needs current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Only the User who requested the export can read it. Credentials, ordinary read access and the exact scope are checked again on every read. The state is `queued`, `ready`, `failed` or `expired`. An expired export never returns its content hash or anything that could fetch the archive. The expiry shown is fixed, even if the policy changes later. No storage keys or public download URLs are returned.
+         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. Integrity and Browser Activity exports also need current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Only the User who requested the export can read it. Credentials, ordinary read access and the exact scope are checked again on every read. The state is `queued`, `ready`, `failed` or `expired`. An expired export never returns its content hash or anything that could fetch the archive. The expiry shown is fixed, even if the policy changes later. No storage keys or public download URLs are returned.
          */
         get: operations["getSubmissionExport"];
         put?: never;
@@ -4820,7 +4845,7 @@ export interface paths {
         };
         /**
          * Download a Submission export
-         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. An integrity export also needs current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Only the User who requested the export can download it, while it is ready and unexpired, with current credentials and ordinary read access. The response is an `application/zip` attachment with private, no-store caching and a safe file name. No presigned or public URL is issued. The `ETag` header and the `archive_sha256` field give the SHA-256 of the whole ZIP, and `manifest.json` lists the size and SHA-256 of each data file. Hashes detect changes but aren't a signature. Expiry blocks new downloads but doesn't cut off a download already in progress. Cleanup later checks that the archive is gone from current storage. It can't certify secure erasure of the storage media, or removal from backups, earlier object versions or replicas that operators manage.
+         * @description Needs an interactive Session and the separate `exam.records.export` permission, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The caller also needs ordinary view access to every selected Submission, and a Sitting export also needs Sitting view access. Integrity and Browser Activity exports also need current Exam Manager status on this exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created, replayed, read and downloaded, and the general export override can't bypass them. Candidates can't export their own records. Personal Access Tokens are rejected. Only the User who requested the export can download it, while it is ready and unexpired, with current credentials and ordinary read access. The response is an `application/zip` attachment with private, no-store caching and a safe file name. No presigned or public URL is issued. The `ETag` header and the `archive_sha256` field give the SHA-256 of the whole ZIP, and `manifest.json` lists the size and SHA-256 of each data file. Hashes detect changes but aren't a signature. Expiry blocks new downloads but doesn't cut off a download already in progress. Cleanup later checks that the archive is gone from current storage. It can't certify secure erasure of the storage media, or removal from backups, earlier object versions or replicas that operators manage.
          */
         get: operations["downloadSubmissionExport"];
         put?: never;
@@ -6055,8 +6080,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Search Exams, Classes, and Users
-         * @description Finds Exams by Draft title, Classes by name or display name, and Users by directory fields. Each match contains the trimmed `q` as literal text, ignoring case. Each type is checked, audited and limited exactly as its own list is: active Exams the caller may see in the Exam catalog, unarchived Classes within the caller's class.view scope, and enabled Users visible in the User directory. A requested type the caller may not list adds no items. The request is denied only when the caller may list none of the requested types. Items are grouped by type in the order exam, class, user. Each group keeps its own list's order and holds at most `limit` items. Search returns a single page and never continues: `next_cursor` is always omitted and `cursor` is rejected. Email addresses are never returned, and the search text is kept out of logs and audit records.
+         * Search across Proctor
+         * @description Finds Users, Classes, Academic Units, Programmes, Programme Levels, Academic Periods, Roles, Invitations and CSV onboarding imports in one ranked list, and Exams when asked for by name. Matching ignores case, accents and punctuation, so `zoe o neil` finds "Zoë O'Neil" and `cs204` finds `cs-204`. Every word of `q` must match, or the whole of `q` must closely match the spelling of a word. Items rank best first: an exact name, username or email; then `q` at the start of a name; then every word at the start of a word; then every word anywhere; then a close spelling. Ties go by name. Exams match by their current Draft title and rank with words found anywhere.
+         *
+         *     Each type shows only what its own list would show the caller. Archived items, expired or file-less imports, and disabled Users outside an Institution-wide directory never match. A type the caller may not list adds no items, and the request is denied only when the caller may list none of the requested types. Email matches only for a caller who sees the whole User directory, and an email address is never returned for a User.
+         *
+         *     Each type has half a second; a slower type is left out and `partial` is true. Search returns a single page of at most 40 items and never continues. Each person may search 10 times a second, in bursts of 20, on each server; a faster caller gets `search.rate_limited` with Retry-After. Searching is recorded at most once a minute per person on each server, as a `search.run` decision without the text searched, and `q` is kept out of logs and traces.
          */
         get: operations["searchAccessible"];
         put?: never;
@@ -7242,6 +7271,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/me/recents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the caller's recent items
+         * @description Lists what the caller opened most recently, newest first, so a command palette can offer it on every device the person uses. Each item is read again through the visibility the caller's search of its type applies, and comes back in the shape search returns, without `matched`. An item the caller can no longer see is left out and forgotten. An item whose type could not be read in time is left out of this answer only.
+         *
+         *     Only the caller's own items are ever returned, administrators included. Each person keeps their newest 20 items, an item is forgotten 90 days after it was last opened, and nothing about recent items is audited.
+         */
+        get: operations["listOwnRecentItems"];
+        put?: never;
+        post?: never;
+        /**
+         * Clear the caller's recent items
+         * @description Forgets every item the caller opened, on every device they use, such as before handing a shared computer to someone else. Another person's items are never touched. Nothing is audited.
+         */
+        delete: operations["clearOwnRecentItems"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/recents/{type}/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Record that the caller opened an item
+         * @description Records that the caller opened the item now, moving it first among their recent items; the oldest beyond 20 is forgotten. Opening an item again is safe to repeat. Only the item's type and identifier are checked here: whether the caller may see it is decided each time the list is read. Nothing is audited.
+         */
+        put: operations["openOwnRecentItem"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/me/retention-notices": {
         parameters: {
             query?: never;
@@ -7496,6 +7571,26 @@ export interface paths {
          * @description Enables a disabled Personal Access Token that has not expired. The interactive Session must have signed in or reauthenticated recently, and Proctor checks again that the User may still grant the token's scopes. A revoked token can't be enabled.
          */
         post: operations["enablePersonalAccessToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/profile-pictures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the profile pictures for a directory page
+         * @description Returns the picture of up to 50 distinct User IDs, as the single-picture operation serves it at 256 pixels: the custom JPEG rendition, or the default SVG drawn from the User's seed. Every User is checked separately using the same profile-read authorization as the single-picture operation. Users who are missing or hidden are omitted, and so are custom pictures that can't be read; the single-picture operation reports those with profile_picture.unavailable. The response is not stored by HTTP caches.
+         */
+        get: operations["listUserProfilePictures"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7805,7 +7900,7 @@ export interface paths {
         };
         /**
          * Upgrade to the WebSocket protocol
-         * @description Opens a Proctor WebSocket connection for a signed-in Session. The first `hello` message gives the connection's ID and its starting sequence number, which goes up with every message. To reconnect, send the old `connection_id` and the last `sequence_number` you processed. If the same server node still has the missed messages, it sends them again. Otherwise it sends `resync_required`, and the client should reload its state.
+         * @description Opens a Proctor WebSocket connection for a signed-in Session. A fresh connection starts with `hello` at sequence 1. To reconnect, send the old `connection_id` and the last `sequence_number` you processed. On successful resume the server replays missed events in order, then sends a new `hello` with `resumed: true` at the next sequence. If it cannot resume, it sends `hello` on a new connection followed by `resync_required`. Refetch the current state over HTTP before processing further events.
          */
         get: operations["connectWebSocket"];
         put?: never;
@@ -8042,6 +8137,11 @@ export interface components {
             failure_code?: string | components["schemas"]["OnboardingImportFailureCode"];
             /** @description The User directory filter the preview resolved. */
             filter: components["schemas"]["AcademicAdministrationPreviewFilter"];
+            /**
+             * Format: date-time
+             * @description When the preview reached `completed`, `completed_with_errors`, `canceled` or `failed`. Present only then.
+             */
+            finished_at?: string;
             /** @description The ID of the preview. */
             id: components["schemas"]["ID"];
             /** @description Rows that changed nothing because the change already held. Zero until the preview is committed. */
@@ -8057,6 +8157,8 @@ export interface components {
             preview_expires_at?: string;
             /** @description The Job that resolves the filter and builds the rows. */
             preview_job_id: components["schemas"]["ID"];
+            /** @description Admitted rows that have run, in any outcome. It never goes down. It equals `to_process` once the preview is `completed` or `completed_with_errors`, and stays below it when the preview was canceled or failed first. */
+            processed_rows: number;
             /** @description The reason a `user.disable` preview was given. Omitted when none was. */
             reason?: string;
             /**
@@ -8081,6 +8183,11 @@ export interface components {
              */
             start_at?: string;
             /**
+             * Format: date-time
+             * @description When the commit started the rows. Present once the preview is committed.
+             */
+            started_at?: string;
+            /**
              * @description Where the preview stands: `parsing` while the filter is resolved, `preview_ready` when it can be reviewed and committed, `executing` while its rows run, and then `completed`, `completed_with_errors`, `canceled` or `failed`.
              * @enum {string}
              */
@@ -8089,6 +8196,8 @@ export interface components {
             succeeded_rows: number;
             /** @description The rows you can see, counted by group. Present once the preview is ready. */
             summary?: components["schemas"]["AcademicAdministrationPreviewSummary"];
+            /** @description Rows the commit admitted to run. Use it, not `total_rows`, as the whole when showing progress. Zero until the preview is committed. */
+            to_process: number;
             /** @description How many rows the preview saved, one for each matching User. */
             total_rows: number;
             /**
@@ -8107,14 +8216,14 @@ export interface components {
             /** @description The User's display name. */
             display_name: string;
             /**
-             * @description The group the row is in.
+             * @description The group the row was listed in.
              * @enum {string}
              */
-            group: "will_change" | "no_op" | "skipped";
+            group: "will_change" | "no_op" | "skipped" | "failed";
             /** @description Why the row failed when it ran. Present only for failed rows. */
             public_code?: string | components["schemas"]["OnboardingImportRowCode"];
-            /** @description Why the row is skipped. Present only for skipped rows. */
-            reason?: string | components["schemas"]["AcademicAdministrationPreviewSkipReason"];
+            /** @description Why the row is skipped, or the code it failed with. Present only for skipped rows and rows listed in `failed`. */
+            reason?: string | components["schemas"]["AcademicAdministrationPreviewSkipReason"] | components["schemas"]["OnboardingImportRowCode"];
             /** @description The Affiliation, membership, enrollment, Role Binding or User the row created or changed. Present once the row has run successfully. */
             resource_id?: components["schemas"]["ID"];
             /** @description The row's number in the preview, starting at 1. */
@@ -8134,8 +8243,17 @@ export interface components {
          * @enum {string}
          */
         AcademicAdministrationPreviewSkipReason: "academic_administration_preview.ambiguous" | "academic_administration_preview.enrollment_conflict" | "academic_administration_preview.self" | "academic_administration_preview.student_affiliation_required" | "academic_administration_preview.system_administrator";
-        /** @description A ready preview's row counts by group, and its skipped rows counted by reason. */
+        /** @description A ready preview's row counts by group, its skipped rows counted by reason, and after it runs, its failed rows counted by the code they failed with. */
         AcademicAdministrationPreviewSummary: {
+            /** @description Rows of `will_change` that failed when they ran. Zero until the preview is committed. */
+            failed: number;
+            /** @description The failed rows, counted by the code they failed with. List them with `group=failed` and that `reason`. */
+            failure_reasons: {
+                /** @description The code these rows failed with. */
+                reason: string | components["schemas"]["OnboardingImportRowCode"];
+                /** @description How many rows failed with this code. */
+                rows: number;
+            }[];
             /** @description Rows where the change already holds, so the operation leaves them as they are. */
             no_op: number;
             /** @description The skipped rows, counted by reason. */
@@ -8665,6 +8783,36 @@ export interface components {
             /** @description The User who holds the Affiliation. */
             user_id: components["schemas"]["ID"];
         };
+        /**
+         * @description Something a client may offer to do with an item. The first four apply to Users, `class_member.create` to Classes and `invitation.revoke` to Invitations.
+         * @enum {string}
+         */
+        AllowedAction: "user.disable" | "user.enable" | "user.mfa_reset" | "role_binding.create" | "class_member.create" | "invitation.revoke";
+        AllowedActionItem: {
+            /** @description The item's identifier. */
+            id: components["schemas"]["ID"];
+            type: components["schemas"]["AllowedActionItemType"];
+        };
+        /**
+         * @description The kind of item an action applies to.
+         * @enum {string}
+         */
+        AllowedActionItemType: "user" | "class" | "invitation";
+        AllowedActionsItem: {
+            /** @description The actions the caller may take on the item now, possibly none. */
+            actions: components["schemas"]["AllowedAction"][];
+            /** @description The item's identifier. */
+            id: components["schemas"]["ID"];
+            type: components["schemas"]["AllowedActionItemType"];
+        };
+        AllowedActionsRequest: {
+            /** @description The items to ask about. */
+            items: components["schemas"]["AllowedActionItem"][];
+        };
+        AllowedActionsResponse: {
+            /** @description One answer per requested item, in request order. */
+            items: components["schemas"]["AllowedActionsItem"][];
+        };
         /** @description The corrected content for one open or paused Sitting. */
         ApplyExamSittingCorrectionRequest: {
             /** @description Whether candidates must acknowledge the correction. While an acknowledgement is pending, the operations in `affected_capabilities` are blocked for that candidate. */
@@ -9143,7 +9291,7 @@ export interface components {
          * @description Name of an audited action. Later versions may add values. Show your own label for each value, and a general message for one you don't recognize.
          * @enum {string}
          */
-        AuditAction: "academic.progression.manage" | "academic_audit.view" | "academic_period.manage" | "academic_period.view" | "academic_unit.manage" | "academic_unit.members.manage" | "academic_unit.members.view" | "academic_unit.view" | "access_policy.manage" | "access_policy.view" | "assistant_profile.manage" | "assistant_settings.manage" | "audit.view" | "authentication.administrator_mfa_reset" | "authentication.administrator_recovery" | "authentication.desktop_authorization" | "authentication.desktop_session_issue" | "authentication.email_change.undo" | "authentication.email_verification.complete" | "authentication.email_verification.request" | "authentication.external_login" | "authentication.external_provision" | "authentication.login" | "authentication.password_reset.complete" | "authentication.password_reset.request" | "authentication.public_registration" | "authentication.reauthenticate" | "authentication_settings.manage" | "cache_settings.manage" | "class.manage" | "class.members.manage" | "class.members.view" | "class.view" | "cluster_settings.manage" | "configuration.change" | "database_settings.manage" | "desktop_compatibility_policy.manage" | "desktop_registration.rename" | "desktop_registration.revoke" | "environment_profile.manage" | "exam.attempt.browser_activity.view" | "exam.create" | "exam.create.override" | "exam.manage" | "exam.manage.override" | "exam.publish" | "exam.publish.override" | "exam.records.complete" | "exam.records.complete.override" | "exam.records.export" | "exam.records.export.override" | "exam.records.hold" | "exam.records.hold.override" | "exam.sitting.create" | "exam.sitting.create.override" | "exam.sitting.manage" | "exam.sitting.manage.override" | "exam.sitting.participate" | "exam.sitting.view" | "exam.sitting.view.override" | "exam.view" | "exam.view.override" | "execution_settings.manage" | "external_identity.manage" | "file_content_settings.manage" | "file_storage_settings.manage" | "installation.bootstrap" | "institution.manage" | "invitation.accept" | "invitation.create" | "invitation.manage" | "invitation.view" | "job.manage" | "job.view" | "localization_settings.manage" | "log_settings.manage" | "mail.manage" | "mail.rekey" | "mail.view" | "mail_settings.manage" | "metrics_settings.manage" | "mfa.activate" | "mfa.challenge" | "mfa.disable" | "mfa.recovery_codes.regenerate" | "mfa.rekey" | "mfa.setup" | "onboarding_batch.manage" | "onboarding_batch.view" | "personal_access_token.create" | "personal_access_token.disable" | "personal_access_token.enable" | "personal_access_token.revoke" | "plugin.manage" | "plugins_settings.manage" | "programme.manage" | "programme.view" | "programme_level.manage" | "programme_level.view" | "retention_cleanup.manage" | "retention_hold.release" | "retention_policy.manage" | "retention_policy.view" | "role.manage" | "role.system_admin.reconcile" | "role.view" | "role_binding.manage" | "role_binding.view" | "server_settings.manage" | "session.manage" | "session.view" | "settings.view" | "submission.release" | "submission.release.override" | "submission.review" | "submission.review.override" | "submission.view" | "submission.view.override" | "system_activity.view" | "tracing_settings.manage" | "user.manage" | "user.mfa.reset" | "user.profile_picture.manage" | "user.search" | "user.settings.replace" | "user.view";
+        AuditAction: "academic.progression.manage" | "academic_audit.view" | "academic_period.manage" | "academic_period.view" | "academic_unit.manage" | "academic_unit.members.manage" | "academic_unit.members.view" | "academic_unit.view" | "access_policy.manage" | "access_policy.view" | "assistant_profile.manage" | "assistant_settings.manage" | "audit.view" | "authentication.administrator_mfa_reset" | "authentication.administrator_recovery" | "authentication.desktop_authorization" | "authentication.desktop_session_issue" | "authentication.email_change.undo" | "authentication.email_verification.complete" | "authentication.email_verification.request" | "authentication.external_login" | "authentication.external_provision" | "authentication.login" | "authentication.password_reset.complete" | "authentication.password_reset.request" | "authentication.public_registration" | "authentication.reauthenticate" | "authentication_settings.manage" | "cache_settings.manage" | "class.manage" | "class.members.manage" | "class.members.view" | "class.view" | "cluster_settings.manage" | "configuration.change" | "database_settings.manage" | "desktop_compatibility_policy.manage" | "desktop_registration.rename" | "desktop_registration.revoke" | "environment_profile.manage" | "exam.attempt.browser_activity.view" | "exam.create" | "exam.create.override" | "exam.manage" | "exam.manage.override" | "exam.publish" | "exam.publish.override" | "exam.records.complete" | "exam.records.complete.override" | "exam.records.export" | "exam.records.export.override" | "exam.records.hold" | "exam.records.hold.override" | "exam.sitting.create" | "exam.sitting.create.override" | "exam.sitting.manage" | "exam.sitting.manage.override" | "exam.sitting.participate" | "exam.sitting.view" | "exam.sitting.view.override" | "exam.view" | "exam.view.override" | "execution_settings.manage" | "external_identity.manage" | "file_content_settings.manage" | "file_storage_settings.manage" | "installation.bootstrap" | "institution.manage" | "invitation.accept" | "invitation.create" | "invitation.manage" | "invitation.view" | "job.manage" | "job.view" | "localization_settings.manage" | "log_settings.manage" | "mail.manage" | "mail.rekey" | "mail.view" | "mail_settings.manage" | "metrics_settings.manage" | "mfa.activate" | "mfa.challenge" | "mfa.disable" | "mfa.recovery_codes.regenerate" | "mfa.rekey" | "mfa.setup" | "onboarding_batch.manage" | "onboarding_batch.view" | "personal_access_token.create" | "personal_access_token.disable" | "personal_access_token.enable" | "personal_access_token.revoke" | "plugin.manage" | "plugins_settings.manage" | "programme.manage" | "programme.view" | "programme_level.manage" | "programme_level.view" | "retention_cleanup.manage" | "retention_hold.release" | "retention_policy.manage" | "retention_policy.view" | "role.manage" | "role.system_admin.reconcile" | "role.view" | "role_binding.manage" | "role_binding.view" | "search.run" | "server_settings.manage" | "session.manage" | "session.view" | "settings.view" | "submission.release" | "submission.release.override" | "submission.review" | "submission.review.override" | "submission.view" | "submission.view.override" | "system_activity.view" | "tracing_settings.manage" | "user.manage" | "user.mfa.reset" | "user.profile_picture.manage" | "user.search" | "user.settings.replace" | "user.view";
         /** @description One audit record you can see, without sensitive detail. */
         AuditEventResponse: {
             /** @description The action performed or checked, such as `class.members.manage`. */
@@ -10596,7 +10744,7 @@ export interface components {
             workspace_id: components["schemas"]["ID"];
         };
         ChangePasswordRequest: {
-            /** @description The new local password. It must meet the password rules and must not contain the username, the part of the email address before the @, or the person's name. When the server keeps a password history, it must not match a recent password. */
+            /** @description The new local password. It must meet the password rules and must not match the username, email address, the part before the @, or the person's name. When the server keeps a password history, it must not match a recent password. */
             password: string;
         };
         /** @description The new email address. It is stored as unverified. */
@@ -11057,7 +11205,7 @@ export interface components {
         };
         /** @description Categories to include in a new export. */
         CreateExamExportRequest: {
-            /** @description What to export: work, integrity, or both, or Browser Activity on its own. Browser Activity needs current Exam Manager status on this exact Exam and the dedicated history permission. Other exports never contain browsing URLs. */
+            /** @description What to export: work, integrity, or both, or Browser Activity on its own. Integrity and Browser Activity both need current Exam Manager status on this exact Exam and the dedicated history permission. Other exports never contain browsing URLs. */
             categories: ("work" | "integrity" | "browser_activity")[];
         };
         CreateExamRequest: {
@@ -12046,7 +12194,7 @@ export interface components {
             user_id: components["schemas"]["ID"];
         };
         EnrollPasswordRequest: {
-            /** @description The local password to add. It must meet the password rules and must not contain the username, the part of the email address before the @, or the person's name. */
+            /** @description The local password to add. It must meet the password rules and must not match the username, email address, the part before the @, or the person's name. */
             password: string;
         };
         /** @description One page of the collection in its stable order. */
@@ -12107,7 +12255,7 @@ export interface components {
          * @description Machine-readable error code. Later versions may add values. Show your own label for each value, and a general message for one you don't recognize.
          * @enum {string}
          */
-        ErrorCode: "academic_administration_preview.authorization_lost" | "academic_administration_preview.conflict" | "academic_administration_preview.expired" | "academic_administration_preview.target_conflict" | "academic_administration_preview.too_many_users" | "academic_period.conflict" | "academic_period.invalid" | "academic_unit.conflict" | "academic_unit.invalid" | "academic_unit_member.conflict" | "academic_unit_member.invalid" | "access_policy.blocked" | "access_policy.invalid" | "access_policy.revision_conflict" | "access_policy.unavailable" | "administration.unavailable" | "administrator_recovery.invalid" | "administrator_recovery.unavailable" | "affiliation.conflict" | "affiliation.invalid" | "affiliation.student_has_active_enrollment" | "assistant_profile.invalid" | "assistant_profile.limit_reached" | "assistant_profile.name_in_use" | "assistant_profile.not_found" | "assistant_profile.unavailable" | "assistant_provider.not_found" | "assistant_provider.unavailable" | "audit.export.expired" | "audit.export.limit" | "audit.export.not_found" | "audit.export.not_ready" | "audit.export.policy_unconfigured" | "audit.export.unavailable" | "audit.internal" | "audit.query.invalid" | "audit.unavailable" | "authentication.account_recovery.unavailable" | "authentication.account_token.invalid" | "authentication.client_type.invalid" | "authentication.credential_ambiguous" | "authentication.credentials_invalid" | "authentication.csrf.invalid" | "authentication.desktop_authorization.account_session_locked" | "authentication.desktop_authorization.disabled" | "authentication.desktop_authorization.incompatible" | "authentication.desktop_authorization.invalid" | "authentication.desktop_authorization.rejected" | "authentication.desktop_authorization.unavailable" | "authentication.desktop_reauthentication.denied" | "authentication.desktop_reauthentication.invalid" | "authentication.dpop.invalid" | "authentication.dpop.replayed" | "authentication.dpop.unavailable" | "authentication.dpop.use_nonce" | "authentication.email_change_undo.conflict" | "authentication.external.account_conflict" | "authentication.external.account_not_linked" | "authentication.external.invalid" | "authentication.external.provider_not_found" | "authentication.external.rejected" | "authentication.external.request.invalid" | "authentication.external.second_factor_expired" | "authentication.external.unavailable" | "authentication.internal" | "authentication.method.conflict" | "authentication.method.disabled" | "authentication.method.last_usable" | "authentication.method.not_found" | "authentication.method.provider_conflict" | "authentication.method.unavailable" | "authentication.mfa.code_invalid" | "authentication.mfa.conflict" | "authentication.mfa.disabled" | "authentication.mfa.enrollment_required" | "authentication.mfa.not_found" | "authentication.mfa.rekey.conflict" | "authentication.mfa.rekey.invalid" | "authentication.mfa.required" | "authentication.mfa.reset_invalid" | "authentication.mfa.unavailable" | "authentication.password.common_invalid" | "authentication.password.identity_invalid" | "authentication.password.invalid" | "authentication.password.pattern_invalid" | "authentication.password.reused" | "authentication.rate_limit_unavailable" | "authentication.rate_limited" | "authentication.reauthentication_method_required" | "authentication.reauthentication_required" | "authentication.registration.invalid" | "authentication.registration.invitation_required" | "authentication.registration.unavailable" | "authentication.required" | "authentication.session.invalid" | "authentication.session_required" | "authentication.sessions.maximum_reached" | "authentication.strong_required" | "authentication.token_invalid" | "authentication.user.conflict" | "authentication.user.invalid" | "authorization.denied" | "authorization.request.invalid" | "authorization.unavailable" | "class.conflict" | "class.enrollment_conflict" | "class.invalid" | "class_member.invalid" | "class_member.student_affiliation_required" | "desktop_compatibility_policy.invalid" | "desktop_compatibility_policy.revision_conflict" | "desktop_compatibility_policy.unavailable" | "desktop_registration.invalid" | "desktop_registration.revoked" | "desktop_registration.unavailable" | "environment_profile.invalid" | "environment_profile.limit_reached" | "environment_profile.name_in_use" | "environment_profile.not_found" | "environment_profile.unavailable" | "exam.archived" | "exam.assistant.disabled" | "exam.assistant.profile_unusable" | "exam.attempt.already_connected" | "exam.attempt.assistant_approval_conflict" | "exam.attempt.assistant_approval_not_found" | "exam.attempt.assistant_budget_exhausted" | "exam.attempt.assistant_busy" | "exam.attempt.assistant_disabled" | "exam.attempt.assistant_session_limit" | "exam.attempt.assistant_session_not_found" | "exam.attempt.assistant_turn_not_found" | "exam.attempt.assistant_unavailable" | "exam.attempt.browser_activity_conflict" | "exam.attempt.configuration_frozen" | "exam.attempt.configuration_required" | "exam.attempt.configuration_stale" | "exam.attempt.configuration_unsupported" | "exam.attempt.conflict" | "exam.attempt.connection_closed" | "exam.attempt.connection_lost" | "exam.attempt.continuity_invalid" | "exam.attempt.correction_conflict" | "exam.attempt.desktop_incompatible" | "exam.attempt.environment_changed" | "exam.attempt.environment_ended" | "exam.attempt.environment_not_found" | "exam.attempt.environment_not_running" | "exam.attempt.environment_unavailable" | "exam.attempt.focus_loss_conflict" | "exam.attempt.help_disabled" | "exam.attempt.help_limit_reached" | "exam.attempt.help_request_waiting" | "exam.attempt.invalid" | "exam.attempt.join_closed" | "exam.attempt.management_authority_conflict" | "exam.attempt.not_found" | "exam.attempt.preview_connection_ended" | "exam.attempt.preview_limit_reached" | "exam.attempt.preview_not_allowed" | "exam.attempt.preview_port_closed" | "exam.attempt.registered_desktop_required" | "exam.attempt.renewal_conflict" | "exam.attempt.revision_conflict" | "exam.attempt.screen_clip_incomplete" | "exam.attempt.screen_clip_limit_reached" | "exam.attempt.screen_clip_too_large" | "exam.attempt.screen_recording_off" | "exam.attempt.sitting_not_open" | "exam.attempt.state_conflict" | "exam.attempt.suspension_conflict" | "exam.attempt.terminal_exited" | "exam.attempt.terminal_limit_reached" | "exam.attempt.terminal_not_found" | "exam.attempt.unavailable" | "exam.attempt.workspace.content_conflict" | "exam.attempt.workspace.cursor_conflict" | "exam.attempt.workspace.directory_not_empty" | "exam.attempt.workspace.entry_conflict" | "exam.attempt.workspace.entry_limit" | "exam.attempt.workspace.object_conflict" | "exam.attempt.workspace.path_conflict" | "exam.attempt.workspace.rate_limited" | "exam.attempt.workspace.size_limit" | "exam.browser.source_budget_exhausted" | "exam.conflict" | "exam.delivery.append_rate_limited" | "exam.delivery.batch_conflict" | "exam.delivery.control_rate_limited" | "exam.delivery.declaration_conflict" | "exam.delivery.detail_budget_exhausted" | "exam.delivery.metadata_capacity" | "exam.delivery.pending_capacity" | "exam.delivery.replay_window_exceeded" | "exam.delivery.sequence_limit" | "exam.delivery.summary_rate_limited" | "exam.delivery.upload_expired" | "exam.draft.no_changes" | "exam.draft.revision_conflict" | "exam.execution.disabled" | "exam.execution.profile_unusable" | "exam.export.claim_lost" | "exam.export.conflict" | "exam.export.expired" | "exam.export.limit" | "exam.export.not_found" | "exam.export.not_ready" | "exam.export.policy_unconfigured" | "exam.export.scope_changed" | "exam.export.source_retired" | "exam.export.unavailable" | "exam.integrity_review.incomplete" | "exam.integrity_review.invalid" | "exam.integrity_review.not_found" | "exam.integrity_review.result_released" | "exam.integrity_review.revision_conflict" | "exam.integrity_review.state_conflict" | "exam.integrity_review.too_large" | "exam.integrity_review.unavailable" | "exam.integrity_review.upload_window_conflict" | "exam.invalid" | "exam.manager.candidate_conflict" | "exam.manager.exists" | "exam.manager.ineligible" | "exam.manager.not_found" | "exam.manager.owner_protected" | "exam.not_found" | "exam.owner.no_changes" | "exam.resource.conflict" | "exam.resource.content_invalid" | "exam.resource.invalid" | "exam.resource.limit" | "exam.resource.no_changes" | "exam.resource.not_found" | "exam.resource.order_invalid" | "exam.resource.revision_conflict" | "exam.resource.unavailable" | "exam.resource.upload_invalid" | "exam.revision.capacity_exceeded" | "exam.revision.no_changes" | "exam.revision_conflict" | "exam.security.attempt_not_ready" | "exam.security.catalog_missing" | "exam.security.configuration_unsupported" | "exam.security.control_conflict" | "exam.security.interaction_blocked" | "exam.security.policy_changed" | "exam.security.preflight_consumed" | "exam.security.preflight_expired" | "exam.security.preflight_rate_limited" | "exam.security.preflight_report_changed" | "exam.security.preflight_required" | "exam.security.preflight_superseded" | "exam.security.readiness_unmet" | "exam.security.resume_required" | "exam.security.session_changed" | "exam.security.unsupported_capability" | "exam.sitting.class_ineligible" | "exam.sitting.conflict" | "exam.sitting.correction.conflict" | "exam.sitting.correction.content_invalid" | "exam.sitting.correction.invalid" | "exam.sitting.correction.limit" | "exam.sitting.correction.manifest_conflict" | "exam.sitting.correction.no_changes" | "exam.sitting.correction.not_found" | "exam.sitting.correction.stage_conflict" | "exam.sitting.correction.unavailable" | "exam.sitting.deadline_reached" | "exam.sitting.extension_not_later" | "exam.sitting.invalid" | "exam.sitting.no_changes" | "exam.sitting.not_found" | "exam.sitting.revision_conflict" | "exam.sitting.schedule_not_future" | "exam.sitting.schedule_outside_period" | "exam.sitting.state_conflict" | "exam.sitting.unavailable" | "exam.starter_workspace.conflict" | "exam.starter_workspace.content_conflict" | "exam.starter_workspace.directory_not_empty" | "exam.starter_workspace.entry_kind" | "exam.starter_workspace.entry_limit" | "exam.starter_workspace.invalid" | "exam.starter_workspace.move_conflict" | "exam.starter_workspace.no_changes" | "exam.starter_workspace.not_found" | "exam.starter_workspace.object_conflict" | "exam.starter_workspace.parent_not_found" | "exam.starter_workspace.path_conflict" | "exam.starter_workspace.total_size_limit" | "exam.starter_workspace.unavailable" | "exam.starter_workspace.upload_expired" | "exam.unavailable" | "file.storage_moving" | "health.not_live" | "health.not_ready" | "idempotency.conflict" | "idempotency.in_progress" | "idempotency.key_invalid" | "idempotency.key_required" | "idempotency.not_supported" | "installation.already_initialized" | "installation.bootstrap_denied" | "installation.unavailable" | "institution.conflict" | "institution.invalid" | "invitation.address_mismatch" | "invitation.class_period_conflict" | "invitation.conflict" | "invitation.invalid" | "invitation.mail_unavailable" | "invitation.query.invalid" | "invitation.role_not_delegable" | "invitation.unavailable" | "invitation.user_invalid" | "job.cancel.unsupported" | "job.conflict" | "job.query.invalid" | "job.retry.unsupported" | "job.unavailable" | "mail.conflict" | "mail.query.invalid" | "mail.recipient_ineligible" | "mail.recipient_unverified" | "mail.rekey.conflict" | "mail.rekey.invalid" | "mail.test.rate_limited" | "mail.unavailable" | "mfa.required_by_policy" | "notification.unavailable" | "onboarding_batch.duplicate" | "onboarding_import.conflict" | "onboarding_import.file_invalid" | "onboarding_import.unavailable" | "personal_access_token.invalid" | "personal_access_token.maximum_reached" | "personal_access_token.unavailable" | "plugin.invalid" | "plugin.not_found" | "plugin.required" | "plugin.revision_conflict" | "plugin.unavailable" | "profile_picture.invalid" | "profile_picture.unavailable" | "programme.conflict" | "programme.invalid" | "programme_level.conflict" | "programme_level.invalid" | "request.invalid" | "request.too_large" | "resource.not_found" | "retention.conflict" | "retention.invalid" | "retention.unavailable" | "retention_policy.invalid" | "retention_policy.revision_conflict" | "retention_policy.unavailable" | "role.built_in.protected" | "role.conflict" | "role.invalid" | "role.permission.invalid" | "role_binding.conflict" | "role_binding.invalid" | "role_binding.last_system_admin" | "role_binding.scope_member_required" | "role_binding.system_admin_scope_invalid" | "route.method_not_allowed" | "route.not_found" | "search.query.invalid" | "server.internal" | "service.busy" | "session.desktop_named_by_registration" | "session.id.invalid" | "session.invalid" | "session.not_found" | "settings.data_key_conflict" | "settings.editing_unavailable" | "settings.invalid" | "settings.node_online" | "settings.not_found" | "settings.revision_conflict" | "settings.storage_move_conflict" | "settings.test.failed" | "settings.test.rate_limited" | "settings.unavailable" | "student_progression.conflict" | "student_progression.effective_date_conflict" | "student_progression.lineage_conflict" | "student_progression.roster_too_large" | "student_progression.target_conflict" | "student_progression.unavailable" | "user.conflict" | "user.invalid" | "user.last_system_admin" | "user_settings.format_unsupported" | "user_settings.invalid" | "user_settings.revision_conflict" | "user_settings.unavailable" | "websocket.action.unknown" | "websocket.internal" | "websocket.origin.invalid" | "websocket.rate_limited" | "websocket.request.invalid" | "websocket.subscription.invalid" | "websocket.subscription.limit" | "websocket.unavailable";
+        ErrorCode: "academic_administration_preview.authorization_lost" | "academic_administration_preview.conflict" | "academic_administration_preview.expired" | "academic_administration_preview.target_conflict" | "academic_administration_preview.too_many_users" | "academic_period.conflict" | "academic_period.invalid" | "academic_unit.conflict" | "academic_unit.invalid" | "academic_unit_member.conflict" | "academic_unit_member.invalid" | "access_policy.blocked" | "access_policy.invalid" | "access_policy.revision_conflict" | "access_policy.unavailable" | "administration.unavailable" | "administrator_recovery.invalid" | "administrator_recovery.unavailable" | "affiliation.conflict" | "affiliation.invalid" | "affiliation.student_has_active_enrollment" | "allowed_actions.invalid" | "assistant_profile.invalid" | "assistant_profile.limit_reached" | "assistant_profile.name_in_use" | "assistant_profile.not_found" | "assistant_profile.unavailable" | "assistant_provider.not_found" | "assistant_provider.unavailable" | "audit.export.expired" | "audit.export.limit" | "audit.export.not_found" | "audit.export.not_ready" | "audit.export.policy_unconfigured" | "audit.export.unavailable" | "audit.internal" | "audit.query.invalid" | "audit.unavailable" | "authentication.account_recovery.unavailable" | "authentication.account_token.invalid" | "authentication.client_type.invalid" | "authentication.credential_ambiguous" | "authentication.credentials_invalid" | "authentication.csrf.invalid" | "authentication.desktop_authorization.account_session_locked" | "authentication.desktop_authorization.disabled" | "authentication.desktop_authorization.incompatible" | "authentication.desktop_authorization.invalid" | "authentication.desktop_authorization.rejected" | "authentication.desktop_authorization.unavailable" | "authentication.desktop_reauthentication.denied" | "authentication.desktop_reauthentication.invalid" | "authentication.dpop.invalid" | "authentication.dpop.replayed" | "authentication.dpop.unavailable" | "authentication.dpop.use_nonce" | "authentication.email_change_undo.conflict" | "authentication.external.account_conflict" | "authentication.external.account_not_linked" | "authentication.external.invalid" | "authentication.external.provider_not_found" | "authentication.external.rejected" | "authentication.external.request.invalid" | "authentication.external.second_factor_expired" | "authentication.external.unavailable" | "authentication.internal" | "authentication.method.conflict" | "authentication.method.disabled" | "authentication.method.last_usable" | "authentication.method.not_found" | "authentication.method.provider_conflict" | "authentication.method.unavailable" | "authentication.mfa.code_invalid" | "authentication.mfa.conflict" | "authentication.mfa.disabled" | "authentication.mfa.enrollment_required" | "authentication.mfa.not_found" | "authentication.mfa.rekey.conflict" | "authentication.mfa.rekey.invalid" | "authentication.mfa.required" | "authentication.mfa.reset_invalid" | "authentication.mfa.unavailable" | "authentication.password.common_invalid" | "authentication.password.identity_invalid" | "authentication.password.invalid" | "authentication.password.pattern_invalid" | "authentication.password.reused" | "authentication.rate_limit_unavailable" | "authentication.rate_limited" | "authentication.reauthentication_method_required" | "authentication.reauthentication_required" | "authentication.registration.invalid" | "authentication.registration.invitation_required" | "authentication.registration.unavailable" | "authentication.required" | "authentication.session.invalid" | "authentication.session_required" | "authentication.sessions.maximum_reached" | "authentication.strong_required" | "authentication.token_invalid" | "authentication.user.conflict" | "authentication.user.invalid" | "authorization.denied" | "authorization.request.invalid" | "authorization.unavailable" | "class.conflict" | "class.enrollment_conflict" | "class.invalid" | "class_member.invalid" | "class_member.student_affiliation_required" | "desktop_compatibility_policy.invalid" | "desktop_compatibility_policy.revision_conflict" | "desktop_compatibility_policy.unavailable" | "desktop_registration.invalid" | "desktop_registration.revoked" | "desktop_registration.unavailable" | "environment_profile.invalid" | "environment_profile.limit_reached" | "environment_profile.name_in_use" | "environment_profile.not_found" | "environment_profile.unavailable" | "exam.archived" | "exam.assistant.disabled" | "exam.assistant.profile_unusable" | "exam.attempt.already_connected" | "exam.attempt.assistant_approval_conflict" | "exam.attempt.assistant_approval_not_found" | "exam.attempt.assistant_budget_exhausted" | "exam.attempt.assistant_busy" | "exam.attempt.assistant_disabled" | "exam.attempt.assistant_session_limit" | "exam.attempt.assistant_session_not_found" | "exam.attempt.assistant_turn_not_found" | "exam.attempt.assistant_unavailable" | "exam.attempt.browser_activity_conflict" | "exam.attempt.configuration_frozen" | "exam.attempt.configuration_required" | "exam.attempt.configuration_stale" | "exam.attempt.configuration_unsupported" | "exam.attempt.conflict" | "exam.attempt.connection_closed" | "exam.attempt.connection_lost" | "exam.attempt.continuity_invalid" | "exam.attempt.correction_conflict" | "exam.attempt.desktop_incompatible" | "exam.attempt.environment_changed" | "exam.attempt.environment_ended" | "exam.attempt.environment_not_found" | "exam.attempt.environment_not_running" | "exam.attempt.environment_unavailable" | "exam.attempt.focus_loss_conflict" | "exam.attempt.help_disabled" | "exam.attempt.help_limit_reached" | "exam.attempt.help_request_waiting" | "exam.attempt.invalid" | "exam.attempt.join_closed" | "exam.attempt.management_authority_conflict" | "exam.attempt.not_found" | "exam.attempt.preview_connection_ended" | "exam.attempt.preview_limit_reached" | "exam.attempt.preview_not_allowed" | "exam.attempt.preview_port_closed" | "exam.attempt.registered_desktop_required" | "exam.attempt.renewal_conflict" | "exam.attempt.revision_conflict" | "exam.attempt.screen_clip_incomplete" | "exam.attempt.screen_clip_limit_reached" | "exam.attempt.screen_clip_too_large" | "exam.attempt.screen_recording_off" | "exam.attempt.sitting_not_open" | "exam.attempt.state_conflict" | "exam.attempt.suspension_conflict" | "exam.attempt.terminal_exited" | "exam.attempt.terminal_limit_reached" | "exam.attempt.terminal_not_found" | "exam.attempt.unavailable" | "exam.attempt.workspace.content_conflict" | "exam.attempt.workspace.cursor_conflict" | "exam.attempt.workspace.directory_not_empty" | "exam.attempt.workspace.entry_conflict" | "exam.attempt.workspace.entry_limit" | "exam.attempt.workspace.object_conflict" | "exam.attempt.workspace.path_conflict" | "exam.attempt.workspace.rate_limited" | "exam.attempt.workspace.size_limit" | "exam.browser.source_budget_exhausted" | "exam.conflict" | "exam.delivery.append_rate_limited" | "exam.delivery.batch_conflict" | "exam.delivery.control_rate_limited" | "exam.delivery.declaration_conflict" | "exam.delivery.detail_budget_exhausted" | "exam.delivery.metadata_capacity" | "exam.delivery.pending_capacity" | "exam.delivery.replay_window_exceeded" | "exam.delivery.sequence_limit" | "exam.delivery.summary_rate_limited" | "exam.delivery.upload_expired" | "exam.draft.no_changes" | "exam.draft.revision_conflict" | "exam.execution.disabled" | "exam.execution.profile_unusable" | "exam.export.claim_lost" | "exam.export.conflict" | "exam.export.expired" | "exam.export.limit" | "exam.export.not_found" | "exam.export.not_ready" | "exam.export.policy_unconfigured" | "exam.export.scope_changed" | "exam.export.source_retired" | "exam.export.unavailable" | "exam.integrity_review.incomplete" | "exam.integrity_review.invalid" | "exam.integrity_review.not_found" | "exam.integrity_review.result_released" | "exam.integrity_review.revision_conflict" | "exam.integrity_review.state_conflict" | "exam.integrity_review.too_large" | "exam.integrity_review.unavailable" | "exam.integrity_review.upload_window_conflict" | "exam.invalid" | "exam.manager.candidate_conflict" | "exam.manager.exists" | "exam.manager.ineligible" | "exam.manager.not_found" | "exam.manager.owner_protected" | "exam.not_found" | "exam.owner.no_changes" | "exam.resource.conflict" | "exam.resource.content_invalid" | "exam.resource.invalid" | "exam.resource.limit" | "exam.resource.no_changes" | "exam.resource.not_found" | "exam.resource.order_invalid" | "exam.resource.revision_conflict" | "exam.resource.unavailable" | "exam.resource.upload_invalid" | "exam.revision.capacity_exceeded" | "exam.revision.no_changes" | "exam.revision_conflict" | "exam.security.attempt_not_ready" | "exam.security.catalog_missing" | "exam.security.configuration_unsupported" | "exam.security.control_conflict" | "exam.security.interaction_blocked" | "exam.security.policy_changed" | "exam.security.preflight_consumed" | "exam.security.preflight_expired" | "exam.security.preflight_rate_limited" | "exam.security.preflight_report_changed" | "exam.security.preflight_required" | "exam.security.preflight_superseded" | "exam.security.readiness_unmet" | "exam.security.resume_required" | "exam.security.session_changed" | "exam.security.unsupported_capability" | "exam.sitting.class_ineligible" | "exam.sitting.conflict" | "exam.sitting.correction.conflict" | "exam.sitting.correction.content_invalid" | "exam.sitting.correction.invalid" | "exam.sitting.correction.limit" | "exam.sitting.correction.manifest_conflict" | "exam.sitting.correction.no_changes" | "exam.sitting.correction.not_found" | "exam.sitting.correction.stage_conflict" | "exam.sitting.correction.unavailable" | "exam.sitting.deadline_reached" | "exam.sitting.extension_not_later" | "exam.sitting.invalid" | "exam.sitting.no_changes" | "exam.sitting.not_found" | "exam.sitting.revision_conflict" | "exam.sitting.schedule_not_future" | "exam.sitting.schedule_outside_period" | "exam.sitting.state_conflict" | "exam.sitting.unavailable" | "exam.starter_workspace.conflict" | "exam.starter_workspace.content_conflict" | "exam.starter_workspace.directory_not_empty" | "exam.starter_workspace.entry_kind" | "exam.starter_workspace.entry_limit" | "exam.starter_workspace.invalid" | "exam.starter_workspace.move_conflict" | "exam.starter_workspace.no_changes" | "exam.starter_workspace.not_found" | "exam.starter_workspace.object_conflict" | "exam.starter_workspace.parent_not_found" | "exam.starter_workspace.path_conflict" | "exam.starter_workspace.total_size_limit" | "exam.starter_workspace.unavailable" | "exam.starter_workspace.upload_expired" | "exam.unavailable" | "file.storage_moving" | "health.not_live" | "health.not_ready" | "idempotency.conflict" | "idempotency.in_progress" | "idempotency.key_invalid" | "idempotency.key_required" | "idempotency.not_supported" | "installation.already_initialized" | "installation.bootstrap_denied" | "installation.unavailable" | "institution.conflict" | "institution.invalid" | "invitation.address_mismatch" | "invitation.class_period_conflict" | "invitation.conflict" | "invitation.invalid" | "invitation.mail_unavailable" | "invitation.query.invalid" | "invitation.role_not_delegable" | "invitation.unavailable" | "invitation.user_invalid" | "job.cancel.unsupported" | "job.conflict" | "job.query.invalid" | "job.retry.unsupported" | "job.unavailable" | "mail.conflict" | "mail.query.invalid" | "mail.recipient_ineligible" | "mail.recipient_unverified" | "mail.rekey.conflict" | "mail.rekey.invalid" | "mail.test.rate_limited" | "mail.unavailable" | "mfa.required_by_policy" | "notification.unavailable" | "onboarding_batch.duplicate" | "onboarding_import.conflict" | "onboarding_import.file_invalid" | "onboarding_import.unavailable" | "personal_access_token.invalid" | "personal_access_token.maximum_reached" | "personal_access_token.unavailable" | "plugin.invalid" | "plugin.not_found" | "plugin.required" | "plugin.revision_conflict" | "plugin.unavailable" | "profile_picture.invalid" | "profile_picture.unavailable" | "programme.conflict" | "programme.invalid" | "programme_level.conflict" | "programme_level.invalid" | "recent_items.invalid" | "recent_items.unavailable" | "request.invalid" | "request.too_large" | "resource.not_found" | "retention.conflict" | "retention.invalid" | "retention.unavailable" | "retention_policy.invalid" | "retention_policy.revision_conflict" | "retention_policy.unavailable" | "role.built_in.protected" | "role.conflict" | "role.invalid" | "role.permission.invalid" | "role_binding.conflict" | "role_binding.invalid" | "role_binding.last_system_admin" | "role_binding.scope_member_required" | "role_binding.system_admin_scope_invalid" | "route.method_not_allowed" | "route.not_found" | "search.query.invalid" | "search.rate_limited" | "server.internal" | "service.busy" | "session.desktop_named_by_registration" | "session.id.invalid" | "session.invalid" | "session.not_found" | "settings.data_key_conflict" | "settings.editing_unavailable" | "settings.invalid" | "settings.node_online" | "settings.not_found" | "settings.revision_conflict" | "settings.storage_move_conflict" | "settings.test.failed" | "settings.test.rate_limited" | "settings.unavailable" | "student_progression.conflict" | "student_progression.effective_date_conflict" | "student_progression.lineage_conflict" | "student_progression.roster_too_large" | "student_progression.target_conflict" | "student_progression.unavailable" | "user.conflict" | "user.invalid" | "user.last_system_admin" | "user_settings.format_unsupported" | "user_settings.invalid" | "user_settings.revision_conflict" | "user_settings.unavailable" | "websocket.action.unknown" | "websocket.internal" | "websocket.origin.invalid" | "websocket.rate_limited" | "websocket.request.invalid" | "websocket.subscription.invalid" | "websocket.subscription.limit" | "websocket.unavailable";
         /** @description An Attempt Connection. */
         ExamAttemptConnectionResponse: {
             /** @description Why the Connection closed. Present only when state is closed. */
@@ -12483,7 +12631,7 @@ export interface components {
              * @description Size of the finished ZIP, in bytes. Present only while the export is ready.
              */
             archive_size_bytes?: number;
-            /** @description What to export: work, integrity, or both, or Browser Activity on its own. Browser Activity needs current Exam Manager status on this exact Exam and the dedicated history permission. Other exports never contain browsing URLs. */
+            /** @description What to export: work, integrity, or both, or Browser Activity on its own. Integrity and Browser Activity both need current Exam Manager status on this exact Exam and the dedicated history permission. Other exports never contain browsing URLs. */
             categories: ("work" | "integrity" | "browser_activity")[];
             /**
              * Format: date-time
@@ -14774,7 +14922,7 @@ export interface components {
          * @description Type of a background Job. The server only uses the values listed here, but later releases may add more. Clients choose their own labels and should show an unknown value in a generic way.
          * @enum {string}
          */
-        JobType: "academic_administration_preview.resolve" | "audit.attempt_sweep" | "audit_export.build" | "audit_export.cleanup" | "command_outcome.cleanup" | "domain_event.dispatch" | "exam_export.build" | "exam_export.cleanup" | "exam_sitting.lifecycle" | "exam_sitting.lifecycle_recovery" | "exam_sitting.sealing" | "file.purge_expired_content" | "invitation.maintenance" | "job.cleanup" | "mail.cleanup" | "mail.deliver" | "mail.deliver_credential" | "mail.expand_sitting" | "mail.rekey" | "mfa.rekey" | "onboarding_import.execute" | "onboarding_import.parse" | "retention.expire" | "retention.notices" | "retention.purge" | "retention.reconcile" | "session.purge_retired" | "settings.apply" | "student_progression.preview";
+        JobType: "academic_administration_preview.resolve" | "audit.attempt_sweep" | "audit_export.build" | "audit_export.cleanup" | "command_outcome.cleanup" | "domain_event.dispatch" | "exam_export.build" | "exam_export.cleanup" | "exam_sitting.lifecycle" | "exam_sitting.lifecycle_recovery" | "exam_sitting.sealing" | "file.purge_expired_content" | "invitation.maintenance" | "job.cleanup" | "mail.cleanup" | "mail.deliver" | "mail.deliver_credential" | "mail.expand_sitting" | "mail.rekey" | "mfa.rekey" | "onboarding_import.execute" | "onboarding_import.parse" | "recent_item.cleanup" | "retention.expire" | "retention.notices" | "retention.purge" | "retention.reconcile" | "session.purge_retired" | "settings.apply" | "student_progression.preview";
         /** @description One timeline entry. Exactly the member its kind names is present. */
         LiveAttemptTimelineItem: {
             /** Format: date-time */
@@ -15048,6 +15196,8 @@ export interface components {
             recovery_codes_total: number;
             /** @description Whether this server currently offers authenticator app setup and two-step verification. */
             service_enabled: boolean;
+            /** @description The signed-in User whose status this is. Match this ID before displaying a separately loaded profile. */
+            user_id: components["schemas"]["ID"];
         };
         /** @description One page of mail deliveries. */
         MailDeliveryListResponse: {
@@ -16022,10 +16172,10 @@ export interface components {
             valid_rows: number;
         };
         /**
-         * @description Why a row failed when an onboarding import, student progression or academic administration preview ran. It is the code the Invitation or academic administration operation for that row returned, or `academic_administration_preview.system_administrator` when the row's User became a System Administrator after the preview was taken. Later versions may add values. Show your own label for each value, and a general message for one you don't recognize.
+         * @description Why a row failed when an onboarding import, student progression or academic administration preview ran. It is the code the Invitation or academic administration operation for that row returned, or `academic_administration_preview.system_administrator` when the row's User became a System Administrator after the preview was taken, or `academic_administration_preview.authorization_lost` when the preview's creator can no longer see the row's User or apply the filter. Later versions may add values. Show your own label for each value, and a general message for one you don't recognize.
          * @enum {string}
          */
-        OnboardingImportRowCode: "academic_administration_preview.system_administrator" | "academic_unit_member.conflict" | "academic_unit_member.invalid" | "administration.unavailable" | "affiliation.conflict" | "affiliation.invalid" | "affiliation.student_has_active_enrollment" | "audit.unavailable" | "authentication.reauthentication_required" | "authentication.strong_required" | "authentication.token_invalid" | "authorization.denied" | "authorization.request.invalid" | "authorization.unavailable" | "class.enrollment_conflict" | "class_member.invalid" | "class_member.student_affiliation_required" | "idempotency.conflict" | "idempotency.in_progress" | "invitation.class_period_conflict" | "invitation.conflict" | "invitation.invalid" | "invitation.mail_unavailable" | "invitation.role_not_delegable" | "invitation.unavailable" | "mail.unavailable" | "onboarding_batch.duplicate" | "request.invalid" | "resource.not_found" | "role_binding.conflict" | "role_binding.invalid" | "role_binding.last_system_admin" | "role_binding.scope_member_required" | "role_binding.system_admin_scope_invalid" | "session.not_found" | "student_progression.conflict" | "student_progression.target_conflict" | "user.conflict" | "user.invalid" | "user.last_system_admin";
+        OnboardingImportRowCode: "academic_administration_preview.authorization_lost" | "academic_administration_preview.system_administrator" | "academic_unit_member.conflict" | "academic_unit_member.invalid" | "administration.unavailable" | "affiliation.conflict" | "affiliation.invalid" | "affiliation.student_has_active_enrollment" | "audit.unavailable" | "authentication.reauthentication_required" | "authentication.strong_required" | "authentication.token_invalid" | "authorization.denied" | "authorization.request.invalid" | "authorization.unavailable" | "class.enrollment_conflict" | "class_member.invalid" | "class_member.student_affiliation_required" | "idempotency.conflict" | "idempotency.in_progress" | "invitation.class_period_conflict" | "invitation.conflict" | "invitation.invalid" | "invitation.mail_unavailable" | "invitation.role_not_delegable" | "invitation.unavailable" | "mail.unavailable" | "onboarding_batch.duplicate" | "request.invalid" | "resource.not_found" | "role_binding.conflict" | "role_binding.invalid" | "role_binding.last_system_admin" | "role_binding.scope_member_required" | "role_binding.system_admin_scope_invalid" | "session.not_found" | "student_progression.conflict" | "student_progression.target_conflict" | "user.conflict" | "user.invalid" | "user.last_system_admin";
         /** @description One row of an import: where it sits, what it does, how it ended and who it is about. It never repeats the email address the row holds: `person` shows only a masked form of it. */
         OnboardingImportRowResponse: {
             /** @description The Invitation the row created, for rows that invite someone. */
@@ -16065,7 +16215,7 @@ export interface components {
             password: string;
         };
         PasswordResetCompletionRequest: {
-            /** @description The new local password. It must meet the password rules and must not contain the username, the part of the email address before the @, or the person's name. When the server keeps a password history, it must not match a recent password. */
+            /** @description The new local password. It must meet the password rules and must not match the username, email address, the part before the @, or the person's name. When the server keeps a password history, it must not match a recent password. */
             password: string;
             /** @description The reset token from the link in the password-reset email, as 43 URL-safe base64 characters. */
             token: string;
@@ -16528,7 +16678,7 @@ export interface components {
             first_name: string;
             /** @description The person's last name, shown on the profile. Surrounding spaces are removed, and it can't be blank. */
             last_name: string;
-            /** @description The new local password. It must meet the password rules and must not contain the username, the part of the email address before the @, or the person's name. */
+            /** @description The new local password. It must meet the password rules and must not match the username, email address, the part before the @, or the person's name. */
             password: string;
             /** @description The sign-in name for the new account. No other account may already use it. */
             username: string;
@@ -16553,6 +16703,18 @@ export interface components {
             reason: string;
             /** @description ID of the active Suspension to close. */
             suspension_id: components["schemas"]["ID"];
+        };
+        /**
+         * @description The kind of item a recent item names.
+         * @enum {string}
+         */
+        RecentItemType: "user" | "class" | "academic_unit" | "programme" | "programme_level" | "academic_period" | "role" | "invitation" | "onboarding_import";
+        /** @description At most `limit` items, newest first. The list never continues, so `next_cursor` is always omitted. */
+        RecentItemsResponse: {
+            /** @description The items, most recently opened first. */
+            items: components["schemas"]["SearchItem"][];
+            /** @description Never present. The list does not continue past its single page. */
+            next_cursor?: components["schemas"]["NextCursor"];
         };
         /** @description Send the same scope that was used to create the hold. Releasing never restores content already retired. */
         ReleaseRetentionHoldRequest: {
@@ -17583,56 +17745,241 @@ export interface components {
              */
             uploads: "requested_and_flagged_ranges_only";
         };
+        /** @description An unarchived Academic Period the caller may list. */
+        SearchAcademicPeriodItem: {
+            /** @description True when the request falls inside the period. */
+            current: boolean;
+            /** @description The name shown to people. */
+            display_name: string;
+            /**
+             * Format: date-time
+             * @description When the period ends, exclusive.
+             */
+            end_at: string;
+            id: components["schemas"]["ID"];
+            matched?: components["schemas"]["SearchMatched"];
+            /** @description The short name. */
+            name: string;
+            /**
+             * Format: date-time
+             * @description When the period starts, inclusive.
+             */
+            start_at: string;
+            /**
+             * @description Always `academic_period`. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "academic_period";
+        };
+        /** @description An unarchived Academic Unit within the caller's academic_unit.view scope. */
+        SearchAcademicUnitItem: {
+            /** @description The name shown to people. */
+            display_name: string;
+            id: components["schemas"]["ID"];
+            matched?: components["schemas"]["SearchMatched"];
+            /** @description The short name. */
+            name: string;
+            /** @description The parent Academic Unit, absent for a top-level one. */
+            parent_id?: components["schemas"]["ID"];
+            /** @description The parent's display name, absent for a top-level one. */
+            parent_name?: string;
+            /**
+             * @description Always `academic_unit`. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "academic_unit";
+        };
         /** @description An unarchived Class within the caller's class.view scope. */
         SearchClassItem: {
+            /** @description The Academic Period the Class runs in. */
+            academic_period_id: components["schemas"]["ID"];
+            /** @description The display name of that Academic Period. */
+            academic_period_name: string;
             /** @description The Class name shown to people. */
             display_name: string;
-            /** @description The Class identifier. */
             id: components["schemas"]["ID"];
+            matched?: components["schemas"]["SearchMatched"];
+            /** @description The Class code, such as `cs-204`. */
+            name: string;
             /** @description The Programme Level the Class belongs to. */
             programme_level_id: components["schemas"]["ID"];
+            /** @description The display name of the Class's Programme Level. */
+            programme_level_name: string;
+            /** @description The display name of the Class's Programme. */
+            programme_name: string;
             /**
-             * @description Always `class` for a Class match. (enum property replaced by openapi-typescript)
+             * @description Always `class`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "class";
         };
-        /** @description An Exam the caller may see in the Exam catalog, titled by its current Draft. */
+        /** @description An Exam the caller may see in the Exam catalog, titled by its current Draft. Searched only when asked for by name. */
         SearchExamItem: {
             /** @description The Academic Unit that owns the Exam. */
             academic_unit_id: components["schemas"]["ID"];
-            /** @description The Exam identifier. */
             id: components["schemas"]["ID"];
+            matched?: components["schemas"]["SearchMatched"];
             /** @description The title of the Exam's current Draft. */
             title: string;
             /**
-             * @description Always `exam` for an Exam match. (enum property replaced by openapi-typescript)
+             * @description Always `exam`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "exam";
         };
+        /** @description An Invitation the caller may see in the Invitation list, matched by its address or suggested name. */
+        SearchInvitationItem: {
+            /**
+             * Format: date-time
+             * @description When the Invitation was created.
+             */
+            created_at: string;
+            /** @description The suggested display name, if one was given. */
+            display_name?: string;
+            /** @description The invited address, as the Invitation list shows it. */
+            email: string;
+            /**
+             * Format: date-time
+             * @description When the Invitation stops being usable.
+             */
+            expires_at: string;
+            id: components["schemas"]["ID"];
+            matched?: components["schemas"]["SearchMatched"];
+            /**
+             * @description What accepting the Invitation does.
+             * @enum {string}
+             */
+            purpose: "student_class" | "teacher_academic_unit" | "academic_unit_role" | "institution_role";
+            /** @description Where the Invitation is for. The scope's display name is not included. */
+            scope: components["schemas"]["ScopeRef"];
+            /**
+             * @description Where the Invitation stands.
+             * @enum {string}
+             */
+            state: "pending" | "accepted" | "revoked" | "expired" | "superseded";
+            /**
+             * @description Always `invitation`. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "invitation";
+        };
         /** @description One search match, discriminated by type. */
-        SearchItem: components["schemas"]["SearchExamItem"] | components["schemas"]["SearchClassItem"] | components["schemas"]["SearchUserItem"];
-        /** @description Up to `limit` matches of each requested type, grouped by type. Search never continues, so `next_cursor` is always omitted. */
+        SearchItem: components["schemas"]["SearchUserItem"] | components["schemas"]["SearchClassItem"] | components["schemas"]["SearchAcademicUnitItem"] | components["schemas"]["SearchProgrammeItem"] | components["schemas"]["SearchProgrammeLevelItem"] | components["schemas"]["SearchAcademicPeriodItem"] | components["schemas"]["SearchRoleItem"] | components["schemas"]["SearchInvitationItem"] | components["schemas"]["SearchOnboardingImportItem"] | components["schemas"]["SearchExamItem"];
+        /** @description The field that matched, so a row can show it, such as `name`, `display_name`, `username`, `email`, `file_name` or `title`. A close spelling names the field it was closest to. Always present in search results; absent from recent items. */
+        SearchMatched: string;
+        /** @description An unexpired CSV onboarding import the caller may list, matched by its file name. */
+        SearchOnboardingImportItem: {
+            /**
+             * Format: date-time
+             * @description When the import was uploaded.
+             */
+            created_at: string;
+            /** @description The uploaded file's name. */
+            file_name: string;
+            id: components["schemas"]["ID"];
+            matched?: components["schemas"]["SearchMatched"];
+            /**
+             * @description What kind of import this is.
+             * @enum {string}
+             */
+            mode: "student_class" | "teacher_academic_unit" | "institution";
+            /**
+             * @description Progress of the import.
+             * @enum {string}
+             */
+            state: "uploading" | "parsing" | "preview_ready" | "executing" | "completed" | "completed_with_errors" | "canceled" | "failed";
+            /**
+             * @description Always `onboarding_import`. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "onboarding_import";
+        };
+        /** @description An unarchived Programme within the caller's programme.view scope. */
+        SearchProgrammeItem: {
+            /** @description The Academic Unit that owns the Programme. */
+            academic_unit_id: components["schemas"]["ID"];
+            /** @description That Academic Unit's display name. */
+            academic_unit_name: string;
+            /** @description The name shown to people. */
+            display_name: string;
+            id: components["schemas"]["ID"];
+            matched?: components["schemas"]["SearchMatched"];
+            /** @description The short name. */
+            name: string;
+            /**
+             * @description Always `programme`. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "programme";
+        };
+        /** @description An unarchived Programme Level within the caller's programme_level.view scope. */
+        SearchProgrammeLevelItem: {
+            /** @description The name shown to people. */
+            display_name: string;
+            id: components["schemas"]["ID"];
+            matched?: components["schemas"]["SearchMatched"];
+            /** @description The short name. */
+            name: string;
+            /** @description The Programme the level belongs to. */
+            programme_id: components["schemas"]["ID"];
+            /** @description That Programme's display name. */
+            programme_name: string;
+            /**
+             * @description Always `programme_level`. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "programme_level";
+        };
+        /** @description Up to 40 matches, best first. Search never continues, so `next_cursor` is always omitted. */
         SearchResponse: {
-            /** @description The matches, Exams first, then Classes, then Users. */
+            /** @description The matches, best first, then by name. */
             items: components["schemas"]["SearchItem"][];
             /** @description Never present. Search does not continue past its single page. */
             next_cursor?: components["schemas"]["NextCursor"];
+            /** @description True when a type took too long and was left out of `items`. */
+            partial: boolean;
+        };
+        /** @description An unarchived Role, for a caller holding role.view across the Institution. */
+        SearchRoleItem: {
+            /** @description True for a Role Proctor ships with. */
+            built_in: boolean;
+            /** @description The name shown to people. */
+            display_name: string;
+            /** @description The kinds of scope a Role Binding of this Role can name. */
+            grantable_scope_types: ("institution" | "academic_unit" | "class")[];
+            id: components["schemas"]["ID"];
+            matched?: components["schemas"]["SearchMatched"];
+            /** @description The short name. */
+            name: string;
+            /**
+             * @description Always `role`. (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "role";
         };
         /**
          * @description The kind of search result.
          * @enum {string}
          */
-        SearchType: "exam" | "class" | "user";
-        /** @description A User visible in the caller's User directory. The email address is never included. */
+        SearchType: "user" | "class" | "academic_unit" | "programme" | "programme_level" | "academic_period" | "role" | "invitation" | "onboarding_import" | "exam";
+        /** @description A User visible in the caller's User directory, with what its directory row shows. The email address is never included. */
         SearchUserItem: {
+            /** @description The User's visible current Academic Units, by name. */
+            academic_units: components["schemas"]["UserDirectoryAcademicUnit"][];
+            /** @description How many more visible Academic Units there are. */
+            academic_units_more: number;
+            /** @description The User's current affiliations, as the directory row shows them. */
+            affiliations: components["schemas"]["AffiliationKind"][];
+            /** @description How many more affiliations there are. */
+            affiliations_more: number;
+            /** @description True for a disabled account, which only an Institution-wide directory shows. Disabled Users rank after enabled ones. */
+            disabled: boolean;
             /** @description The User's name as shown to people. */
             display_name: string;
-            /** @description The User identifier. */
             id: components["schemas"]["ID"];
+            matched?: components["schemas"]["SearchMatched"];
             /**
-             * @description Always `user` for a User match. (enum property replaced by openapi-typescript)
+             * @description Always `user`. (enum property replaced by openapi-typescript)
              * @enum {string}
              */
             type: "user";
@@ -19367,17 +19714,68 @@ export interface components {
                  *       "no_op_rows": 0,
                  *       "operation": "user.disable",
                  *       "preview_job_id": "dpbj4ddm3hw8fkicm7nuazihkg",
+                 *       "processed_rows": 0,
                  *       "revision": 1,
                  *       "scope_id": "ybndrfg8ejkmcpqxot1uwisza3",
                  *       "scope_type": "institution",
                  *       "skipped_rows": 0,
                  *       "state": "parsing",
                  *       "succeeded_rows": 0,
+                 *       "to_process": 0,
                  *       "total_rows": 0,
                  *       "updated_at": "2026-09-01T09:00:00Z"
                  *     }
                  */
                 "application/json": components["schemas"]["AcademicAdministrationPreviewResponse"];
+            };
+        };
+        /** @description One page of your own academic administration previews, newest first. */
+        AcademicAdministrationPreviewListOK: {
+            headers: {
+                "Cache-Control": components["headers"]["NoStore"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "items": [
+                 *         {
+                 *           "created_at": "2026-09-01T09:00:00Z",
+                 *           "execution_job_id": "kq3hx8sd5mwz9yb7fjtc1ue4ra",
+                 *           "expires_at": "2026-09-08T09:00:00Z",
+                 *           "failed_rows": 1,
+                 *           "filter": {
+                 *             "affiliation": [
+                 *               "student"
+                 *             ],
+                 *             "never_signed_in": true
+                 *           },
+                 *           "id": "yu7twx6xxb4udbc94foq5zq9ni",
+                 *           "no_op_rows": 3,
+                 *           "operation": "user.disable",
+                 *           "preview_digest": "3946ca64ff78d93ca61090a437cbb6b3d2ca0d488f5f9ccf3059608368b27693",
+                 *           "preview_expires_at": "2026-09-01T09:15:06Z",
+                 *           "preview_job_id": "dpbj4ddm3hw8fkicm7nuazihkg",
+                 *           "processed_rows": 19,
+                 *           "revision": 23,
+                 *           "scope_id": "ybndrfg8ejkmcpqxot1uwisza3",
+                 *           "scope_type": "institution",
+                 *           "skipped_rows": 1,
+                 *           "started_at": "2026-09-01T09:02:00Z",
+                 *           "state": "executing",
+                 *           "succeeded_rows": 18,
+                 *           "to_process": 41,
+                 *           "total_rows": 45,
+                 *           "updated_at": "2026-09-01T09:02:09Z"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": {
+                    /** @description The previews on this page. None carries `summary`. */
+                    items: components["schemas"]["AcademicAdministrationPreviewResponse"][];
+                    next_cursor?: components["schemas"]["NextCursor"];
+                };
             };
         };
         /** @description Your academic administration preview. */
@@ -19404,6 +19802,7 @@ export interface components {
                  *       "preview_digest": "3946ca64ff78d93ca61090a437cbb6b3d2ca0d488f5f9ccf3059608368b27693",
                  *       "preview_expires_at": "2026-09-01T09:15:06Z",
                  *       "preview_job_id": "dpbj4ddm3hw8fkicm7nuazihkg",
+                 *       "processed_rows": 0,
                  *       "revision": 2,
                  *       "scope_id": "ybndrfg8ejkmcpqxot1uwisza3",
                  *       "scope_type": "institution",
@@ -19411,6 +19810,8 @@ export interface components {
                  *       "state": "preview_ready",
                  *       "succeeded_rows": 0,
                  *       "summary": {
+                 *         "failed": 0,
+                 *         "failure_reasons": [],
                  *         "no_op": 3,
                  *         "skip_reasons": [
                  *           {
@@ -19421,6 +19822,7 @@ export interface components {
                  *         "skipped": 1,
                  *         "will_change": 41
                  *       },
+                 *       "to_process": 0,
                  *       "total_rows": 45,
                  *       "updated_at": "2026-09-01T09:00:06Z"
                  *     }
@@ -19956,6 +20358,34 @@ export interface components {
                  *     }
                  */
                 "application/json": components["schemas"]["AffiliationListResponse"];
+            };
+        };
+        /** @description Each requested item with the actions the caller may take on it now, in request order. */
+        AllowedActionsOK: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "items": [
+                 *         {
+                 *           "actions": [
+                 *             "user.disable",
+                 *             "role_binding.create"
+                 *           ],
+                 *           "id": "dfa1x1n7mkthyoziwxnupsmyia",
+                 *           "type": "user"
+                 *         },
+                 *         {
+                 *           "actions": [],
+                 *           "id": "6xoche483hwrx5rpu8jzjoe7qg",
+                 *           "type": "class"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["AllowedActionsResponse"];
             };
         };
         /** @description The models the provider serves. */
@@ -24912,7 +25342,8 @@ export interface components {
                  *       "recovery_codes_generated_at": "2026-03-14T10:22:00Z",
                  *       "recovery_codes_remaining": 8,
                  *       "recovery_codes_total": 10,
-                 *       "service_enabled": true
+                 *       "service_enabled": true,
+                 *       "user_id": "wj3drgzdpnf54rxf5d8qd3dqne"
                  *     }
                  */
                 "application/json": components["schemas"]["MFAStatusResponse"];
@@ -26060,7 +26491,7 @@ export interface components {
                  *         "id": "wj3drgzdpnf54rxf5d8qd3dqne",
                  *         "name": "northbridge"
                  *       },
-                 *       "password_minimum_length": 12,
+                 *       "password_minimum_length": 15,
                  *       "policy_revision": 4,
                  *       "providers": [
                  *         {
@@ -26073,6 +26504,33 @@ export interface components {
                  *     }
                  */
                 "application/json": components["schemas"]["PublicAccessDiscoveryResponse"];
+            };
+        };
+        /** @description The caller's recent items that they can still see, newest first. */
+        RecentItemsOK: {
+            headers: {
+                "Cache-Control": components["headers"]["PrivateNoStore"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "items": [
+                 *         {
+                 *           "academic_period_id": "3wnfd4i1gjfbixbbg7ukw3otwc",
+                 *           "academic_period_name": "2026–2027",
+                 *           "display_name": "Data Structures",
+                 *           "id": "6xoche483hwrx5rpu8jzjoe7qg",
+                 *           "name": "cs-204",
+                 *           "programme_level_id": "9t1ofmxgzpbbjqyc7ipcjkfwke",
+                 *           "programme_level_name": "Year 2",
+                 *           "programme_name": "Computer Science",
+                 *           "type": "class"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["RecentItemsResponse"];
             };
         };
         /** @description The cleanup control and the policy revision it approves. */
@@ -26650,7 +27108,7 @@ export interface components {
                 "application/json": components["schemas"]["ScreenClipUploadResponse"];
             };
         };
-        /** @description Matches of each requested type that the caller could see in that type's own list. */
+        /** @description The best matches across the requested types that the caller could see in each type's own list. */
         SearchOK: {
             headers: {
                 [name: string]: unknown;
@@ -26660,27 +27118,53 @@ export interface components {
                  * @example {
                  *       "items": [
                  *         {
-                 *           "academic_unit_id": "14j8umgczgrdp95w77zuxmxfu9",
-                 *           "id": "nybc6xhg593upqice3sdeyro5k",
-                 *           "title": "Algorithms midterm",
-                 *           "type": "exam"
-                 *         },
-                 *         {
+                 *           "academic_period_id": "sjebyge5cpbop1xwo4eds74ejb",
+                 *           "academic_period_name": "2026-2027",
                  *           "display_name": "Algorithms, group A",
                  *           "id": "6xoche483hwrx5rpu8jzjoe7qg",
+                 *           "matched": "name",
+                 *           "name": "cs-204",
                  *           "programme_level_id": "p6y6sf8ac6m5if373fkkebj7j6",
+                 *           "programme_level_name": "Year 2",
+                 *           "programme_name": "BSc Computing",
                  *           "type": "class"
                  *         },
                  *         {
+                 *           "academic_units": [
+                 *             {
+                 *               "id": "14j8umgczgrdp95w77zuxmxfu9",
+                 *               "name": "Computing"
+                 *             }
+                 *           ],
+                 *           "academic_units_more": 0,
+                 *           "affiliations": [
+                 *             "student"
+                 *           ],
+                 *           "affiliations_more": 0,
+                 *           "disabled": false,
                  *           "display_name": "Ada Example",
                  *           "id": "dfa1x1n7mkthyoziwxnupsmyia",
+                 *           "matched": "display_name",
                  *           "type": "user",
                  *           "username": "ada.example"
                  *         }
-                 *       ]
+                 *       ],
+                 *       "partial": false
                  *     }
                  */
                 "application/json": components["schemas"]["SearchResponse"];
+            };
+        };
+        /** @description The caller searched faster than 10 times a second, beyond a burst of 20, on this server. */
+        SearchRateLimited: {
+            headers: {
+                "Cache-Control": components["headers"]["NoStore"];
+                /** @description Always 1. Wait at least this many seconds before searching again. */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetails"];
             };
         };
         /** @description The exact retained active security receipt and frozen configuration for its owning registered Desktop Session. */
@@ -27472,6 +27956,10 @@ export interface components {
         Unauthorized: {
             headers: {
                 "Cache-Control": components["headers"]["NoStore"];
+                /** @description The server nonce for a new DPoP proof when challenged with use_dpop_nonce. */
+                "DPoP-Nonce"?: string;
+                /** @description The available credential schemes or a challenge to renew a DPoP proof. */
+                "WWW-Authenticate": string;
                 [name: string]: unknown;
             };
             content: {
@@ -27553,6 +28041,8 @@ export interface components {
         /** @description User profile collection */
         UserProfileListOK: {
             headers: {
+                /** @description Whether the caller has institution-wide user directory visibility and may use the corresponding directory filters and sort order. */
+                "Proctor-Directory-Institution-Wide"?: boolean;
                 [name: string]: unknown;
             };
             content: {
@@ -29624,6 +30114,31 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    listAcademicAdministrationPreviews: {
+        parameters: {
+            query?: {
+                /** @description Return only previews in these states. Repeat the parameter to select several; omit it for all. */
+                state?: ("parsing" | "preview_ready" | "executing" | "completed" | "completed_with_errors" | "canceled" | "failed")[];
+                /** @description Maximum number of items to return in this page. */
+                limit?: components["parameters"]["PageLimit"];
+                /** @description The `next_cursor` from the previous page, sent back exactly as received. Omit it to get the first page. */
+                cursor?: components["parameters"]["PageCursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["AcademicAdministrationPreviewListOK"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     createAcademicAdministrationPreview: {
         parameters: {
             query?: never;
@@ -29717,9 +30232,9 @@ export interface operations {
         parameters: {
             query: {
                 /** @description The group of rows to list. */
-                group: "will_change" | "no_op" | "skipped";
-                /** @description Only with `group=skipped`. List only the rows skipped for this reason. */
-                reason?: components["schemas"]["AcademicAdministrationPreviewSkipReason"];
+                group: "will_change" | "no_op" | "skipped" | "failed";
+                /** @description Only with `group=skipped` or `group=failed`. List only the rows skipped for this reason, or the rows that failed with this code. */
+                reason?: string | components["schemas"]["AcademicAdministrationPreviewSkipReason"] | components["schemas"]["OnboardingImportRowCode"];
                 /** @description Maximum number of items to return in this page. */
                 limit?: components["parameters"]["PageLimit"];
                 /** @description The `next_cursor` from the previous page, sent back exactly as received. Omit it to get the first page. */
@@ -30403,6 +30918,43 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listAllowedActions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The items to answer for, at most 20, each named by type and identifier. */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "items": [
+                 *         {
+                 *           "id": "dfa1x1n7mkthyoziwxnupsmyia",
+                 *           "type": "user"
+                 *         },
+                 *         {
+                 *           "id": "6xoche483hwrx5rpu8jzjoe7qg",
+                 *           "type": "class"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["AllowedActionsRequest"];
+            };
+        };
+        responses: {
+            200: components["responses"]["AllowedActionsOK"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -31187,6 +31739,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["ExternalSecondFactorContextOK"];
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             410: components["responses"]["Gone"];
             502: components["responses"]["BadGateway"];
@@ -31576,6 +32129,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["InstallationStatusOK"];
+            400: components["responses"]["BadRequest"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -31907,6 +32461,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["PublicAccessDiscoveryOK"];
+            400: components["responses"]["BadRequest"];
             409: components["responses"]["Conflict"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -38156,11 +38711,11 @@ export interface operations {
     searchAccessible: {
         parameters: {
             query: {
-                /** @description The text to find, 2 to 100 characters after surrounding spaces are removed. It is matched literally, ignoring case. */
+                /** @description The text to find: 2 to 100 characters after surrounding spaces are removed, holding 1 to 8 words. Anything but a letter or digit separates words. */
                 q: string;
-                /** @description The result types to search, repeated once per type, such as `types=exam&types=user`. Leave it out to search every type. A type may appear only once. */
+                /** @description The result types to search, repeated once per type, such as `types=class&types=user`. Leave it out to search every type but `exam`. A type may appear only once. */
                 types?: components["schemas"]["SearchType"][];
-                /** @description The most items to return for each type. */
+                /** @description The most items to take from each type before the types are merged. */
                 limit?: number;
                 /** @description Not accepted. Search returns a single page and never issues `next_cursor`, so any cursor is rejected with `request.invalid`. */
                 cursor?: string;
@@ -38176,6 +38731,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["SearchRateLimited"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -39619,6 +40175,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["BuildInfoOK"];
+            400: components["responses"]["BadRequest"];
         };
     };
     searchUsers: {
@@ -40061,6 +40618,78 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    listOwnRecentItems: {
+        parameters: {
+            query?: {
+                /** @description The most items to return. */
+                limit?: number;
+                /** @description Not accepted. The list is a single page and never issues `next_cursor`, so any cursor is rejected with `request.invalid`. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["RecentItemsOK"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    clearOwnRecentItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller has no recent items. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    openOwnRecentItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The item's type. */
+                type: components["schemas"]["RecentItemType"];
+                /** @description The item's identifier. */
+                id: components["schemas"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The item is first among the caller's recent items. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     listRetentionNotices: {
         parameters: {
             query?: {
@@ -40335,6 +40964,44 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listUserProfilePictures: {
+        parameters: {
+            query: {
+                /** @description Repeat for each User ID, at most once per User. */
+                user_id: components["schemas"]["ID"][];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A lookup of authorized profile pictures by User ID */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        pictures: {
+                            [key: string]: {
+                                /** @description Base64-encoded picture bytes. */
+                                content: string;
+                                /**
+                                 * @description image/jpeg for a custom picture, image/svg+xml for the default.
+                                 * @enum {string}
+                                 */
+                                media_type: "image/jpeg" | "image/svg+xml";
+                            };
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };
@@ -40777,6 +41444,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["HealthOK"];
+            400: components["responses"]["BadRequest"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };
@@ -40790,6 +41458,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["HealthOK"];
+            400: components["responses"]["BadRequest"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };

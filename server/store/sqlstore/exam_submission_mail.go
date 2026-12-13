@@ -62,11 +62,29 @@ func validateExamSubmissionReceiptMail(
 	return payloadKeyID, nil
 }
 
-func insertExamSubmissionReceiptMail(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	prepared *store.PreparedMail,
-	payloadKeyID string,
-) error {
-	return insertRecoveryMail(ctx, tx, prepared.Occurrence, prepared.Delivery, prepared.Job, payloadKeyID)
+type submissionReceiptMail struct {
+	store.PreparedMail
+	payloadKeyID string
+}
+
+func (m *submissionReceiptMail) suppress() error {
+	delivery, err := m.Delivery.Suppress(model.MailDeliveryDisabledCode, m.Delivery.CreatedAt)
+	if err != nil {
+		return err
+	}
+	// Suppression is the initial persisted state of this delivery.
+	delivery.Revision = 1
+	job, err := m.Job.RequestCancellation(delivery.CreatedAt)
+	if err != nil {
+		return err
+	}
+	if err = validateRecoveryMail(m.Occurrence, delivery, job); err != nil {
+		return err
+	}
+	m.Delivery, m.Job, m.payloadKeyID = delivery, job, ""
+	return nil
+}
+
+func (m *submissionReceiptMail) insert(ctx context.Context, tx *sqlxTxWrapper) error {
+	return insertRecoveryMail(ctx, tx, m.Occurrence, m.Delivery, m.Job, m.payloadKeyID)
 }

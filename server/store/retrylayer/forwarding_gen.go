@@ -155,6 +155,10 @@ type retryStores struct {
 	servingNodeLeaseOnce           sync.Once
 	commandOutcome                 store.CommandOutcomeStore
 	commandOutcomeOnce             sync.Once
+	search                         store.SearchStore
+	searchOnce                     sync.Once
+	recentItem                     store.RecentItemStore
+	recentItemOnce                 sync.Once
 }
 
 type institutionStore struct {
@@ -494,6 +498,16 @@ type servingNodeLeaseStore struct {
 
 type commandOutcomeStore struct {
 	store.CommandOutcomeStore
+	layer *Layer
+}
+
+type searchStore struct {
+	store.SearchStore
+	layer *Layer
+}
+
+type recentItemStore struct {
+	store.RecentItemStore
 	layer *Layer
 }
 
@@ -1175,6 +1189,26 @@ func (l *Layer) CommandOutcome() store.CommandOutcomeStore {
 		}
 	})
 	return l.stores.commandOutcome
+}
+
+func (l *Layer) Search() store.SearchStore {
+	l.stores.searchOnce.Do(func() {
+		next := l.Store.Search()
+		if next != nil {
+			l.stores.search = &searchStore{SearchStore: next, layer: l}
+		}
+	})
+	return l.stores.search
+}
+
+func (l *Layer) RecentItem() store.RecentItemStore {
+	l.stores.recentItemOnce.Do(func() {
+		next := l.Store.RecentItem()
+		if next != nil {
+			l.stores.recentItem = &recentItemStore{RecentItemStore: next, layer: l}
+		}
+	})
+	return l.stores.recentItem
 }
 
 func (l *Layer) Ping(ctx context.Context) error {
@@ -2476,6 +2510,12 @@ func (s *roleBindingStore) CountHoldersByRoles(ctx context.Context, arg1 store.R
 	})
 }
 
+func (s *roleBindingStore) ListCurrentGrants(ctx context.Context, arg1 model.UserID, arg2 store.RoleGrantQuery) ([]*model.RoleBinding, error) {
+	return retryCall1(ctx, s.layer, func() ([]*model.RoleBinding, error) {
+		return s.RoleBindingStore.ListCurrentGrants(ctx, arg1, arg2)
+	})
+}
+
 func (s *roleBindingStore) ListActiveByUser(ctx context.Context, arg1 model.UserID, arg2 time.Time) ([]*model.RoleBinding, error) {
 	return retryCall1(ctx, s.layer, func() ([]*model.RoleBinding, error) {
 		return s.RoleBindingStore.ListActiveByUser(ctx, arg1, arg2)
@@ -2608,6 +2648,12 @@ func (s *servingNodeLeaseStore) Delete(ctx context.Context, arg1 *store.ServingN
 	})
 }
 
+func (s *recentItemStore) List(ctx context.Context, userID model.UserID) ([]store.RecentItem, error) {
+	return retryCall1(ctx, s.layer, func() ([]store.RecentItem, error) {
+		return s.RecentItemStore.List(ctx, userID)
+	})
+}
+
 var (
 	_ store.Store                           = (*Layer)(nil)
 	_ store.InstitutionStore                = (*institutionStore)(nil)
@@ -2678,4 +2724,6 @@ var (
 	_ store.ClusterDiscoveryStore           = (*clusterDiscoveryStore)(nil)
 	_ store.ServingNodeLeaseStore           = (*servingNodeLeaseStore)(nil)
 	_ store.CommandOutcomeStore             = (*commandOutcomeStore)(nil)
+	_ store.SearchStore                     = (*searchStore)(nil)
+	_ store.RecentItemStore                 = (*recentItemStore)(nil)
 )

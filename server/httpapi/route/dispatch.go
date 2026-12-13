@@ -134,7 +134,7 @@ func (a *API) operationHandler(
 		}
 
 		if result.noContent {
-			if result.status == http.StatusNoContent {
+			if writer.Header().Get("Cache-Control") == "" {
 				writer.Header().Set("Cache-Control", "no-store")
 			}
 

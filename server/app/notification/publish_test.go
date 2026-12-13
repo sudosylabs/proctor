@@ -95,6 +95,9 @@ func (f *fakeInbox) Publish(_ context.Context, publication *store.NotificationPu
 
 func (f *fakeInbox) Resolve(_ context.Context, group string) (*store.NotificationChange, error) {
 	f.resolved = append(f.resolved, group)
+	if f.resolveErr != nil {
+		return nil, f.resolveErr
+	}
 	return &store.NotificationChange{}, nil
 }
 

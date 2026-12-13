@@ -600,12 +600,19 @@ func evaluateSearchItemAgreement(violations []openAPIAgreementViolation, documen
 		kind string
 		dto  reflect.Type
 	}{
-		{"exam", reflect.TypeOf(searchExamItemResponse{})},
-		{"class", reflect.TypeOf(searchClassItemResponse{})},
 		{"user", reflect.TypeOf(searchUserItemResponse{})},
+		{"class", reflect.TypeOf(searchClassItemResponse{})},
+		{"academic_unit", reflect.TypeOf(searchAcademicUnitItemResponse{})},
+		{"programme", reflect.TypeOf(searchProgrammeItemResponse{})},
+		{"programme_level", reflect.TypeOf(searchProgrammeLevelItemResponse{})},
+		{"academic_period", reflect.TypeOf(searchAcademicPeriodItemResponse{})},
+		{"role", reflect.TypeOf(searchRoleItemResponse{})},
+		{"invitation", reflect.TypeOf(searchInvitationItemResponse{})},
+		{"onboarding_import", reflect.TypeOf(searchOnboardingImportItemResponse{})},
+		{"exam", reflect.TypeOf(searchExamItemResponse{})},
 	}
 	if len(shape.OneOf) != len(variants) {
-		return appendAgreementViolation(violations, target, "oneOf", "must describe the three closed search item variants")
+		return appendAgreementViolation(violations, target, "oneOf", "must describe every closed search item variant")
 	}
 	for i, variant := range variants {
 		branch := shape.OneOf[i]

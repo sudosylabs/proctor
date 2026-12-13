@@ -10,6 +10,7 @@ package onboarding
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"github.com/sudosylabs/proctor/server/app/academic"
 	"github.com/sudosylabs/proctor/server/app/access"
@@ -38,6 +39,7 @@ func (s *Service) executeImport(ctx context.Context, id model.OnboardingImportID
 
 	actorInvocation := invocation.New(current.Principal, model.RequestMetadata{})
 	after, processed := startAfter, 0
+	var announcedAt time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -118,6 +120,9 @@ func (s *Service) executeImport(ctx context.Context, id model.OnboardingImportID
 					return err
 				}
 			}
+			if current.Mode == model.OnboardingImportAcademicAdministrationFilter {
+				announcedAt = s.announceCreatorProgress(ctx, id, announcedAt)
+			}
 		}
 
 		if !page.More {
@@ -125,6 +130,29 @@ func (s *Service) executeImport(ctx context.Context, id model.OnboardingImportID
 			return err
 		}
 	}
+}
+
+// creatorProgressInterval bounds how often a running filter preview tells
+// its creator how far it has come. The job runs on one node at a time, so a
+// local clock is the whole throttle; a job that moves after a crash may send
+// one extra event.
+const creatorProgressInterval = time.Second
+
+// announceCreatorProgress publishes the preview's counts when the interval
+// since the last announcement has passed, and returns when it last
+// announced. A failed read is reported and retried at the next row.
+func (s *Service) announceCreatorProgress(ctx context.Context, id model.OnboardingImportID, announcedAt time.Time) time.Time {
+	now := s.now()
+	if !announcedAt.IsZero() && now.Sub(announcedAt) < creatorProgressInterval {
+		return announcedAt
+	}
+	value, err := s.getStoredOnboardingImport(ctx, id)
+	if err != nil {
+		s.publisher.Report(ctx, "onboarding_import.changed", err)
+		return announcedAt
+	}
+	s.publishCreatorImportChanged(ctx, value)
+	return now
 }
 
 // executeImportRow takes a nil guard except for a filter preview.

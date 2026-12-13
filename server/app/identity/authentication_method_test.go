@@ -119,11 +119,11 @@ func TestPasswordChangeAppliesThePolicyBeforeWork(t *testing.T) {
 	principal.AuthenticationStrength = model.AuthenticationMultiFactor
 	principal.MFACompletedAt = model.OptionalTimeFrom(now)
 	for password, code := range map[string]string{
-		"marie.curie-forever":   "authentication.password.identity_invalid",
-		"football1234":          "authentication.password.common_invalid",
-		"aaaaaaaaaaaaaaaa":      "authentication.password.pattern_invalid",
-		"short-pw":              "authentication.password.invalid",
-		"MarieCurieLab-Paris-1": "authentication.password.identity_invalid",
+		"marie..curie...!":  "authentication.password.identity_invalid",
+		"football12345678":  "authentication.password.common_invalid",
+		"aaaaaaaaaaaaaaaa":  "authentication.password.pattern_invalid",
+		"short-pw":          "authentication.password.invalid",
+		"MARIE@example.edu": "authentication.password.identity_invalid",
 	} {
 		t.Run(password, func(t *testing.T) {
 			err := service.ChangePassword(context.Background(), invocation.New(principal, model.RequestMetadata{}), ChangePasswordCommand{Password: password})

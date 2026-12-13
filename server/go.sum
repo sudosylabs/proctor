@@ -303,6 +303,8 @@ github.com/sudosylabs/proctor/packages/mail v0.0.0-20261212035633-303db15b7696 h
 github.com/sudosylabs/proctor/packages/mail v0.0.0-20261212035633-303db15b7696/go.mod h1:O6qbNzde5KcbziuKC1vBC3UFiq1bSWLTtk+CjktSzZg=
 github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261212035633-303db15b7696 h1:zqXGhEvUJLfKEyLJMZ5TLWEdHLXoObbgVgqHsRNP7o0=
 github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261212035633-303db15b7696/go.mod h1:yO1bFNEJDdKEMkWmYtKaEG0JlWzJ1MltA2CUtKArFlE=
+github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261212150919-739255853021 h1:qFLyvzmqWdmR6YR8BzZ8Cx5mOuAJB5zPHnOoG2rgzgM=
+github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261212150919-739255853021/go.mod h1:XrJ8hXhEvwRFBPWl8cZORbCgIKVdE85VpthLI45co9w=
 github.com/tarm/serial v0.0.0-20180830185346-98f6abe2eb07/go.mod h1:kDXzergiv9cbyO7IOYJZWg1U88JhDg3PB6klq9Hg2pA=
 github.com/tinylib/msgp v1.6.4 h1:mOwYbyYDLPj35mkA2BjjYejgJk9BuHxDdvRnb6v2ZcQ=
 github.com/tinylib/msgp v1.6.4/go.mod h1:RSp0LW9oSxFut3KzESt5Voq4GVWyS+PSulT77roAqEA=
@@ -460,6 +462,8 @@ google.golang.org/genproto v0.0.0-20180831171423-11092d34479b/go.mod h1:JiN7NxoA
 google.golang.org/genproto v0.0.0-20181029155118-b69ba1387ce2/go.mod h1:JiN7NxoALGmiZfu7CAH4rXhgtRTLTxftemlI0sWmxmc=
 google.golang.org/genproto v0.0.0-20181202183823-bd91e49a0898/go.mod h1:7Ep/1NZk928CDR8SjdVbjWNpdIf6nzjE3BTgJDr2Atg=
 google.golang.org/genproto v0.0.0-20190306203927-b5d61aea6440/go.mod h1:VzzqZJRnGkLBvHegQrXjBqPurQTc5/KpmUdxsrq26oE=
+google.golang.org/genproto v0.0.0-20261202194610-22e8acf14972 h1:sE+hv/SASoJEoPdlW35McooleF31yjnELtPSgERUGqk=
+google.golang.org/genproto v0.0.0-20261202194610-22e8acf14972/go.mod h1:RF3d8dPKMdeJk9wrexomJ0hZLM8jzPBwtXbdhCH+FW0=
 google.golang.org/genproto/googleapis/api v0.0.0-20261202194610-22e8acf14972 h1:gCcQH4NWwNzKNSZECKA7HFLmPqPzLjpi1wdn/9jHybE=
 google.golang.org/genproto/googleapis/api v0.0.0-20261202194610-22e8acf14972/go.mod h1:T2EZt+uhefg9Jhmovc6NLhtwf6cJnFAk1UDcWG5zS9k=
 google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972 h1:+HvG6t+1Owr+0YLuHo6vnpgP1MvAqlpovMQ2QIMKNsg=

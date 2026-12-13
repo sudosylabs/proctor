@@ -360,7 +360,7 @@ components:
       schema:
         type: integer
         minimum: 1
-        maximum: 64
+        maximum: 56
   requestBodies:
     OpenCandidateTerminal:
       required: true

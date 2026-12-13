@@ -30,7 +30,12 @@ const TerminalTagPrefix = "terminal:"
 // MaxTerminalOpens bounds how many terminals one machine opens over its
 // life. Tags are never reused on a machine, so a terminal's input offsets,
 // and the input evidence numbered by them, belong to exactly one process.
-const MaxTerminalOpens = 64
+//
+// Finished terminals stay on the machine, which keeps at most
+// execenv.MaxRetainedProcesses (64) processes. The rest leaves room for the
+// assistant: at most three of its processes run at once, and finished ones
+// wait for release.
+const MaxTerminalOpens = 56
 
 // DefaultTerminalWindow is a new terminal's size when the client names none.
 var DefaultTerminalWindow = Window{Cols: 80, Rows: 24}

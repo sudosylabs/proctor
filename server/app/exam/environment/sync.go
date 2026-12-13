@@ -294,8 +294,8 @@ func (o *owner) sync(ctx context.Context, settling bool) error {
 			return err
 		}
 	}
-	if o.harvested > 0 {
-		if err := o.machine.AcknowledgeObservations(ctx, o.fence, o.harvested); err != nil {
+	if through := o.acknowledgeable(); through > 0 {
+		if err := o.machine.AcknowledgeObservations(ctx, o.fence, through); err != nil {
 			return o.machineError(err)
 		}
 	}
@@ -308,6 +308,21 @@ func (o *owner) sync(ctx context.Context, settling bool) error {
 		return errProjectionConflict
 	}
 	return nil
+}
+
+// acknowledgeable is the last harvested observation the machine may
+// forget. It stops short of the first one whose echo is still to be
+// projected: a refused projection leaves echoes for a later round, which
+// may need the guest's exact bytes, and acknowledging an observation
+// releases its content for good.
+func (o *owner) acknowledgeable() uint64 {
+	through := o.harvested
+	for _, known := range o.echoes {
+		if known.content != nil && known.observation > 0 && known.observation <= through {
+			through = known.observation - 1
+		}
+	}
+	return through
 }
 
 // diverging handles a projection the guest's own changes refuse. The next

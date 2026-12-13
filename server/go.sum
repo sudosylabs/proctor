@@ -293,6 +293,10 @@ github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWD
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 github.com/sudosylabs/execenv v0.9.1 h1:fZBz8R+gAqE0CVLnG9OU5GVSpAbILwqc+RIeGUrHlCs=
 github.com/sudosylabs/execenv v0.9.1/go.mod h1:GjUNpTShtPpcNPVaYOEpQg1meAkpYBitr+5t/weXGcE=
+github.com/sudosylabs/execenv v0.10.0 h1:XknN7jp+mUq28qL47XcOA3PfrSffJLKLzz3Mb0diW/E=
+github.com/sudosylabs/execenv v0.10.0/go.mod h1:V8Y3klqFfzoeDTJFvZNt4PC2hfUff7rcn5dxIFJ2jrg=
+github.com/sudosylabs/execenv v0.10.1 h1:nKs3m+0b8ImLML/u1K76nCEoFQ4M+BCOn9j3S8NL8Uw=
+github.com/sudosylabs/execenv v0.10.1/go.mod h1:V8Y3klqFfzoeDTJFvZNt4PC2hfUff7rcn5dxIFJ2jrg=
 github.com/sudosylabs/proctor/packages/cache v0.0.0-20261212035633-303db15b7696 h1:oToLAw5b+atljWGpZlaSKDeRc2yphpT8dVylz9w6U3o=
 github.com/sudosylabs/proctor/packages/cache v0.0.0-20261212035633-303db15b7696/go.mod h1:jxY4erhLvYUFvXvgHwXN2DUU5YBxwfftt2s7OO2HwRM=
 github.com/sudosylabs/proctor/packages/mail v0.0.0-20261212035633-303db15b7696 h1:d+9GN4KAWi2SfnBMmwTq4SyklNDKP9Po/DA7oty/LW8=

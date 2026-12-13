@@ -34,6 +34,9 @@ you change anything on this page.
 Proctor checks the shape of the URL and the limits. It doesn't connect to
 PostgreSQL to check them. Put the TLS and credential options your deployment
 needs in the query part of the data source.
+Proctor sets every connection's time zone to UTC and turns PostgreSQL's
+JIT compilation off, whatever the data source names. Its queries are short,
+and compiling them would cost more than it saves.
 
 Each node holds up to `MaxOpenConnections + ControlConnections + 2`
 connections. In addition to both pools, each node listens for queued Jobs

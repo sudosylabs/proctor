@@ -199,7 +199,10 @@ func TestTerminalsOverAnExecutionHost(t *testing.T) {
 	}, eventually, tick, "the child process is attributed to terminal:1 and keeps its own empty tag")
 
 	// The candidate's input is recorded, once, numbered by its offset.
+	// Close stores what is still pending; a flush already under way lands
+	// on its own.
 	session.Close(ctx)
+	require.Eventually(t, func() bool { return len(r.evidence.terminalInputs()) > 0 }, eventually, tick)
 	inputs := r.evidence.terminalInputs()
 	require.Len(t, inputs, 1)
 	require.Equal(t, model.AttemptEnvironmentProcessTag("terminal:1"), inputs[0].Tag)
@@ -429,6 +432,7 @@ func TestTerminalRecordsOnlyTheInputItsSessionTyped(t *testing.T) {
 
 	first.Close(ctx)
 	second.Close(ctx)
+	require.Eventually(t, func() bool { return len(r.evidence.terminalInputs()) >= 2 }, eventually, tick)
 	recorded := map[uint64]string{}
 	for _, record := range r.evidence.terminalInputs() {
 		var detail struct {

@@ -143,7 +143,7 @@
         "name": "terminal",
         "required": true,
         "schema": {
-          "maximum": 64,
+          "maximum": 56,
           "minimum": 1,
           "type": "integer"
         }

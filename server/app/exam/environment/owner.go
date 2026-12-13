@@ -204,6 +204,11 @@ type owner struct {
 	// journalDue says a workspace commit may wait to be projected.
 	journalDue    bool
 	assistantWake bool
+
+	// assistantExited holds the finished assistant processes the last check
+	// saw, so the next one may release them.
+	assistantExited map[model.AttemptEnvironmentProcessTag]ProcessInfo
+
 	journalReadAt time.Time
 	echoes        map[int64]echo
 	diverged      int

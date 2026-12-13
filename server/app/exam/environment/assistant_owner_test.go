@@ -281,6 +281,44 @@ func TestOwnerRecordsTheHostExitTimeWhenPollingLater(t *testing.T) {
 	require.Equal(t, exited.Sub(started).Milliseconds(), end.DurationMilliseconds)
 }
 
+// Finished assistant processes hold machine slots until released. The owner
+// releases those it saw finished on an earlier check, but never a session the
+// ledger still shows running.
+func TestOwnerReleasesFinishedAssistantProcesses(t *testing.T) {
+	t.Parallel()
+	sessions := &ownerSessions{}
+	r := newPreparedRig(t, environment.OwnerTiming{}, func(r *rig) { r.sessions = sessions })
+	r.running()
+	machine := r.startAssistantProcesses(sessions, "assistant:1", "assistant:2")
+	_, fence := r.assistantMachine()
+	_, err := machine.StartProcess(t.Context(), fence, environment.ProcessSpec{Tag: "assistant:3", Argv: []string{"true"},
+		Streams: environment.ProcessStreamsPipes})
+	require.NoError(t, err)
+	require.NoError(t, machine.SignalProcess(t.Context(), fence, "assistant:2", environment.SignalKill))
+	sessions.mu.Lock()
+	sessions.rows[0].AccessEnded = true
+	sessions.failEnd = "assistant:2"
+	sessions.mu.Unlock()
+
+	tags := func() []string {
+		processes, listErr := machine.ListProcesses(t.Context())
+		require.NoError(t, listErr)
+		var tags []string
+		for _, process := range processes {
+			tags = append(tags, string(process.Tag))
+		}
+		return tags
+	}
+	require.Eventually(t, func() bool {
+		r.poke()
+		return slices.Equal(tags(), []string{"assistant:2"})
+	}, eventually, tick, "the ended session and the command are released")
+	for range 3 {
+		r.poke()
+	}
+	require.Equal(t, []string{"assistant:2"}, tags(), "a session whose end is unrecorded keeps its process")
+}
+
 type partitionedAssistantHost struct {
 	environment.Hosts
 	offline *atomic.Bool

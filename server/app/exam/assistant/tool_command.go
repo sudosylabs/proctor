@@ -62,7 +62,11 @@ func (r *turnRun) runCommand(arguments json.RawMessage, call model.AssistantCall
 	result, err := r.service.terminals.RunAssistantCommand(r.ctx, r.inv, r.environmentAccess(), environment.AssistantCommand{
 		Tag: tag, Argv: []string{"/bin/sh", "-c", input.Command}, Timeout: timeout, OutputLimit: model.AssistantCallResultMaximumBytes})
 	if err != nil {
-		failure := toolError("The command could not start: the environment is not running.")
+		message := "The command could not start: the environment is not running."
+		if errors.Is(err, environment.ErrTerminalLimit) {
+			message = "The command could not start: the environment is running as many processes as it can."
+		}
+		failure := toolError(message)
 		failure.processTag = slot.Tag
 		return failure
 	}

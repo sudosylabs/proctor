@@ -374,6 +374,9 @@ func (o *owner) reconcileAssistantSessions(ctx context.Context, fence Fence, fre
 	if o.deps.AssistantSessions == nil {
 		return nil
 	}
+	// Processes are listed before sessions, so a process that exited
+	// unseen by the ledger still shows as a running session below.
+	processes, listErr := o.machine.ListProcesses(ctx)
 	access := store.ExamAttemptWorkspaceEnvironmentAccess{AttemptID: o.attemptID, Incarnation: o.row.Incarnation, Fence: o.access().Fence}
 	sessions, err := o.deps.AssistantSessions.ListSessions(ctx, store.AssistantSessionQuery{EnvironmentOwner: &access})
 	if store.IsNotFound(err) {
@@ -384,12 +387,51 @@ func (o *owner) reconcileAssistantSessions(ctx context.Context, fence Fence, fre
 	}
 	at := reached{row: o.row, machine: o.machine}
 	var joined error
+	running := map[model.AttemptEnvironmentProcessTag]bool{}
 	for _, session := range sessions {
 		if session.State != "running" {
 			continue
 		}
+		running[model.AttemptEnvironmentProcessTag(session.Tag)] = true
 		joined = errors.Join(joined, o.reconcileAssistantSession(ctx, at, access, fence, session, freezing))
 	}
+	if listErr == nil {
+		joined = errors.Join(joined, o.releaseFinishedAssistantProcesses(ctx, fence, processes, running))
+	}
+	return joined
+}
+
+// releaseFinishedAssistantProcesses frees the machine slots of assistant
+// processes nothing will read again. The machine keeps a bounded number of
+// processes, exited ones included, until they are released.
+//
+// A process is released once two checks in a row saw it exited and it is not
+// a running session, whose end the ledger has yet to record. The second
+// sighting stands in for a grace period: a command attaches to its output
+// right after it starts, and an attached reader makes a release busy, so a
+// command whose output is still to be read is never forgotten. A busy
+// release is tried again on the next check.
+func (o *owner) releaseFinishedAssistantProcesses(ctx context.Context, fence Fence, processes []ProcessInfo,
+	running map[model.AttemptEnvironmentProcessTag]bool) error {
+	exited := map[model.AttemptEnvironmentProcessTag]ProcessInfo{}
+	var joined error
+	for _, process := range processes {
+		if process.Running || running[process.Tag] || !strings.HasPrefix(string(process.Tag), AssistantTagPrefix) {
+			continue
+		}
+		seen, ok := o.assistantExited[process.Tag]
+		if ok && seen.PID == process.PID && seen.Started.Equal(process.Started) {
+			err := o.machine.ReleaseProcess(ctx, fence, process)
+			if err == nil {
+				continue
+			}
+			if !errors.Is(err, ErrMachineBusy) {
+				joined = errors.Join(joined, err)
+			}
+		}
+		exited[process.Tag] = process
+	}
+	o.assistantExited = exited
 	return joined
 }
 

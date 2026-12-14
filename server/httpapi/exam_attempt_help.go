@@ -10,6 +10,8 @@ package httpapi
 import (
 	"net/http"
 
+	"github.com/sudosylabs/proctor/server/app/people"
+
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
@@ -40,14 +42,17 @@ type requestExamAttemptHelpRequest struct {
 	Generation      int64  `json:"generation"`
 }
 
-// examAttemptHelpRequestResponse never names the manager who answered.
+// examAttemptHelpRequestResponse names the manager who answered only in a
+// manager's answer; a candidate's request is always still waiting.
 type examAttemptHelpRequestResponse struct {
-	ID          string `json:"id"`
-	AttemptID   string `json:"exam_attempt_id"`
-	Sequence    int    `json:"sequence"`
-	State       string `json:"state"`
-	RequestedAt string `json:"requested_at"`
-	AnsweredAt  string `json:"answered_at,omitempty"`
+	ID               string             `json:"id"`
+	AttemptID        string             `json:"exam_attempt_id"`
+	Sequence         int                `json:"sequence"`
+	State            string             `json:"state"`
+	RequestedAt      string             `json:"requested_at"`
+	AnsweredAt       string             `json:"answered_at,omitempty"`
+	AnsweredByUserID string             `json:"answered_by_user_id,omitempty"`
+	AnsweredBy       *personRefResponse `json:"answered_by,omitempty"`
 }
 
 type requestExamAttemptHelpResponse struct {
@@ -68,12 +73,22 @@ type examAttemptHelpAnswerResponse struct {
 	AnsweredAt string `json:"answered_at"`
 }
 
+// managerExamAttemptHelpAnswerResponse is the latest answer, with the manager
+// who gave it, so other managers know someone is on the way.
+type managerExamAttemptHelpAnswerResponse struct {
+	State            string             `json:"state"`
+	AnsweredAt       string             `json:"answered_at"`
+	AnsweredByUserID string             `json:"answered_by_user_id"`
+	AnsweredBy       *personRefResponse `json:"answered_by,omitempty"`
+}
+
 // managerExamAttemptHelpResponse is how an attempt has used its help
 // requests, as managers see it.
 type managerExamAttemptHelpResponse struct {
-	Limit   int                             `json:"limit"`
-	Used    int                             `json:"used"`
-	Waiting *examAttemptHelpWaitingResponse `json:"waiting"`
+	Limit      int                                   `json:"limit"`
+	Used       int                                   `json:"used"`
+	Waiting    *examAttemptHelpWaitingResponse       `json:"waiting"`
+	LastAnswer *managerExamAttemptHelpAnswerResponse `json:"last_answer"`
 }
 
 // candidateHelpCapabilityResponse is what the candidate's help button needs.
@@ -106,8 +121,26 @@ func helpWaitingResponse(request *model.HelpRequest) *examAttemptHelpWaitingResp
 	return &examAttemptHelpWaitingResponse{ID: request.ID.String(), RequestedAt: model.FormatRFC3339(request.RequestedAt)}
 }
 
-func managerHelpResponse(summary store.ExamAttemptHelpSummary) managerExamAttemptHelpResponse {
-	return managerExamAttemptHelpResponse{Limit: summary.Limit, Used: summary.Used, Waiting: helpWaitingResponse(summary.Waiting)}
+// helpAnswerer is the manager who gave an attempt's latest answer, or the
+// zero ID when none was given.
+func helpAnswerer(summary store.ExamAttemptHelpSummary) model.UserID {
+	if summary.LastAnswer == nil {
+		return ""
+	}
+	return summary.LastAnswer.AnsweredByUserID
+}
+
+func managerHelpResponse(summary store.ExamAttemptHelpSummary, refs people.Refs) managerExamAttemptHelpResponse {
+	response := managerExamAttemptHelpResponse{Limit: summary.Limit, Used: summary.Used, Waiting: helpWaitingResponse(summary.Waiting)}
+	if answer := summary.LastAnswer; answer != nil && answer.AnsweredAt.Valid {
+		response.LastAnswer = &managerExamAttemptHelpAnswerResponse{
+			State:            string(answer.State),
+			AnsweredAt:       model.FormatRFC3339(answer.AnsweredAt.Time),
+			AnsweredByUserID: answer.AnsweredByUserID.String(),
+			AnsweredBy:       personRef(refs, answer.AnsweredByUserID),
+		}
+	}
+	return response
 }
 
 func candidateHelpResponse(capability store.CandidateHelpCapability) candidateHelpCapabilityResponse {
@@ -180,5 +213,12 @@ func (h examAttemptHandlers) answerHelp(request route.Request, state model.HelpR
 	if err != nil {
 		return route.Result{}, err
 	}
-	return route.JSON(http.StatusOK, helpRequestResponseFromModel(answered)).WithHeaders(noStoreHeaders()), nil
+	refs, err := namePeople(request, h.people, answered.AnsweredByUserID)
+	if err != nil {
+		return route.Result{}, err
+	}
+	response := helpRequestResponseFromModel(answered)
+	response.AnsweredByUserID = answered.AnsweredByUserID.String()
+	response.AnsweredBy = personRef(refs, answered.AnsweredByUserID)
+	return route.JSON(http.StatusOK, response).WithHeaders(noStoreHeaders()), nil
 }

@@ -89,6 +89,7 @@ var openAPIDTOs = map[string]reflect.Type{
 	"ExamAttemptHelpRequest":                         reflect.TypeOf(examAttemptHelpRequestResponse{}),
 	"HelpRequestWaiting":                             reflect.TypeOf(examAttemptHelpWaitingResponse{}),
 	"HelpRequestAnswer":                              reflect.TypeOf(examAttemptHelpAnswerResponse{}),
+	"HelpRequestManagerAnswer":                       reflect.TypeOf(managerExamAttemptHelpAnswerResponse{}),
 	"ExamAttemptHelpManagerSummary":                  reflect.TypeOf(managerExamAttemptHelpResponse{}),
 	"CandidateHelpCapability":                        reflect.TypeOf(candidateHelpCapabilityResponse{}),
 	"AddExamManagerRequest":                          reflect.TypeOf(addExamManagerRequest{}),

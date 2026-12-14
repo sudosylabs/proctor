@@ -1,6 +1,6 @@
 {
   "title": "Help request answered",
-  "description": "A manager acknowledged or disregarded a help request. Sent to Sitting viewers so every manager's notice of the request clears. It does not say which manager answered.",
+  "description": "A manager acknowledged or disregarded a help request. Sent to Sitting viewers so every manager's notice of the request clears and shows who answered. The candidate's own event never names the manager.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -12,7 +12,8 @@
     "sequence",
     "state",
     "requested_at",
-    "answered_at"
+    "answered_at",
+    "answered_by_user_id"
   ],
   "properties": {
     "exam_id": {
@@ -48,6 +49,10 @@
     },
     "answered_at": {
       "$ref": "instant.json"
+    },
+    "answered_by_user_id": {
+      "$ref": "id.json",
+      "description": "The manager who answered. The Sitting board names them."
     }
   }
 }

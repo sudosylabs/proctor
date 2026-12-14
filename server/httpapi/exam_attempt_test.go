@@ -1556,3 +1556,31 @@ func assertExamAttemptQueryParameters(t *testing.T, document openAPIDocument, pa
 		assert.Fail(t, fmt.Sprintf("GET %s query parameters = %s, want exactly %v", path, encoded, want))
 	}
 }
+
+func TestManagedExamAttemptListNamesWhoAnsweredTheLastHelpRequest(t *testing.T) {
+	t.Parallel()
+	f := newAttemptFixture(t)
+	other, err := model.NewExamAttempt(model.NewExamAttemptID(), f.examID, f.sitting.ID, model.NewUserID(), f.sitting.ExamRevisionID, attemptFixtureTime.Add(-time.Minute))
+	require.NoError(t, err)
+	otherWorkspace, err := model.NewExamAttemptWorkspace(model.NewExamAttemptWorkspaceID(), other.ID, other.CreatedAt)
+	require.NoError(t, err)
+	answer := model.HelpRequest{ID: model.NewHelpRequestID(), AttemptID: other.ID, Sequence: 1, State: model.HelpRequestAcknowledged,
+		RequestedAt: attemptFixtureTime, AnsweredAt: model.OptionalTimeFrom(attemptFixtureTime.Add(time.Minute)), AnsweredByUserID: f.caller.UserID}
+	f.attemptStore.others = []store.ExamAttemptManagerSnapshot{{Attempt: other, Workspace: otherWorkspace,
+		Help: store.ExamAttemptHelpSummary{Limit: 3, Used: 1, LastAnswer: &answer}}}
+	httpAPI := f.api(t, f.resource())
+	path := "/api/v1/exams/" + f.examID.String() + "/sittings/" + f.sitting.ID.String() + "/attempts?limit=2"
+	response := httptest.NewRecorder()
+	httpAPI.ServeHTTP(response, f.managerRequest(t, http.MethodGet, path, nil))
+	require.Equal(t, http.StatusOK, response.Code, "body=%s", response.Body.String())
+	var page examAttemptManagerListResponse
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &page))
+	require.Len(t, page.Items, 2)
+	require.Nil(t, page.Items[0].Help.LastAnswer, "an attempt with no answered request has no last answer")
+	last := page.Items[1].Help.LastAnswer
+	require.NotNil(t, last, "body=%s", response.Body.String())
+	require.Equal(t, "acknowledged", last.State)
+	require.Equal(t, f.caller.UserID.String(), last.AnsweredByUserID)
+	require.NotNil(t, last.AnsweredBy, "the answering manager is not named: %s", response.Body.String())
+	require.Equal(t, f.caller.UserID.String(), last.AnsweredBy.ID)
+}

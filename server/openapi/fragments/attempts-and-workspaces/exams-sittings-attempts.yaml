@@ -454,6 +454,7 @@ components:
               limit: 3
               used: 0
               waiting: null
+              last_answer: null
             latest_participation:
               id: 6xoche483hwrx5rpu8jzjoe7qg
               state: ended
@@ -502,6 +503,7 @@ components:
                   limit: 3
                   used: 0
                   waiting: null
+                  last_answer: null
                 latest_participation:
                   id: 6xoche483hwrx5rpu8jzjoe7qg
                   state: active
@@ -532,6 +534,7 @@ components:
                   limit: 3
                   used: 0
                   waiting: null
+                  last_answer: null
                 latest_participation:
                   id: 6xoche483hwrx5rpu8jzjoe7qg
                   state: ended

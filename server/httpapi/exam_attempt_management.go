@@ -561,6 +561,9 @@ func (h examAttemptHandlers) listCandidateStatuses(request route.Request) (route
 			return route.Result{}, route.ErrUnpresentable
 		}
 		ids = append(ids, item.Candidate.UserID)
+		if item.Help != nil {
+			ids = append(ids, helpAnswerer(*item.Help))
+		}
 	}
 	refs, err := namePeople(request, h.people, ids...)
 	if err != nil {
@@ -586,7 +589,7 @@ func (h examAttemptHandlers) listCandidateStatuses(request route.Request) (route
 			IntegrityAttentionCount: item.IntegrityAttentionCount,
 		}
 		if item.Help != nil {
-			help := managerHelpResponse(*item.Help)
+			help := managerHelpResponse(*item.Help, refs)
 			mapped.Help = &help
 		}
 		if item.Presence.LastLeaseRenewedAt.Valid {
@@ -796,15 +799,19 @@ func (h examAttemptHandlers) getManaged(request route.Request) (route.Result, er
 		return route.Result{}, err
 	}
 
-	response, err := examAttemptManagerResponseFromView(view.ExamAttemptManagerSnapshot)
+	ids := []model.UserID{helpAnswerer(view.Help)}
+	if view.ManagerEnd != nil {
+		ids = append(ids, view.ManagerEnd.ActorUserID)
+	}
+	refs, err := namePeople(request, h.people, ids...)
+	if err != nil {
+		return route.Result{}, err
+	}
+	response, err := examAttemptManagerResponseFromView(view.ExamAttemptManagerSnapshot, refs)
 	if err != nil {
 		return route.Result{}, err
 	}
 	if view.ManagerEnd != nil {
-		refs, nameErr := namePeople(request, h.people, view.ManagerEnd.ActorUserID)
-		if nameErr != nil {
-			return route.Result{}, nameErr
-		}
 		response = response.endedBy(*view.ManagerEnd, refs)
 	}
 
@@ -857,18 +864,21 @@ func (h examAttemptHandlers) listManaged(request route.Request) (route.Result, e
 		return route.Result{}, err
 	}
 
-	enders := make([]model.UserID, 0, len(page.ManagerEnds))
+	ids := make([]model.UserID, 0, len(page.ManagerEnds)+len(page.Items))
 	for _, end := range page.ManagerEnds {
-		enders = append(enders, end.ActorUserID)
+		ids = append(ids, end.ActorUserID)
 	}
-	refs, err := namePeople(request, h.people, enders...)
+	for _, item := range page.Items {
+		ids = append(ids, helpAnswerer(item.Help))
+	}
+	refs, err := namePeople(request, h.people, ids...)
 	if err != nil {
 		return route.Result{}, err
 	}
 
 	response := examAttemptManagerListResponse{Items: make([]examAttemptManagerResponse, 0, len(page.Items))}
 	for _, item := range page.Items {
-		mapped, mapErr := examAttemptManagerResponseFromView(item)
+		mapped, mapErr := examAttemptManagerResponseFromView(item, refs)
 		if mapErr != nil {
 			return route.Result{}, mapErr
 		}
@@ -999,7 +1009,7 @@ func (r examAttemptManagerResponse) endedBy(end attempt.ManagerEnd, refs people.
 	return r
 }
 
-func examAttemptManagerResponseFromView(view store.ExamAttemptManagerSnapshot) (examAttemptManagerResponse, error) {
+func examAttemptManagerResponseFromView(view store.ExamAttemptManagerSnapshot, refs people.Refs) (examAttemptManagerResponse, error) {
 	if view.Attempt == nil || view.Workspace == nil {
 		return examAttemptManagerResponse{}, errors.New("Exam Attempt application returned an incomplete manager projection")
 	}
@@ -1016,7 +1026,7 @@ func examAttemptManagerResponseFromView(view store.ExamAttemptManagerSnapshot) (
 		UpdatedAt:           model.FormatRFC3339(record.UpdatedAt),
 		SubmittedAt:         record.SubmittedAt.FormatRFC3339(),
 		Revision:            record.Revision,
-		Help:                managerHelpResponse(view.Help),
+		Help:                managerHelpResponse(view.Help, refs),
 		Workspace: examAttemptWorkspaceResponse{
 			ID:        workspace.ID.String(),
 			Cursor:    workspace.Cursor,

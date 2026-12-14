@@ -67,7 +67,7 @@ func TestCandidateRequestsHelpThroughTheLiveParticipation(t *testing.T) {
 	require.Len(t, f.attemptStore.helpRequests, 1)
 }
 
-func TestManagerAnswersHelpByPathWithoutNamingThemselves(t *testing.T) {
+func TestManagerAnswersHelpByPathAndIsNamed(t *testing.T) {
 	t.Parallel()
 	for action, state := range map[string]model.HelpRequestState{
 		"acknowledge": model.HelpRequestAcknowledged,
@@ -96,8 +96,8 @@ func TestManagerAnswersHelpByPathWithoutNamingThemselves(t *testing.T) {
 			body := response.Body.String()
 			require.Contains(t, body, `"state":"`+string(state)+`"`)
 			require.Contains(t, body, `"answered_at"`)
-			require.NotContains(t, body, input.ActorUserID.String())
-			require.NotContains(t, body, "answered_by")
+			require.Contains(t, body, `"answered_by_user_id":"`+input.ActorUserID.String()+`"`)
+			require.Contains(t, body, `"answered_by":{"id":"`+input.ActorUserID.String()+`"`)
 		})
 	}
 

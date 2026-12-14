@@ -5706,6 +5706,11 @@
           "application/json": {
             "example": {
               "answered_at": "2026-08-01T09:20:41Z",
+              "answered_by": {
+                "display_name": "Owen Hughes",
+                "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+              },
+              "answered_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf",
               "exam_attempt_id": "6xoche483hwrx5rpu8jzjoe7qg",
               "id": "tq4e8jzrd3kamhyxw1onbcs6gp",
               "requested_at": "2026-08-01T09:20:14Z",
@@ -5767,6 +5772,7 @@
                   "exam_id": "39kqk53i4cswfzbi7hbai1r8qg",
                   "exam_sitting_id": "889766ufjgio6kbpzjbufozksq",
                   "help": {
+                    "last_answer": null,
                     "limit": 3,
                     "used": 0,
                     "waiting": null
@@ -5808,6 +5814,7 @@
                   "exam_id": "39kqk53i4cswfzbi7hbai1r8qg",
                   "exam_sitting_id": "889766ufjgio6kbpzjbufozksq",
                   "help": {
+                    "last_answer": null,
                     "limit": 3,
                     "used": 0,
                     "waiting": null
@@ -5869,6 +5876,7 @@
               "exam_id": "39kqk53i4cswfzbi7hbai1r8qg",
               "exam_sitting_id": "889766ufjgio6kbpzjbufozksq",
               "help": {
+                "last_answer": null,
                 "limit": 3,
                 "used": 0,
                 "waiting": null
@@ -7542,8 +7550,17 @@
                   },
                   "current_class_membership": true,
                   "help": {
+                    "last_answer": {
+                      "answered_at": "2026-08-01T09:31:05Z",
+                      "answered_by": {
+                        "display_name": "Owen Hughes",
+                        "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+                      },
+                      "answered_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf",
+                      "state": "acknowledged"
+                    },
                     "limit": 3,
-                    "used": 1,
+                    "used": 2,
                     "waiting": {
                       "id": "tq4e8jzrd3kamhyxw1onbcs6gp",
                       "requested_at": "2026-08-01T09:44:12Z"
@@ -24496,6 +24513,17 @@
         "additionalProperties": false,
         "description": "An Attempt's help requests, as a manager sees them.",
         "properties": {
+          "last_answer": {
+            "description": "The latest answer and the manager who gave it. Null until a request is answered.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HelpRequestManagerAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "limit": {
             "description": "How many help requests the Exam allows in one Attempt. 0 when the Exam doesn't allow them.",
             "maximum": 20,
@@ -24523,18 +24551,27 @@
         "required": [
           "limit",
           "used",
-          "waiting"
+          "waiting",
+          "last_answer"
         ],
         "type": "object"
       },
       "ExamAttemptHelpRequest": {
         "additionalProperties": false,
-        "description": "A candidate's Help Request. It never names the manager who answered it.",
+        "description": "A candidate's Help Request. A manager's answer names the manager who gave it; the candidate never sees who answered.",
         "properties": {
           "answered_at": {
             "description": "When a manager answered. Present once the request is answered.",
             "format": "date-time",
             "type": "string"
+          },
+          "answered_by": {
+            "$ref": "#/components/schemas/PersonRef",
+            "description": "The manager who answered, named. Present only in a manager's answer."
+          },
+          "answered_by_user_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The manager who answered. Present only in a manager's answer."
           },
           "exam_attempt_id": {
             "$ref": "#/components/schemas/ID",
@@ -29027,6 +29064,39 @@
         "required": [
           "state",
           "answered_at"
+        ],
+        "type": "object"
+      },
+      "HelpRequestManagerAnswer": {
+        "additionalProperties": false,
+        "description": "How a manager answered the latest Help Request, and who answered, as managers see it.",
+        "properties": {
+          "answered_at": {
+            "description": "When the manager answered.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "answered_by": {
+            "$ref": "#/components/schemas/PersonRef",
+            "description": "The manager who answered, named."
+          },
+          "answered_by_user_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The manager who answered."
+          },
+          "state": {
+            "description": "acknowledged when a manager is coming, disregarded when no one will come.",
+            "enum": [
+              "acknowledged",
+              "disregarded"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "answered_at",
+          "answered_by_user_id"
         ],
         "type": "object"
       },

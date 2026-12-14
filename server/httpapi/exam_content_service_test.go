@@ -362,6 +362,7 @@ func (s *starterWorkspaceLedger) CreateDirectory(_ context.Context, mutation *st
 	if err != nil {
 		return nil, store.NewErrInvalidInput("starter_workspace_entry", "path", mutation.Path)
 	}
+	entry.UpdatedByUserID = mutation.ActorUserID
 	item := store.ExamStarterWorkspaceItem{Entry: *entry}
 	s.items = append(s.items, item)
 	return s.result(item, revision), nil

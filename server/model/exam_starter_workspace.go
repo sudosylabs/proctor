@@ -79,6 +79,9 @@ type StarterWorkspaceEntry struct {
 	CurrentObjectID StarterWorkspaceObjectID
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	// UpdatedByUserID is who made the latest change. The store sets it on
+	// every write; a constructor leaves it empty.
+	UpdatedByUserID UserID
 	ArchivedAt      OptionalTime
 }
 
@@ -131,7 +134,8 @@ func (e *StarterWorkspaceEntry) Validate() error {
 		!e.ExamID.IsValid() ||
 		e.CreatedAt.IsZero() ||
 		e.UpdatedAt.IsZero() ||
-		e.UpdatedAt.Before(e.CreatedAt) {
+		e.UpdatedAt.Before(e.CreatedAt) ||
+		!e.UpdatedByUserID.IsZero() && !e.UpdatedByUserID.IsValid() {
 		return invalidModelError("StarterWorkspaceEntry.Validate", "starter_workspace_entry", "", "invalid Starter Workspace entry", "")
 	}
 

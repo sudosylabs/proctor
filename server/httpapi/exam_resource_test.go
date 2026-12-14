@@ -32,7 +32,7 @@ func newExamResourceAPI(t *testing.T) (*examContentFixture, http.Handler) {
 	logger, _ := routetest.NewLogger(t)
 	principal := testExamHTTPPrincipal()
 	f := newExamContentFixture(t, principal)
-	return f, newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, examResourceResource(f.resourceService))
+	return f, newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, examResourceResource(f.resourceService, f.people))
 }
 
 func TestExamResourceHTTPUploadUsesStrictMetadataFirstStreamingContract(t *testing.T) {

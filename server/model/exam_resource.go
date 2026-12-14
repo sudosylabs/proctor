@@ -61,7 +61,10 @@ type ExamResource struct {
 	Position               int
 	CreatedAt              time.Time
 	UpdatedAt              time.Time
-	ArchivedAt             OptionalTime
+	// UpdatedByUserID is who made the latest change. The store sets it on
+	// every write; a constructor leaves it empty.
+	UpdatedByUserID UserID
+	ArchivedAt      OptionalTime
 }
 
 func NewExamResource(
@@ -120,6 +123,9 @@ func (r *ExamResource) Validate() error {
 		r.UpdatedAt.Before(r.CreatedAt) ||
 		r.ArchivedAt.Valid && r.ArchivedAt.Time.Before(r.CreatedAt) {
 		return invalidModelError(where, "exam_resource", "timestamps", "must be ordered and nonzero", details)
+	}
+	if !r.UpdatedByUserID.IsZero() && !r.UpdatedByUserID.IsValid() {
+		return invalidModelError(where, "exam_resource", "updated_by_user_id", "must be empty or a valid identifier", details)
 	}
 
 	return nil

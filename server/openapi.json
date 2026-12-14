@@ -7032,7 +7032,12 @@
               "position": 1,
               "sha256": "9c5182f8be1b054637e64ab824df849735c721f43fb168720cb42688bd0e5b38",
               "size": 2048,
-              "updated_at": "2026-08-01T11:30:00Z"
+              "updated_at": "2026-08-01T11:30:00Z",
+              "updated_by": {
+                "display_name": "Owen Hughes",
+                "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+              },
+              "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
             },
             "schema": {
               "$ref": "#/components/schemas/ExamResourceResponse"
@@ -7061,7 +7066,12 @@
                   "position": 0,
                   "sha256": "711a6108ba2ce6ca93dd47d6817f2361db10d8ab6eec89460b2dfc2c325efabe",
                   "size": 5120,
-                  "updated_at": "2026-08-02T08:10:00Z"
+                  "updated_at": "2026-08-02T08:10:00Z",
+                  "updated_by": {
+                    "display_name": "Owen Hughes",
+                    "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+                  },
+                  "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
                 },
                 {
                   "content_revision_id": "d7nq1aowmt3gcz5hxkbr9ypes8",
@@ -7073,7 +7083,12 @@
                   "position": 1,
                   "sha256": "9c5182f8be1b054637e64ab824df849735c721f43fb168720cb42688bd0e5b38",
                   "size": 2048,
-                  "updated_at": "2026-08-01T11:30:00Z"
+                  "updated_at": "2026-08-01T11:30:00Z",
+                  "updated_by": {
+                    "display_name": "Owen Hughes",
+                    "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+                  },
+                  "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
                 }
               ]
             },
@@ -7102,7 +7117,12 @@
               "position": 0,
               "sha256": "882cee600c38b827dd74beae6df9fe27d6457650053774f67301f9f7c7b57c68",
               "size": 3072,
-              "updated_at": "2026-08-03T14:20:00Z"
+              "updated_at": "2026-08-03T14:20:00Z",
+              "updated_by": {
+                "display_name": "Owen Hughes",
+                "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+              },
+              "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
             },
             "schema": {
               "$ref": "#/components/schemas/ExamResourceResponse"
@@ -7827,7 +7847,12 @@
               "id": "5wbtnqe1kd3uagz7rmxyho9pc4",
               "kind": "directory",
               "path": "starter/tests",
-              "updated_at": "2026-07-28T12:55:00Z"
+              "updated_at": "2026-07-28T12:55:00Z",
+              "updated_by": {
+                "display_name": "Owen Hughes",
+                "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+              },
+              "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
             },
             "schema": {
               "$ref": "#/components/schemas/ExamStarterWorkspaceEntryResponse"
@@ -7854,7 +7879,12 @@
               "path": "starter/src/main.go",
               "sha256": "2873f79a86c0d8b3335cd7731b0ecf7dd4301eb19a82ef7a1cba7589b5252261",
               "size": 192,
-              "updated_at": "2026-08-02T10:40:00Z"
+              "updated_at": "2026-08-02T10:40:00Z",
+              "updated_by": {
+                "display_name": "Owen Hughes",
+                "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+              },
+              "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
             },
             "schema": {
               "$ref": "#/components/schemas/ExamStarterWorkspaceEntryResponse"
@@ -7886,7 +7916,12 @@
                   "id": "9eqk4xtm1wzbn5dryo3agh7cpu",
                   "kind": "directory",
                   "path": "starter",
-                  "updated_at": "2026-07-28T12:50:00Z"
+                  "updated_at": "2026-07-28T12:50:00Z",
+                  "updated_by": {
+                    "display_name": "Owen Hughes",
+                    "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+                  },
+                  "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
                 },
                 {
                   "content_version": "Hk7pW2qZr9Ty4Lm3Xc8Vb1Nd6s",
@@ -7897,14 +7932,24 @@
                   "path": "starter/main.go",
                   "sha256": "2873f79a86c0d8b3335cd7731b0ecf7dd4301eb19a82ef7a1cba7589b5252261",
                   "size": 128,
-                  "updated_at": "2026-07-28T13:00:00Z"
+                  "updated_at": "2026-07-28T13:00:00Z",
+                  "updated_by": {
+                    "display_name": "Owen Hughes",
+                    "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+                  },
+                  "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
                 },
                 {
                   "created_at": "2026-07-28T12:55:00Z",
                   "id": "5wbtnqe1kd3uagz7rmxyho9pc4",
                   "kind": "directory",
                   "path": "starter/tests",
-                  "updated_at": "2026-07-28T12:55:00Z"
+                  "updated_at": "2026-07-28T12:55:00Z",
+                  "updated_by": {
+                    "display_name": "Owen Hughes",
+                    "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+                  },
+                  "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
                 }
               ]
             },
@@ -26272,6 +26317,14 @@
             "description": "When the Resource last changed.",
             "format": "date-time",
             "type": "string"
+          },
+          "updated_by": {
+            "$ref": "#/components/schemas/PersonRef",
+            "description": "The User who made the Resource's latest change, named."
+          },
+          "updated_by_user_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The User who made the Resource's latest change."
           }
         },
         "required": [
@@ -26284,6 +26337,7 @@
           "size",
           "sha256",
           "updated_at",
+          "updated_by_user_id",
           "draft_revision"
         ],
         "type": "object"
@@ -27488,6 +27542,14 @@
             "description": "When the entry last changed.",
             "format": "date-time",
             "type": "string"
+          },
+          "updated_by": {
+            "$ref": "#/components/schemas/PersonRef",
+            "description": "The User who made the entry's latest change, named."
+          },
+          "updated_by_user_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The User who made the entry's latest change."
           }
         },
         "required": [
@@ -27496,6 +27558,7 @@
           "path",
           "created_at",
           "updated_at",
+          "updated_by_user_id",
           "draft_revision"
         ],
         "type": "object"
@@ -27718,6 +27781,14 @@
             "description": "When the entry last changed.",
             "format": "date-time",
             "type": "string"
+          },
+          "updated_by": {
+            "$ref": "#/components/schemas/PersonRef",
+            "description": "The User who made the entry's latest change, named."
+          },
+          "updated_by_user_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The User who made the entry's latest change."
           }
         },
         "required": [
@@ -27725,7 +27796,8 @@
           "kind",
           "path",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "updated_by_user_id"
         ],
         "type": "object"
       },

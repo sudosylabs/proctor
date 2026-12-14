@@ -441,9 +441,10 @@ func TestExamCopyStore(t *testing.T) {
 		// every dependent row the lapsed-copy delete can encounter.
 		createExamRevisionConstraintResource(t, ctx, persistence, examID)
 		_, err := persistence.GetMaster().Exec(ctx, `INSERT INTO exam_starter_workspace_entries
-			(id, exam_id, kind, path, created_at, updated_at)
-			VALUES (?, ?, 'directory', 'copy-directory', statement_timestamp(), statement_timestamp())`,
-			model.NewStarterWorkspaceEntryID().String(), examID.String())
+			(id, exam_id, kind, path, created_at, updated_at, updated_by_user_id)
+			VALUES (?, ?, 'directory', 'copy-directory', statement_timestamp(), statement_timestamp(),
+				(SELECT creator_user_id FROM exams WHERE id = ?))`,
+			model.NewStarterWorkspaceEntryID().String(), examID.String(), examID.String())
 		require.NoError(t, err)
 		_, err = persistence.GetMaster().Exec(ctx, `UPDATE exams
 			SET created_at = statement_timestamp() - interval '2 days', updated_at = statement_timestamp() - interval '2 days',
@@ -1171,7 +1172,7 @@ func createExamRevisionConstraintResource(t *testing.T, ctx context.Context, per
 	require.NoError(t, err)
 	_, err = persistence.GetMaster().Exec(ctx, `INSERT INTO exam_resource_identities (id,exam_id,file_entry_id) VALUES (?,?,?)`, resourceID.String(), examID.String(), entryID.String())
 	require.NoError(t, err)
-	_, err = persistence.GetMaster().Exec(ctx, `INSERT INTO exam_resources (id,exam_id,file_entry_id,selected_file_revision_id,display_name,description_markdown,position,created_at,updated_at) VALUES (?,?,?,?,'Other','',1,?,?)`, resourceID.String(), examID.String(), entryID.String(), revisionID.String(), at, at)
+	_, err = persistence.GetMaster().Exec(ctx, `INSERT INTO exam_resources (id,exam_id,file_entry_id,selected_file_revision_id,display_name,description_markdown,position,created_at,updated_at,updated_by_user_id) VALUES (?,?,?,?,'Other','',1,?,?,(SELECT creator_user_id FROM exams WHERE id = ?))`, resourceID.String(), examID.String(), entryID.String(), revisionID.String(), at, at, examID.String())
 	require.NoError(t, err)
 	return resourceID, entryID, revisionID, renditionID
 }

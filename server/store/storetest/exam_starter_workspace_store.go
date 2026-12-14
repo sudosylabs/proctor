@@ -37,6 +37,7 @@ func TestExamStarterWorkspaceStore(t *testing.T, ss store.Store, probes ...Start
 	require.NoError(t, err)
 	require.Equal(t, int64(2), directoryResult.DraftRevision)
 	require.Equal(t, "cmd", directoryResult.Entry.Path)
+	require.Equal(t, creator.ID, directoryResult.Entry.UpdatedByUserID, "a new entry names its creator")
 	subdirectoryID := model.NewStarterWorkspaceEntryID()
 	subdirectory := starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 2, subdirectoryID, "cmd/app", at.Add(2*time.Second))
 	_, err = ss.ExamStarterWorkspace().CreateDirectory(ctx, subdirectory, examCommand(creator.ID, "exam.starter_workspace.directory.create", "workspace-subdir", "workspace-subdir-command"))
@@ -67,17 +68,24 @@ func TestExamStarterWorkspaceStore(t *testing.T, ss store.Store, probes ...Start
 	require.Len(t, items, 3)
 	require.Equal(t, "cmd/app/main.go", items[2].Entry.Path)
 
-	move := starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 4, directoryID, "src", at.Add(4*time.Second))
-	moved, err := ss.ExamStarterWorkspace().MoveEntry(ctx, move, examCommand(creator.ID, "exam.starter_workspace.entry.move", "workspace-move", "workspace-move-command"))
+	// Another manager moves the tree: every moved entry names them.
+	mover := saveUser(t, ctx, ss)
+	move := starterWorkspaceMutation(t, ctx, ss, examID, mover.ID, unit.ID, 4, directoryID, "src", at.Add(4*time.Second))
+	move.ManagerOverride = true
+	moved, err := ss.ExamStarterWorkspace().MoveEntry(ctx, move, examCommand(mover.ID, "exam.starter_workspace.entry.move", "workspace-move", "workspace-move-command"))
 	require.NoError(t, err)
 	require.Equal(t, int64(5), moved.DraftRevision)
 	require.Equal(t, "src", moved.Entry.Path)
+	require.Equal(t, mover.ID, moved.Entry.UpdatedByUserID)
 	items, err = ss.ExamStarterWorkspace().List(ctx, examID)
 	require.NoError(t, err)
 	require.Len(t, items, 3)
 	require.Equal(t, "src", items[0].Entry.Path)
 	require.Equal(t, "src/app", items[1].Entry.Path)
 	require.Equal(t, "src/app/main.go", items[2].Entry.Path)
+	for _, item := range items {
+		require.Equal(t, mover.ID, item.Entry.UpdatedByUserID, "the stored entry %s names its last editor", item.Entry.Path)
+	}
 
 	nonempty := starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 5, directoryID, "", at.Add(5*time.Second))
 	_, err = ss.ExamStarterWorkspace().RemoveEntry(ctx, nonempty, examCommand(creator.ID, "exam.starter_workspace.entry.remove", "workspace-nonempty", "workspace-nonempty-command"))
@@ -96,6 +104,7 @@ func TestExamStarterWorkspaceStore(t *testing.T, ss store.Store, probes ...Start
 	replaced, err := ss.ExamStarterWorkspace().ReplaceFile(ctx, replacement, examCommand(creator.ID, "exam.starter_workspace.file.replace", "workspace-replace", "workspace-replace-command"))
 	require.NoError(t, err)
 	require.Equal(t, int64(6), replaced.DraftRevision)
+	require.Equal(t, creator.ID, replaced.Entry.UpdatedByUserID, "replacing content names its editor")
 	require.NotNil(t, replaced.Object)
 	require.NotEqual(t, oldObjectID, replaced.Object.ID)
 	require.Equal(t, oldObjectID, replaced.ReclaimableObject)

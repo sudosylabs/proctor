@@ -30,7 +30,7 @@ func newStarterWorkspaceAPI(t *testing.T) (*examContentFixture, http.Handler) {
 	logger, _ := routetest.NewLogger(t)
 	principal := testExamHTTPPrincipal()
 	f := newExamContentFixture(t, principal)
-	return f, newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, examStarterWorkspaceResource(f.workspaceService))
+	return f, newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, examStarterWorkspaceResource(f.workspaceService, f.people))
 }
 
 func TestExamStarterWorkspaceHTTPFileUploadUsesMetadataFirstStreaming(t *testing.T) {
@@ -141,6 +141,16 @@ func TestExamStarterWorkspaceHTTPDirectoryAndMoveUseStrictJSON(t *testing.T) {
 	require.Equal(t, http.StatusCreated, created.Code, "create=%d body=%s", created.Code, created.Body.String())
 	require.Len(t, f.workspaceStore.directories, 1, "the directory never reached the Starter Workspace Store")
 	require.Equal(t, "cmd", f.workspaceStore.directories[0].Path)
+	var entry struct {
+		UpdatedByUserID string `json:"updated_by_user_id"`
+		UpdatedBy       *struct {
+			ID string `json:"id"`
+		} `json:"updated_by"`
+	}
+	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &entry))
+	require.Equal(t, f.workspaceStore.directories[0].ActorUserID.String(), entry.UpdatedByUserID)
+	require.NotNil(t, entry.UpdatedBy, "the editor is not named: %s", created.Body.String())
+	require.Equal(t, entry.UpdatedByUserID, entry.UpdatedBy.ID)
 	move := httptest.NewRequestWithContext(t.Context(), http.MethodPatch, base+"/entries/"+f.file.Entry.ID.String(), strings.NewReader(`{"expected_revision":2,"path":"src/main.go","unexpected":true}`))
 	move.Header.Set("Authorization", "Bearer credential")
 	move.Header.Set("Content-Type", "application/json")

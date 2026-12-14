@@ -11,6 +11,8 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/sudosylabs/proctor/server/app/people"
+
 	"github.com/sudosylabs/proctor/server/app/exam/workspace"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
@@ -20,7 +22,8 @@ import (
 const examStarterWorkspaceUploadBodyLimit = model.StarterWorkspaceMaximumFileBytes + 64*1024
 
 type examStarterWorkspaceHandlers struct {
-	app *workspace.Service
+	app    *workspace.Service
+	people *people.Resolver
 }
 
 type createExamStarterWorkspaceDirectoryRequest struct {
@@ -50,31 +53,35 @@ type removeExamStarterWorkspaceEntryRequest struct {
 	Recursive             bool  `json:"recursive,omitempty"`
 }
 type examStarterWorkspaceEntryResponse struct {
-	ID             string `json:"id"`
-	Kind           string `json:"kind"`
-	Path           string `json:"path"`
-	ContentVersion string `json:"content_version,omitempty"`
-	MediaType      string `json:"media_type,omitempty"`
-	Size           *int64 `json:"size,omitempty"`
-	SHA256         string `json:"sha256,omitempty"`
-	CreatedAt      string `json:"created_at"`
-	UpdatedAt      string `json:"updated_at"`
-	DraftRevision  int64  `json:"draft_revision,omitempty"`
+	ID              string             `json:"id"`
+	Kind            string             `json:"kind"`
+	Path            string             `json:"path"`
+	ContentVersion  string             `json:"content_version,omitempty"`
+	MediaType       string             `json:"media_type,omitempty"`
+	Size            *int64             `json:"size,omitempty"`
+	SHA256          string             `json:"sha256,omitempty"`
+	CreatedAt       string             `json:"created_at"`
+	UpdatedAt       string             `json:"updated_at"`
+	UpdatedByUserID string             `json:"updated_by_user_id"`
+	UpdatedBy       *personRefResponse `json:"updated_by,omitempty"`
+	DraftRevision   int64              `json:"draft_revision,omitempty"`
 }
 type examStarterWorkspaceListItemResponse struct {
-	ID             string `json:"id"`
-	Kind           string `json:"kind"`
-	Path           string `json:"path"`
-	ContentVersion string `json:"content_version,omitempty"`
-	MediaType      string `json:"media_type,omitempty"`
-	Size           *int64 `json:"size,omitempty"`
-	SHA256         string `json:"sha256,omitempty"`
-	CreatedAt      string `json:"created_at"`
-	UpdatedAt      string `json:"updated_at"`
+	ID              string             `json:"id"`
+	Kind            string             `json:"kind"`
+	Path            string             `json:"path"`
+	ContentVersion  string             `json:"content_version,omitempty"`
+	MediaType       string             `json:"media_type,omitempty"`
+	Size            *int64             `json:"size,omitempty"`
+	SHA256          string             `json:"sha256,omitempty"`
+	CreatedAt       string             `json:"created_at"`
+	UpdatedAt       string             `json:"updated_at"`
+	UpdatedByUserID string             `json:"updated_by_user_id"`
+	UpdatedBy       *personRefResponse `json:"updated_by,omitempty"`
 }
 
-func examStarterWorkspaceResource(app *workspace.Service) route.Resource {
-	h := examStarterWorkspaceHandlers{app: app}
+func examStarterWorkspaceResource(app *workspace.Service, resolver *people.Resolver) route.Resource {
+	h := examStarterWorkspaceHandlers{app: app, people: resolver}
 	collection := "/exams/{exam_id}/draft/starter-workspace"
 	directories := "/exams/{exam_id}/draft/starter-workspace/directories"
 	files := "/exams/{exam_id}/draft/starter-workspace/files"
@@ -265,6 +272,14 @@ func (h examStarterWorkspaceHandlers) list(request route.Request) (route.Result,
 		return route.Result{}, err
 	}
 
+	ids := make([]model.UserID, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.Entry.UpdatedByUserID)
+	}
+	refs, err := namePeople(request, h.people, ids...)
+	if err != nil {
+		return route.Result{}, err
+	}
 	// The exam capacity policy bounds the starter workspace, so the complete
 	// set is paged in canonical path order.
 	response, err := route.BoundedList(
@@ -274,7 +289,11 @@ func (h examStarterWorkspaceHandlers) list(request route.Request) (route.Result,
 		func(item store.ExamStarterWorkspaceItem) route.BoundedKey {
 			return route.BoundedKey{Name: item.Entry.Path, ID: item.Entry.ID.String()}
 		},
-		examStarterWorkspaceListItem,
+		func(item store.ExamStarterWorkspaceItem) examStarterWorkspaceListItemResponse {
+			response := examStarterWorkspaceListItem(item)
+			response.UpdatedBy = personRef(refs, item.Entry.UpdatedByUserID)
+			return response
+		},
 	)
 	if err != nil {
 		return route.Result{}, err
@@ -304,7 +323,11 @@ func (h examStarterWorkspaceHandlers) createDirectory(request route.Request) (ro
 		return route.Result{}, err
 	}
 
-	return route.JSON(http.StatusCreated, examStarterWorkspaceResultResponse(result)), nil
+	response, err := h.result(request, result)
+	if err != nil {
+		return route.Result{}, err
+	}
+	return route.JSON(http.StatusCreated, response), nil
 }
 
 func (h examStarterWorkspaceHandlers) createFile(request route.Request) (route.ProtocolResult, error) {
@@ -336,7 +359,11 @@ func (h examStarterWorkspaceHandlers) createFile(request route.Request) (route.P
 		return route.ProtocolResult{}, err
 	}
 
-	return route.StreamingUpload(http.StatusCreated, examStarterWorkspaceResultResponse(result)), nil
+	response, err := h.result(request, result)
+	if err != nil {
+		return route.ProtocolResult{}, err
+	}
+	return route.StreamingUpload(http.StatusCreated, response), nil
 }
 
 func (h examStarterWorkspaceHandlers) moveEntry(request route.Request) (route.Result, error) {
@@ -361,7 +388,11 @@ func (h examStarterWorkspaceHandlers) moveEntry(request route.Request) (route.Re
 		return route.Result{}, err
 	}
 
-	return route.JSON(http.StatusOK, examStarterWorkspaceResultResponse(result)), nil
+	response, err := h.result(request, result)
+	if err != nil {
+		return route.Result{}, err
+	}
+	return route.JSON(http.StatusOK, response), nil
 }
 
 func (h examStarterWorkspaceHandlers) replaceFile(request route.Request) (route.ProtocolResult, error) {
@@ -399,7 +430,11 @@ func (h examStarterWorkspaceHandlers) replaceFile(request route.Request) (route.
 		return route.ProtocolResult{}, err
 	}
 
-	return route.StreamingUpload(http.StatusOK, examStarterWorkspaceResultResponse(result)), nil
+	response, err := h.result(request, result)
+	if err != nil {
+		return route.ProtocolResult{}, err
+	}
+	return route.StreamingUpload(http.StatusOK, response), nil
 }
 
 func (h examStarterWorkspaceHandlers) removeEntry(request route.Request) (route.Result, error) {
@@ -472,30 +507,43 @@ func examStarterWorkspaceIDs(request route.Request) (model.ExamID, model.Starter
 	return examID, entryID, nil
 }
 
+// result presents one change with its editor named.
+func (h examStarterWorkspaceHandlers) result(request route.Request, result workspace.Result) (examStarterWorkspaceEntryResponse, error) {
+	refs, err := namePeople(request, h.people, result.Entry.UpdatedByUserID)
+	if err != nil {
+		return examStarterWorkspaceEntryResponse{}, err
+	}
+	response := examStarterWorkspaceResultResponse(result)
+	response.UpdatedBy = personRef(refs, result.Entry.UpdatedByUserID)
+	return response, nil
+}
+
 func examStarterWorkspaceResultResponse(result workspace.Result) examStarterWorkspaceEntryResponse {
 	item := examStarterWorkspaceListItem(store.ExamStarterWorkspaceItem{Entry: result.Entry, Object: result.Object})
 	return examStarterWorkspaceEntryResponse{
-		ID:             item.ID,
-		Kind:           item.Kind,
-		Path:           item.Path,
-		ContentVersion: item.ContentVersion,
-		MediaType:      item.MediaType,
-		Size:           item.Size,
-		SHA256:         item.SHA256,
-		CreatedAt:      item.CreatedAt,
-		UpdatedAt:      item.UpdatedAt,
-		DraftRevision:  result.DraftRevision,
+		ID:              item.ID,
+		Kind:            item.Kind,
+		Path:            item.Path,
+		ContentVersion:  item.ContentVersion,
+		MediaType:       item.MediaType,
+		Size:            item.Size,
+		SHA256:          item.SHA256,
+		CreatedAt:       item.CreatedAt,
+		UpdatedAt:       item.UpdatedAt,
+		UpdatedByUserID: item.UpdatedByUserID,
+		DraftRevision:   result.DraftRevision,
 	}
 }
 
 func examStarterWorkspaceListItem(item store.ExamStarterWorkspaceItem) examStarterWorkspaceListItemResponse {
 	entry := item.Entry
 	response := examStarterWorkspaceListItemResponse{
-		ID:        entry.ID.String(),
-		Kind:      string(entry.Kind),
-		Path:      entry.Path,
-		CreatedAt: model.FormatRFC3339(entry.CreatedAt),
-		UpdatedAt: model.FormatRFC3339(entry.UpdatedAt),
+		ID:              entry.ID.String(),
+		Kind:            string(entry.Kind),
+		Path:            entry.Path,
+		CreatedAt:       model.FormatRFC3339(entry.CreatedAt),
+		UpdatedAt:       model.FormatRFC3339(entry.UpdatedAt),
+		UpdatedByUserID: entry.UpdatedByUserID.String(),
 	}
 	if item.Object != nil {
 		size := item.Object.SizeBytes

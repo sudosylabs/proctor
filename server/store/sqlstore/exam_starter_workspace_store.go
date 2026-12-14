@@ -37,6 +37,7 @@ type starterWorkspaceRow struct {
 	CurrentObjectID sql.NullString `db:"current_object_id" json:"current_object_id"`
 	EntryCreatedAt  time.Time      `db:"entry_created_at" json:"entry_created_at"`
 	EntryUpdatedAt  time.Time      `db:"entry_updated_at" json:"entry_updated_at"`
+	EntryUpdatedBy  string         `db:"entry_updated_by_user_id" json:"entry_updated_by_user_id"`
 	EntryArchivedAt sql.NullTime   `db:"entry_archived_at" json:"entry_archived_at"`
 	ObjectID        sql.NullString `db:"object_id" json:"object_id"`
 	CreatedByUserID sql.NullString `db:"created_by_user_id" json:"created_by_user_id"`
@@ -96,7 +97,7 @@ func (row starterWorkspaceObjectRow) model() (*model.StarterWorkspaceObject, err
 
 const starterWorkspaceSelect = `SELECT e.id AS entry_id, e.exam_id, e.kind, e.path,
 		e.current_object_id, e.created_at AS entry_created_at, e.updated_at AS entry_updated_at,
-		e.archived_at AS entry_archived_at, o.id AS object_id, o.created_by_user_id,
+		e.updated_by_user_id AS entry_updated_by_user_id, e.archived_at AS entry_archived_at, o.id AS object_id, o.created_by_user_id,
 		o.created_at AS object_created_at, o.updated_at AS object_updated_at, o.expires_at, o.state,
 		o.content_version, o.media_type, o.size_bytes, o.sha256, o.reclaim_after, o.claim_token,
 		o.claimed_at
@@ -526,7 +527,7 @@ func createStarterWorkspaceDirectory(
 	if err != nil {
 		return nil, store.NewErrInvalidInput("exam_starter_workspace_entry", "value", nil).Wrap(err)
 	}
-	if err := insertStarterWorkspaceEntry(ctx, tx, entry); err != nil {
+	if err := insertStarterWorkspaceEntry(ctx, tx, entry, input.ActorUserID); err != nil {
 		return nil, err
 	}
 
@@ -565,7 +566,7 @@ func createStarterWorkspaceFile(
 	if err != nil {
 		return nil, store.NewErrInvalidInput("exam_starter_workspace_entry", "value", nil).Wrap(err)
 	}
-	if err := insertStarterWorkspaceEntry(ctx, tx, entry); err != nil {
+	if err := insertStarterWorkspaceEntry(ctx, tx, entry, input.ActorUserID); err != nil {
 		return nil, err
 	}
 
@@ -649,12 +650,13 @@ func moveStarterWorkspaceEntry(
 		if _, err := tx.Exec(
 			ctx,
 			`UPDATE exam_starter_workspace_entries
-			SET path = ?, updated_at = ?
+			SET path = ?, updated_at = ?, updated_by_user_id = ?
 			WHERE exam_id = ?
 				AND id = ?
 				AND archived_at IS NULL`,
 			target,
 			at,
+			input.ActorUserID.String(),
 			input.ExamID.String(),
 			movingID.String(),
 		); err != nil {
@@ -664,6 +666,7 @@ func moveStarterWorkspaceEntry(
 
 	entry.Path = input.Path
 	entry.UpdatedAt = at
+	entry.UpdatedByUserID = input.ActorUserID
 	var object *model.StarterWorkspaceObject
 	if entry.Kind == model.StarterWorkspaceEntryFile {
 		item, getErr := getStarterWorkspaceItem(ctx, tx, input.ExamID, entry.ID)
@@ -730,12 +733,13 @@ func replaceStarterWorkspaceFile(
 	if _, err = tx.Exec(
 		ctx,
 		`UPDATE exam_starter_workspace_entries
-		SET current_object_id = ?, updated_at = ?
+		SET current_object_id = ?, updated_at = ?, updated_by_user_id = ?
 		WHERE exam_id = ?
 			AND id = ?
 			AND archived_at IS NULL`,
 		object.ID.String(),
 		at,
+		input.ActorUserID.String(),
 		input.ExamID.String(),
 		input.EntryID.String(),
 	); err != nil {
@@ -744,6 +748,7 @@ func replaceStarterWorkspaceFile(
 
 	item.Entry.CurrentObjectID = object.ID
 	item.Entry.UpdatedAt = at
+	item.Entry.UpdatedByUserID = input.ActorUserID
 	return completeStarterWorkspaceMutation(ctx, tx, input, &item.Entry, object, "file_replaced", item.Object.ID)
 }
 
@@ -821,12 +826,13 @@ func removeStarterWorkspaceEntry(
 		if _, err = tx.Exec(
 			ctx,
 			`UPDATE exam_starter_workspace_entries
-			SET archived_at = ?, updated_at = ?
+			SET archived_at = ?, updated_at = ?, updated_by_user_id = ?
 			WHERE exam_id = ?
 				AND archived_at IS NULL
 				AND (path = ? OR path LIKE ? ESCAPE '!')`,
 			at,
 			at,
+			input.ActorUserID.String(),
 			input.ExamID.String(),
 			item.Entry.Path,
 			escapeLike(item.Entry.Path)+"/%",
@@ -837,12 +843,13 @@ func removeStarterWorkspaceEntry(
 		if _, err = tx.Exec(
 			ctx,
 			`UPDATE exam_starter_workspace_entries
-			SET archived_at = ?, updated_at = ?
+			SET archived_at = ?, updated_at = ?, updated_by_user_id = ?
 			WHERE exam_id = ?
 				AND id = ?
 				AND archived_at IS NULL`,
 			at,
 			at,
+			input.ActorUserID.String(),
 			input.ExamID.String(),
 			input.EntryID.String(),
 		); err != nil {
@@ -869,6 +876,7 @@ func removeStarterWorkspaceEntry(
 
 	item.Entry.ArchivedAt = model.OptionalTimeFrom(at)
 	item.Entry.UpdatedAt = at
+	item.Entry.UpdatedByUserID = input.ActorUserID
 	return completeStarterWorkspaceMutation(ctx, tx, input, &item.Entry, item.Object, "entry_removed", reclaimID)
 }
 
@@ -1077,13 +1085,15 @@ func consumeStarterWorkspaceObject(
 	return object, nil
 }
 
-func insertStarterWorkspaceEntry(ctx context.Context, tx *sqlxTxWrapper, entry *model.StarterWorkspaceEntry) error {
+// insertStarterWorkspaceEntry records by as the entry's editor.
+func insertStarterWorkspaceEntry(ctx context.Context, tx *sqlxTxWrapper, entry *model.StarterWorkspaceEntry, by model.UserID) error {
+	entry.UpdatedByUserID = by
 	_, err := tx.Exec(
 		ctx,
 		`INSERT INTO exam_starter_workspace_entries (
-			id, exam_id, kind, path, current_object_id, created_at, updated_at
+			id, exam_id, kind, path, current_object_id, created_at, updated_at, updated_by_user_id
 		)
-		VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?)`,
+		VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?)`,
 		entry.ID.String(),
 		entry.ExamID.String(),
 		string(entry.Kind),
@@ -1091,6 +1101,7 @@ func insertStarterWorkspaceEntry(ctx context.Context, tx *sqlxTxWrapper, entry *
 		entry.CurrentObjectID.String(),
 		entry.CreatedAt,
 		entry.UpdatedAt,
+		by.String(),
 	)
 	if err != nil {
 		return translateStarterWorkspaceWriteError("create Starter Workspace entry", err)
@@ -1150,7 +1161,7 @@ func loadActiveStarterWorkspaceEntries(
 	examID model.ExamID,
 	lock bool,
 ) ([]model.StarterWorkspaceEntry, error) {
-	query := `SELECT id, exam_id, kind, path, current_object_id, created_at, updated_at, archived_at
+	query := `SELECT id, exam_id, kind, path, current_object_id, created_at, updated_at, updated_by_user_id, archived_at
 		FROM exam_starter_workspace_entries
 		WHERE exam_id = ?
 			AND archived_at IS NULL
@@ -1167,6 +1178,7 @@ func loadActiveStarterWorkspaceEntries(
 		CurrentObjectID sql.NullString `db:"current_object_id"`
 		CreatedAt       time.Time      `db:"created_at"`
 		UpdatedAt       time.Time      `db:"updated_at"`
+		UpdatedByUserID string         `db:"updated_by_user_id"`
 		ArchivedAt      sql.NullTime   `db:"archived_at"`
 	}
 	if err := tx.Select(ctx, &rows, query, examID.String()); err != nil {
@@ -1186,6 +1198,7 @@ func loadActiveStarterWorkspaceEntries(
 			CurrentObjectID: model.StarterWorkspaceObjectID(row.CurrentObjectID.String),
 			CreatedAt:       model.TimeUTC(row.CreatedAt),
 			UpdatedAt:       model.TimeUTC(row.UpdatedAt),
+			UpdatedByUserID: model.UserID(row.UpdatedByUserID),
 			ArchivedAt:      optionalTime(row.ArchivedAt),
 		}
 		if err := entry.Validate(); err != nil {
@@ -1265,6 +1278,7 @@ func (row starterWorkspaceRow) item() (*store.ExamStarterWorkspaceItem, error) {
 		CurrentObjectID: model.StarterWorkspaceObjectID(row.CurrentObjectID.String),
 		CreatedAt:       model.TimeUTC(row.EntryCreatedAt),
 		UpdatedAt:       model.TimeUTC(row.EntryUpdatedAt),
+		UpdatedByUserID: model.UserID(row.EntryUpdatedBy),
 		ArchivedAt:      optionalTime(row.EntryArchivedAt),
 	}
 	if err := entry.Validate(); err != nil {
@@ -1408,6 +1422,7 @@ type starterWorkspaceEntryDocument struct {
 	CurrentObjectID model.StarterWorkspaceObjectID  `json:"current_object_id,omitempty"`
 	CreatedAt       time.Time                       `json:"created_at"`
 	UpdatedAt       time.Time                       `json:"updated_at"`
+	UpdatedByUserID model.UserID                    `json:"updated_by_user_id"`
 	ArchivedAt      model.OptionalTime              `json:"archived_at"`
 }
 
@@ -1439,6 +1454,7 @@ func newStarterWorkspaceMutationOutcome(value *store.ExamStarterWorkspaceMutatio
 			CurrentObjectID: entry.CurrentObjectID,
 			CreatedAt:       entry.CreatedAt,
 			UpdatedAt:       entry.UpdatedAt,
+			UpdatedByUserID: entry.UpdatedByUserID,
 			ArchivedAt:      entry.ArchivedAt,
 		}
 	}
@@ -1476,6 +1492,7 @@ func (o starterWorkspaceMutationOutcome) result() *store.ExamStarterWorkspaceMut
 			CurrentObjectID: entry.CurrentObjectID,
 			CreatedAt:       entry.CreatedAt,
 			UpdatedAt:       entry.UpdatedAt,
+			UpdatedByUserID: entry.UpdatedByUserID,
 			ArchivedAt:      entry.ArchivedAt,
 		}
 	}

@@ -35,6 +35,7 @@ func TestExamResourceStore(t *testing.T, ss store.Store) {
 	require.Equal(t, int64(2), finalized.Value.DraftRevision)
 	require.Equal(t, 0, finalized.Value.Resource.Position)
 	require.Equal(t, "original", finalized.Value.Rendition.Name)
+	require.Equal(t, creator.ID, finalized.Value.Resource.UpdatedByUserID, "a new resource names its creator")
 	replay := *first.finalization
 	replay.AuditEventID = saveExamResourceAudit(t, ctx, ss, examID, creator.ID, unit.ID).ID
 	replay.AuditAt = DatabaseNow(t, ss)
@@ -71,10 +72,16 @@ func TestExamResourceStore(t *testing.T, ss store.Store) {
 	require.True(t, retriedReplacement.Replayed, "post-success replacement retry=%#v first=%#v", retriedReplacement, replaced)
 	require.Equal(t, replaced.Value.Resource.SelectedFileRevisionID, retriedReplacement.Value.Resource.SelectedFileRevisionID, "post-success replacement retry=%#v first=%#v", retriedReplacement, replaced)
 	require.Equal(t, int64(3), retriedReplacement.Value.DraftRevision, "post-success replacement retry=%#v first=%#v", retriedReplacement, replaced)
-	metadata := &store.ExamResourceMetadataUpdate{ExamID: examID, ActorUserID: creator.ID, ExpectedDraftRevision: 3, ResourceID: got.Resource.ID, DisplayName: "Updated", DescriptionMarkdown: "New **description**", ChangedAt: at.Add(3 * time.Second), AuditEventID: saveExamResourceAudit(t, ctx, ss, examID, creator.ID, unit.ID).ID, AuditAt: at.Add(3 * time.Second)}
-	updated, err := ss.ExamResource().UpdateMetadata(ctx, metadata, examCommand(creator.ID, "exam.resource.metadata", "resource-metadata", "resource-metadata-command"))
+	// Another manager edits the metadata: the resource names them now.
+	editor := saveUser(t, ctx, ss)
+	metadata := &store.ExamResourceMetadataUpdate{ExamID: examID, ActorUserID: editor.ID, ManagerOverride: true, ExpectedDraftRevision: 3, ResourceID: got.Resource.ID, DisplayName: "Updated", DescriptionMarkdown: "New **description**", ChangedAt: at.Add(3 * time.Second), AuditEventID: saveExamResourceAudit(t, ctx, ss, examID, editor.ID, unit.ID).ID, AuditAt: at.Add(3 * time.Second)}
+	updated, err := ss.ExamResource().UpdateMetadata(ctx, metadata, examCommand(editor.ID, "exam.resource.metadata", "resource-metadata", "resource-metadata-command"))
 	require.NoError(t, err)
 	require.Equal(t, "Updated", updated.Value.Resource.DisplayName)
+	require.Equal(t, editor.ID, updated.Value.Resource.UpdatedByUserID)
+	stored, err := ss.ExamResource().Get(ctx, examID, got.Resource.ID)
+	require.NoError(t, err)
+	require.Equal(t, editor.ID, stored.Resource.UpdatedByUserID, "the stored resource names its last editor")
 	require.Equal(t, int64(4), updated.Value.DraftRevision)
 
 	second := reserveExamResource(t, ctx, ss, examID, creator.ID, model.NewExamResourceID(), "Second", 1, 4, at.Add(4*time.Second), model.ExamResourceMediaText, nil)

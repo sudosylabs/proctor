@@ -532,6 +532,10 @@ components:
             sha256: 2873f79a86c0d8b3335cd7731b0ecf7dd4301eb19a82ef7a1cba7589b5252261
             created_at: '2026-07-28T13:00:00Z'
             updated_at: '2026-08-02T10:40:00Z'
+            updated_by_user_id: c9me3tsk7oyhx1bwuadgz5nqrf
+            updated_by:
+              id: c9me3tsk7oyhx1bwuadgz5nqrf
+              display_name: Owen Hughes
             draft_revision: 7
     ExamStarterWorkspaceEntryCreated:
       description: The new file or directory.
@@ -548,6 +552,10 @@ components:
             path: starter/tests
             created_at: '2026-07-28T12:55:00Z'
             updated_at: '2026-07-28T12:55:00Z'
+            updated_by_user_id: c9me3tsk7oyhx1bwuadgz5nqrf
+            updated_by:
+              id: c9me3tsk7oyhx1bwuadgz5nqrf
+              display_name: Owen Hughes
             draft_revision: 3
     ExamStarterWorkspaceEntryRemoved:
       description: The entry was removed. There is no response body.
@@ -570,6 +578,10 @@ components:
                 path: starter
                 created_at: '2026-07-28T12:50:00Z'
                 updated_at: '2026-07-28T12:50:00Z'
+                updated_by_user_id: c9me3tsk7oyhx1bwuadgz5nqrf
+                updated_by:
+                  id: c9me3tsk7oyhx1bwuadgz5nqrf
+                  display_name: Owen Hughes
               - id: x1rc8ozumg5kbqd3pnhe7twya9
                 kind: file
                 path: starter/main.go
@@ -579,11 +591,19 @@ components:
                 sha256: 2873f79a86c0d8b3335cd7731b0ecf7dd4301eb19a82ef7a1cba7589b5252261
                 created_at: '2026-07-28T13:00:00Z'
                 updated_at: '2026-07-28T13:00:00Z'
+                updated_by_user_id: c9me3tsk7oyhx1bwuadgz5nqrf
+                updated_by:
+                  id: c9me3tsk7oyhx1bwuadgz5nqrf
+                  display_name: Owen Hughes
               - id: 5wbtnqe1kd3uagz7rmxyho9pc4
                 kind: directory
                 path: starter/tests
                 created_at: '2026-07-28T12:55:00Z'
                 updated_at: '2026-07-28T12:55:00Z'
+                updated_by_user_id: c9me3tsk7oyhx1bwuadgz5nqrf
+                updated_by:
+                  id: c9me3tsk7oyhx1bwuadgz5nqrf
+                  display_name: Owen Hughes
     ExamStarterWorkspaceProtectedContent:
       description: The file content, for display inside the application. This is not a public link or an export.
       headers:
@@ -779,6 +799,7 @@ components:
         - path
         - created_at
         - updated_at
+        - updated_by_user_id
         - draft_revision
       properties:
         id:
@@ -818,6 +839,12 @@ components:
           type: string
           format: date-time
           description: When the entry last changed.
+        updated_by_user_id:
+          $ref: "#/components/schemas/ID"
+          description: The User who made the entry's latest change.
+        updated_by:
+          $ref: '#/components/schemas/PersonRef'
+          description: The User who made the entry's latest change, named.
         draft_revision:
           type: integer
           format: int64
@@ -855,6 +882,7 @@ components:
         - path
         - created_at
         - updated_at
+        - updated_by_user_id
       properties:
         id:
           $ref: '#/components/schemas/ID'
@@ -893,6 +921,12 @@ components:
           type: string
           format: date-time
           description: When the entry last changed.
+        updated_by_user_id:
+          $ref: "#/components/schemas/ID"
+          description: The User who made the entry's latest change.
+        updated_by:
+          $ref: '#/components/schemas/PersonRef'
+          description: The User who made the entry's latest change, named.
       oneOf:
         - properties:
             kind:

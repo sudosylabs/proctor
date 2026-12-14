@@ -75,7 +75,7 @@ services:
       - proctor-dev
 
   loki:
-    image: ${PROCTOR_LOKI_IMAGE:-grafana/loki:3.5.3@sha256:3165cecce301ce5b9b6e3530284b080934a05cd5cafac3d3d82edcb887b45ecd}
+    image: ${PROCTOR_LOKI_IMAGE:-grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e}
     command: [-config.file=/etc/loki/loki.yaml]
     ports:
       - 127.0.0.1:${PROCTOR_LOKI_PORT:-13100}:3100

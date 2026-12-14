@@ -701,8 +701,8 @@ components:
       type: object
       additionalProperties: false
       description: >-
-        Frozen assistant allowances. Instructions and avoided concepts are visible to managers only. Only Tutor is
-        currently available.
+        Frozen assistant allowances. Instructions and avoided concepts are visible to managers only. The level can't
+        exceed the chosen profile's max_level, and agent also needs execution.
       required:
         - enabled
         - profile_id

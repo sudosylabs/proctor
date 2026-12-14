@@ -24164,6 +24164,7 @@
           "environment_profile.name_in_use",
           "environment_profile.not_found",
           "environment_profile.unavailable",
+          "exam.active",
           "exam.archived",
           "exam.assistant.disabled",
           "exam.assistant.profile_unusable",

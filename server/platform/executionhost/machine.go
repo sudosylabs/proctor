@@ -117,6 +117,10 @@ func (m *machine) InitializeProjection(ctx context.Context, request environment.
 		initialization.Ignore = &execenv.IgnoreRules{File: request.IgnoreFile, Fallback: request.IgnoreFallback}
 	}
 	receipt, err := m.env.InitializeProjection(ctx, initialization)
+	var missing *execenv.MissingContentError
+	if errors.As(err, &missing) {
+		return environment.ProjectionReceipt{}, hostError("initialize", &environment.MissingContentError{Paths: missing.Paths})
+	}
 	if err != nil {
 		return environment.ProjectionReceipt{}, m.fail("initialize", err)
 	}

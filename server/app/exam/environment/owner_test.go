@@ -54,6 +54,8 @@ type rig struct {
 	runtimeLeases *heldOwnerLeaseFixture
 	sessions      store.AssistantTranscriptStore
 	now           func() time.Time
+	// starter, when set, seeds the attempt's machines.
+	starter *starterFake
 
 	mu      sync.Mutex
 	reports []error
@@ -115,9 +117,13 @@ func newPreparedRig(t *testing.T, timing environment.OwnerTiming, prepare func(*
 	if prepare != nil {
 		prepare(r)
 	}
+	var content environment.StarterContent
+	if r.starter != nil {
+		content = r.starter
+	}
 	factory, err := environment.NewOwners(environment.OwnerDependencies{
 		Environments: r.environments, Evidence: r.evidence, Workspace: r.workspace, Hosts: ported, Timing: timing, Settled: settles,
-		AssistantSessions: r.sessions, Now: r.now,
+		AssistantSessions: r.sessions, Now: r.now, Content: content,
 		Report: func(_ model.ExamAttemptID, err error) {
 			r.mu.Lock()
 			defer r.mu.Unlock()

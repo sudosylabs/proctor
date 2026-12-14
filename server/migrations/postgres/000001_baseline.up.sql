@@ -5578,6 +5578,8 @@ CREATE TABLE exam_attempt_environments (
     host_revision bigint NOT NULL DEFAULT 0 CHECK (host_revision >= 0),
     grant_id varchar(128),
     epoch varchar(128),
+    -- The execution seed the current machine was created from.
+    seed char(64) CHECK (seed IS NULL OR (seed ~ '^[0-9a-f]{64}$' AND grant_id IS NOT NULL)),
     control_fence bigint NOT NULL CHECK (control_fence >= 0),
     projection_cursor bigint NOT NULL CHECK (projection_cursor >= 0),
     observation_cursor bigint NOT NULL CHECK (observation_cursor >= 0),

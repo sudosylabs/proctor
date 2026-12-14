@@ -111,6 +111,10 @@ type AttemptEnvironment struct {
 	Host         string
 	GrantID      string
 	Epoch        string
+	// Seed is the digest of the execution seed the current machine was
+	// created from, or empty when it started without one. Every Ensure of
+	// the machine names the same seed.
+	Seed string
 	// ControlFence is the execution host's fence revision the owner last
 	// applied to the machine.
 	ControlFence int64
@@ -173,6 +177,8 @@ func (e *AttemptEnvironment) Validate() error {
 		return invalidModelError(where, "attempt_environment", "grant", "names a host, grant and epoch together", "")
 	case e.GrantID != "" && (!IsValidAttemptEnvironmentGrantID(e.GrantID) || !IsValidAttemptEnvironmentEpoch(e.Epoch)):
 		return invalidModelError(where, "attempt_environment", "grant", "is not an opaque grant and epoch", "")
+	case e.Seed != "" && (e.GrantID == "" || !validLowerSHA256(e.Seed)):
+		return invalidModelError(where, "attempt_environment", "seed", "is a digest named only with a grant", "")
 	case e.ControlFence < 0 || e.ProjectionCursor < 0 || e.ObservationCursor < 0 || e.ProcessCursor < 0 ||
 		e.EvidenceSequence < 0:
 		return invalidModelError(where, "attempt_environment", "cursors", "cannot be negative", "")

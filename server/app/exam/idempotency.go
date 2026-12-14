@@ -19,6 +19,7 @@ const (
 	idempotencyOperationConfigureDraftAssistant    = "exam.draft.assistant.configure"
 	idempotencyOperationConfigureDraftHelp         = "exam.draft.help.configure"
 	idempotencyOperationArchive                    = "exam.archive"
+	idempotencyOperationUnarchive                  = "exam.unarchive"
 	idempotencyOperationAddManager                 = "exam.manager.add"
 	idempotencyOperationRemoveManager              = "exam.manager.remove"
 	idempotencyOperationTransferOwner              = "exam.owner.transfer"

@@ -201,6 +201,7 @@ type examAuthoringRecords struct {
 	nativePolicyUpdates []*store.ExamDraftNativePolicyUpdate
 	lists               []store.ExamListOptions
 	archives            []*store.ExamArchive
+	unarchives          []*store.ExamArchive
 	managerLists        []store.ExamManagerListOptions
 	managerChanges      []*store.ExamManagerMutation
 	commands            []*store.CommandIdempotency
@@ -369,8 +370,24 @@ func (s *examAuthoringRecords) Archive(_ context.Context, input *store.ExamArchi
 	if entry.exam.Revision != input.ExpectedRevision {
 		return nil, store.NewErrConflict("exam", "exam_revision", nil)
 	}
-	if err = entry.exam.Archive(input.ArchivedAt); err != nil {
+	if err = entry.exam.Archive(input.At); err != nil {
 		return nil, store.NewErrConflict("exam", "exam_archived", err)
+	}
+	examRecord := *entry.exam
+	return &store.ExamArchiveCommandResult{Value: &examRecord}, nil
+}
+
+func (s *examAuthoringRecords) Unarchive(_ context.Context, input *store.ExamArchive, command *store.CommandIdempotency) (*store.ExamArchiveCommandResult, error) {
+	s.unarchives, s.commands = append(s.unarchives, input), append(s.commands, command)
+	entry, err := s.entry(input.ExamID)
+	if err != nil {
+		return nil, err
+	}
+	if entry.exam.Revision != input.ExpectedRevision {
+		return nil, store.NewErrConflict("exam", "exam_revision", nil)
+	}
+	if err = entry.exam.Unarchive(input.At); err != nil {
+		return nil, store.NewErrConflict("exam", "exam_active", err)
 	}
 	examRecord := *entry.exam
 	return &store.ExamArchiveCommandResult{Value: &examRecord}, nil

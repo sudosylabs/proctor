@@ -65,6 +65,7 @@ ExamAuthoringStore.List                                    always
 ExamAuthoringStore.Count                                   always
 ExamAuthoringStore.CountExamActions                        always
 ExamAuthoringStore.Archive                                 command
+ExamAuthoringStore.Unarchive                               command
 ExamAuthoringStore.Access                                  always
 ExamAuthoringStore.Get                                     always
 ExamAuthoringStore.Resolve                                 always

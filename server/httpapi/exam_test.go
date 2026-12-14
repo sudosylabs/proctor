@@ -227,6 +227,34 @@ func TestExamHTTPArchiveUsesRequiredIdempotentApplicationCommand(t *testing.T) {
 	require.Equal(t, sha256.Sum256([]byte("archive-once")), f.exams.lastCommand(t).KeyDigest)
 }
 
+func TestExamHTTPUnarchiveRestoresAnArchivedExam(t *testing.T) {
+	t.Parallel()
+	logger, _ := routetest.NewLogger(t)
+	principal := testExamHTTPPrincipal()
+	f := newExamFixture(t, principal)
+	httpAPI := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, examResource(f.authoring, f.people))
+	send := func(path, body, key string) *httptest.ResponseRecorder {
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/exams/"+f.examID.String()+path, bytes.NewReader([]byte(body)))
+		request.Header.Set("Authorization", "Bearer credential")
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Idempotency-Key", key)
+		response := httptest.NewRecorder()
+		httpAPI.ServeHTTP(response, request)
+		return response
+	}
+	active := send("/unarchive", `{"expected_revision":1}`, "restore-active")
+	require.Equal(t, http.StatusConflict, active.Code, "unarchive of an active exam = %d: %s", active.Code, active.Body.String())
+	require.Contains(t, active.Body.String(), `"code":"exam.active"`)
+
+	require.Equal(t, http.StatusOK, send("/archive", `{"expected_revision":1}`, "archive-once").Code)
+	restored := send("/unarchive", `{"expected_revision":2}`, "restore-once")
+	require.Equal(t, http.StatusOK, restored.Code, "unarchive status = %d: %s", restored.Code, restored.Body.String())
+	require.NotContains(t, restored.Body.String(), `"archived_at"`)
+	require.Len(t, f.exams.unarchives, 2)
+	require.Equal(t, int64(2), f.exams.unarchives[1].ExpectedRevision)
+	require.Equal(t, sha256.Sum256([]byte("restore-once")), f.exams.lastCommand(t).KeyDigest)
+}
+
 func TestExamHTTPCreateRequiresIdempotencyKey(t *testing.T) {
 	t.Parallel()
 	logger, _ := routetest.NewLogger(t)

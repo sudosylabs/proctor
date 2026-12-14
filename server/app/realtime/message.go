@@ -76,6 +76,7 @@ var (
 	examDraftUpdatedMessage                   = declare("exam_draft_updated", "exam_draft_updated")
 	examStarterWorkspaceChangedMessage        = declare("exam_starter_workspace_changed", "exam_starter_workspace_changed")
 	examArchivedMessage                       = declare("exam_archived", "exam_archived")
+	examUnarchivedMessage                     = declare("exam_unarchived", "exam_unarchived")
 	examManagerChangedMessage                 = declare("exam_manager_changed", "exam_manager_changed")
 	examOwnerTransferredMessage               = declare("exam_owner_transferred", "exam_owner_transferred")
 	examRevisionPublishedMessage              = declare("exam_revision_published", "exam_revision_published")

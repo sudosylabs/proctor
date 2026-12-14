@@ -135,6 +135,7 @@ var applicationErrorMappings = map[string]applicationErrorMapping{
 	"environment_profile.name_in_use":                             {status: http.StatusConflict},
 	"environment_profile.not_found":                               {status: http.StatusNotFound},
 	"environment_profile.unavailable":                             {status: http.StatusServiceUnavailable},
+	"exam.active":                                                 {status: http.StatusConflict},
 	"exam.archived":                                               {status: http.StatusConflict},
 	"exam.assistant.disabled":                                     {status: http.StatusForbidden},
 	"exam.assistant.profile_unusable":                             {status: http.StatusConflict},

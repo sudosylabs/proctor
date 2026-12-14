@@ -1532,6 +1532,15 @@ func (s *examAuthoringStore) Archive(ctx context.Context, arg1 *store.ExamArchiv
 	})
 }
 
+func (s *examAuthoringStore) Unarchive(ctx context.Context, arg1 *store.ExamArchive, command *store.CommandIdempotency) (*store.ExamArchiveCommandResult, error) {
+	if command == nil {
+		return s.ExamAuthoringStore.Unarchive(ctx, arg1, command)
+	}
+	return retryCall1(ctx, s.layer, func() (*store.ExamArchiveCommandResult, error) {
+		return s.ExamAuthoringStore.Unarchive(ctx, arg1, command)
+	})
+}
+
 func (s *examAuthoringStore) Access(ctx context.Context, arg1 model.ExamID, arg2 model.UserID) (*store.ExamAccessSnapshot, error) {
 	return retryCall1(ctx, s.layer, func() (*store.ExamAccessSnapshot, error) {
 		return s.ExamAuthoringStore.Access(ctx, arg1, arg2)

@@ -56,6 +56,17 @@ func (a *Authoring) publishExamArchived(
 	return errors.Join(a.publisher.Publish(ctx, event), a.publishArchivedExamSittings(ctx, examID))
 }
 
+// publishExamUnarchived, like archiving, also invalidates the sittings'
+// collections, whose actions depend on the exam being active.
+func (a *Authoring) publishExamUnarchived(ctx context.Context, examID model.ExamID, revision int64) error {
+	event, err := realtime.NewExamUnarchivedEvent(examID, revision)
+	if err != nil {
+		return err
+	}
+
+	return errors.Join(a.publisher.Publish(ctx, event), a.publishArchivedExamSittings(ctx, examID))
+}
+
 // publishArchivedExamSittings invalidates each sitting's board, then its
 // candidates' exam activity. A failed publication never stops the rest; a
 // failed read ends the walk. Failures are returned joined in order.

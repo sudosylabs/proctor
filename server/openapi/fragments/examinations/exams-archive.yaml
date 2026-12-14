@@ -79,7 +79,7 @@ components:
             expected_revision: 3
   responses:
     ExamIdentityOK:
-      description: The archived Exam.
+      description: The Exam after the change.
       headers:
         Cache-Control:
           $ref: '#/components/headers/NoStore'

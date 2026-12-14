@@ -1,0 +1,19 @@
+{
+  "title": "Exam unarchived",
+  "description": "The Exam revision after it was returned to active use.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "exam_id",
+    "exam_revision"
+  ],
+  "properties": {
+    "exam_id": {
+      "$ref": "id.json"
+    },
+    "exam_revision": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

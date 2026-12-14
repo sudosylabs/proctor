@@ -510,6 +510,7 @@ const (
 	methodTally                                    methodName = "tally"
 	methodTopologyRevision                         methodName = "topology_revision"
 	methodTransferOwner                            methodName = "transfer_owner"
+	methodUnarchive                                methodName = "unarchive"
 	methodUnlink                                   methodName = "unlink"
 	methodUpdate                                   methodName = "update"
 	methodUpdateActivity                           methodName = "update_activity"
@@ -2224,6 +2225,12 @@ func (s *timedExamAuthoringStore) CountExamActions(arg0 context.Context, arg1 st
 func (s *timedExamAuthoringStore) Archive(arg0 context.Context, arg1 *store.ExamArchive, arg2 *store.CommandIdempotency) (*store.ExamArchiveCommandResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodArchive), func(callCtx context.Context) (*store.ExamArchiveCommandResult, error) {
 		return s.next.Archive(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedExamAuthoringStore) Unarchive(arg0 context.Context, arg1 *store.ExamArchive, arg2 *store.CommandIdempotency) (*store.ExamArchiveCommandResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUnarchive), func(callCtx context.Context) (*store.ExamArchiveCommandResult, error) {
+		return s.next.Unarchive(callCtx, arg1, arg2)
 	})
 }
 

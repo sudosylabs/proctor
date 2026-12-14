@@ -91,7 +91,7 @@ func (e *Exam) Validate() error {
 func (e *Exam) IsArchived() bool { return e != nil && e.ArchivedAt.Valid }
 
 // Archive retires an active exam without deleting its authored or historical
-// state, and bumps the revision. The archive time never changes afterwards.
+// state, and bumps the revision.
 func (e *Exam) Archive(at time.Time) error {
 	if e == nil {
 		return invalidModelError("Exam.Archive", "exam", "value", "is required", "")
@@ -105,6 +105,29 @@ func (e *Exam) Archive(at time.Time) error {
 	if candidate.UpdatedAt.Before(e.UpdatedAt) {
 		candidate.UpdatedAt = e.UpdatedAt
 		candidate.ArchivedAt = OptionalTimeFrom(e.UpdatedAt)
+	}
+	candidate.Revision++
+	if err := candidate.Validate(); err != nil {
+		return err
+	}
+	*e = candidate
+	return nil
+}
+
+// Unarchive returns an archived exam to active use and bumps the revision.
+// Archiving deleted nothing, so this only clears the archive time.
+func (e *Exam) Unarchive(at time.Time) error {
+	if e == nil {
+		return invalidModelError("Exam.Unarchive", "exam", "value", "is required", "")
+	}
+	if !e.IsArchived() {
+		return invalidModelError("Exam.Unarchive", "exam", "archived_at", "is not set", "id="+e.ID.String())
+	}
+	candidate := *e
+	candidate.ArchivedAt = OptionalTime{}
+	candidate.UpdatedAt = TimeUTC(at)
+	if candidate.UpdatedAt.Before(e.UpdatedAt) {
+		candidate.UpdatedAt = e.UpdatedAt
 	}
 	candidate.Revision++
 	if err := candidate.Validate(); err != nil {

@@ -339,6 +339,8 @@ codes:
     description: "No environment profile has that ID."
   - code: environment_profile.unavailable
     description: "Environment profiles cannot be read or changed now; retry later."
+  - code: exam.active
+    description: "The Exam is not archived, so there is nothing to restore."
   - code: exam.archived
     description: "The Exam is archived and cannot change."
   - code: exam.assistant.disabled

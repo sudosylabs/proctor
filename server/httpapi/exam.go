@@ -165,6 +165,7 @@ func examResource(app *exam.Authoring, resolver *people.Resolver) route.Resource
 	executionPolicy := "/exams/{exam_id}/draft/policies/execution"
 	browserPolicy := "/exams/{exam_id}/draft/browser-policy"
 	archive := "/exams/{exam_id}/archive"
+	unarchive := "/exams/{exam_id}/unarchive"
 	managers := "/exams/{exam_id}/managers"
 	manager := "/exams/{exam_id}/managers/{user_id}"
 	owner := "/exams/{exam_id}/owner"
@@ -407,6 +408,28 @@ func examResource(app *exam.Authoring, resolver *people.Resolver) route.Resource
 			Handle: h.archive,
 		},
 		route.Endpoint{
+			Method:      http.MethodPost,
+			Path:        unarchive,
+			Auth:        route.AuthPrincipalRequired,
+			Idempotency: route.IdempotencyRequired,
+			Errors: []string{
+				"authorization.request.invalid",
+				"authorization.unavailable",
+				"audit.unavailable",
+				"request.invalid",
+				"resource.not_found",
+				"exam.invalid",
+				"exam.active",
+				"exam.revision_conflict",
+				"exam.unavailable",
+				"idempotency.key_required",
+				"idempotency.key_invalid",
+				"idempotency.conflict",
+				"idempotency.in_progress",
+			},
+			Handle: h.unarchive,
+		},
+		route.Endpoint{
 			Method: http.MethodGet,
 			Path:   managers,
 			Auth:   route.AuthPrincipalRequired,
@@ -619,6 +642,14 @@ func (h examHandlers) editDraftText(request route.Request) (route.Result, error)
 }
 
 func (h examHandlers) archive(request route.Request) (route.Result, error) {
+	return h.setArchived(request, true)
+}
+
+func (h examHandlers) unarchive(request route.Request) (route.Result, error) {
+	return h.setArchived(request, false)
+}
+
+func (h examHandlers) setArchived(request route.Request, archive bool) (route.Result, error) {
 	examID, err := route.PathID[model.ExamID](request, "exam_id")
 	if err != nil {
 		return route.Result{}, err
@@ -632,7 +663,11 @@ func (h examHandlers) archive(request route.Request) (route.Result, error) {
 		return route.Result{}, route.InvalidRequest(errors.New("must be positive"))
 	}
 
-	archived, err := h.app.ArchiveExam(request.Context, request.Invocation(), exam.ArchiveCommand{
+	change := h.app.ArchiveExam
+	if !archive {
+		change = h.app.UnarchiveExam
+	}
+	changed, err := change(request.Context, request.Invocation(), exam.ArchiveCommand{
 		ExamID:               examID,
 		ExpectedExamRevision: body.ExpectedExamRevision,
 		IdempotencyKey:       request.IdempotencyKey,
@@ -641,11 +676,11 @@ func (h examHandlers) archive(request route.Request) (route.Result, error) {
 		return route.Result{}, err
 	}
 
-	refs, err := h.namePeople(request, archived.CreatorUserID, archived.OwnerUserID)
+	refs, err := h.namePeople(request, changed.CreatorUserID, changed.OwnerUserID)
 	if err != nil {
 		return route.Result{}, err
 	}
-	return route.JSON(http.StatusOK, examIdentityResponseFromModel(archived).named(refs)), nil
+	return route.JSON(http.StatusOK, examIdentityResponseFromModel(changed).named(refs)), nil
 }
 
 func examIDFromRequest(request route.Request) (model.ExamID, error) {

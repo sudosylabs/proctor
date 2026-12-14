@@ -218,6 +218,9 @@
         "exam_student_result_released_for_candidate": {
           "$ref": "#/components/messages/exam_student_result_released_for_candidate"
         },
+        "exam_unarchived": {
+          "$ref": "#/components/messages/exam_unarchived"
+        },
         "hello": {
           "$ref": "#/components/messages/hello"
         },
@@ -4661,6 +4664,67 @@
           }
         ],
         "title": "Student Result released, for the candidate"
+      },
+      "exam_unarchived": {
+        "description": "The Exam was unarchived. Delivered to connections that subscribe to exam.view on the exam.",
+        "examples": [
+          {
+            "name": "example",
+            "payload": {
+              "action": "exam.view",
+              "data": {
+                "exam_id": "ia56br8kpous3h9nfemqtwz47y",
+                "exam_revision": 21
+              },
+              "event": "exam_unarchived",
+              "id": "9kpous3h9nfemqtwz47ydgjcx1",
+              "resource": {
+                "id": "ia56br8kpous3h9nfemqtwz47y",
+                "type": "exam"
+              },
+              "sequence": 44
+            }
+          }
+        ],
+        "name": "exam_unarchived",
+        "payload": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/event_frame"
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "exam.view",
+                  "type": "string"
+                },
+                "data": {
+                  "$ref": "#/components/schemas/exam_unarchived"
+                },
+                "event": {
+                  "const": "exam_unarchived",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "event",
+                "action",
+                "data"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "summary": "The Exam was returned to active use.",
+        "tags": [
+          {
+            "name": "event"
+          },
+          {
+            "name": "Exams"
+          }
+        ],
+        "title": "Exam unarchived"
       },
       "hello": {
         "description": "A fresh connection starts with hello at sequence 1. Keep connection_id and the last processed event sequence. Offer them as connection_id and sequence_number when reconnecting. On successful resume, process any missed events in sequence order before the new hello with resumed true. That hello uses the same connection_id and the next sequence. If resume fails, hello starts a new connection and resync_required follows.",
@@ -9318,6 +9382,25 @@
         "title": "Student Result released, candidate copy",
         "type": "object"
       },
+      "exam_unarchived": {
+        "additionalProperties": false,
+        "description": "The Exam revision after it was returned to active use.",
+        "properties": {
+          "exam_id": {
+            "$ref": "#/components/schemas/id"
+          },
+          "exam_revision": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "exam_id",
+          "exam_revision"
+        ],
+        "title": "Exam unarchived",
+        "type": "object"
+      },
       "hello": {
         "additionalProperties": false,
         "description": "The first event on every connection. Keep connection_id and the last processed sequence to resume.",
@@ -10670,6 +10753,9 @@
         },
         {
           "$ref": "#/channels/websocket/messages/exam_archived"
+        },
+        {
+          "$ref": "#/channels/websocket/messages/exam_unarchived"
         },
         {
           "$ref": "#/channels/websocket/messages/exam_manager_changed"

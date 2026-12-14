@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -530,6 +531,54 @@ func TestRoutingKernelBoundsBinaryProtocolAndPublishesProtocolManifest(t *testin
 	require.Len(t, routes, 1)
 	require.Equal(t, "bounded-binary-download", routes[0].ProtocolName)
 	require.Equal(t, ProtocolBinaryDownload, routes[0].ProtocolKind)
+}
+
+func TestRoutingKernelStreamsAnUnknownLengthAndAbortsAFailedStream(t *testing.T) {
+	t.Parallel()
+
+	logger, _ := routetest.NewLogger(t)
+	stream := func(path string, body func() io.Reader) Endpoint {
+		return Endpoint{
+			Method:       http.MethodGet,
+			Path:         path,
+			Auth:         AuthPublic,
+			ProtocolName: "streamed-" + strings.TrimPrefix(path, "/"),
+			ProtocolKind: ProtocolBinaryDownload,
+			Protocol: func(Request) (ProtocolResult, error) {
+				return StreamDownload(io.NopCloser(body()), 1<<20), nil
+			},
+		}
+	}
+	httpAPI := newFocusedResourceAPI(t, logger, routetest.Authenticator{}, NewResource("stream",
+		stream("/whole", func() io.Reader { return strings.NewReader("archive bytes") }),
+		stream("/broken", func() io.Reader {
+			return io.MultiReader(strings.NewReader("half"), iotest.ErrReader(errors.New("object vanished")))
+		}),
+	))
+	server := httptest.NewServer(httpAPI)
+	t.Cleanup(server.Close)
+	get := func(path string) (*http.Response, error) {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+path, nil)
+		require.NoError(t, err)
+		return server.Client().Do(request)
+	}
+
+	whole, err := get("/api/v1/whole")
+	require.NoError(t, err)
+	body, err := io.ReadAll(whole.Body)
+	require.NoError(t, err)
+	require.NoError(t, whole.Body.Close())
+	require.Equal(t, http.StatusOK, whole.StatusCode)
+	require.Equal(t, "archive bytes", string(body))
+
+	// The abort lands before or after the buffered status line goes out;
+	// either way the client sees a failure, never a clean end.
+	broken, err := get("/api/v1/broken")
+	if err == nil {
+		_, err = io.ReadAll(broken.Body)
+		_ = broken.Body.Close()
+	}
+	require.Error(t, err, "a failed stream must not end like a whole one")
 }
 
 func TestRoutesReturnsDefensiveDeepCopy(t *testing.T) {

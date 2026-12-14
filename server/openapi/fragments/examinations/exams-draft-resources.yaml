@@ -200,6 +200,51 @@ paths:
           $ref: '#/components/responses/InternalError'
         "503":
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/exams/{exam_id}/draft/resources/archive:
+    parameters:
+      - $ref: '#/components/parameters/ExamID'
+    get:
+      operationId: downloadExamDraftResourcesArchive
+      summary: Download every Draft resource as a ZIP
+      description: >-
+        Streams every resource as one ZIP, built while it is sent, so the response has no Content-Length. Each member is named by its position and display name, with an extension for its media type, and stored uncompressed. It needs the permission that reading each resource needs. If a resource can't be read partway through, the connection is cut rather than ending a ZIP that lacks it.
+      tags:
+        - Examinations
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.request.invalid
+        - authorization.unavailable
+        - request.invalid
+        - resource.not_found
+        - exam.resource.invalid
+        - exam.resource.unavailable
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      responses:
+        "200":
+          $ref: '#/components/responses/ExamContentArchive'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/exams/{exam_id}/draft/resources/{exam_resource_id}/restore:
     parameters:
       - $ref: '#/components/parameters/ExamID'

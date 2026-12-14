@@ -6021,6 +6021,32 @@
           }
         }
       },
+      "ExamContentArchive": {
+        "content": {
+          "application/zip": {
+            "schema": {
+              "format": "binary",
+              "type": "string"
+            }
+          }
+        },
+        "description": "A ZIP of the content, streamed with no Content-Length.",
+        "headers": {
+          "Cache-Control": {
+            "description": "The archive must not be stored by any cache.",
+            "schema": {
+              "const": "private, no-store",
+              "type": "string"
+            }
+          },
+          "Content-Disposition": {
+            "description": "Marks the response as a file to save.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "ExamCorrectionAcknowledged": {
         "content": {
           "application/json": {
@@ -57786,6 +57812,73 @@
         "x-proctor-idempotency": "required"
       }
     },
+    "/api/v1/exams/{exam_id}/draft/resources/archive": {
+      "get": {
+        "description": "Streams every resource as one ZIP, built while it is sent, so the response has no Content-Length. Each member is named by its position and display name, with an extension for its media type, and stored uncompressed. It needs the permission that reading each resource needs. If a resource can't be read partway through, the connection is cut rather than ending a ZIP that lacks it.",
+        "operationId": "downloadExamDraftResourcesArchive",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ExamContentArchive"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Download every Draft resource as a ZIP",
+        "tags": [
+          "Examinations"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.resource.invalid",
+          "exam.resource.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "idempotency.not_supported"
+        ],
+        "x-proctor-idempotency": "none"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ExamID"
+        }
+      ]
+    },
     "/api/v1/exams/{exam_id}/draft/resources/order": {
       "parameters": [
         {
@@ -58380,6 +58473,84 @@
           }
         ],
         "summary": "List the complete Starter Workspace manifest for an Exam Draft",
+        "tags": [
+          "Examinations"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.starter_workspace.invalid",
+          "exam.starter_workspace.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "idempotency.not_supported"
+        ],
+        "x-proctor-idempotency": "none"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ExamID"
+        }
+      ]
+    },
+    "/api/v1/exams/{exam_id}/draft/starter-workspace/archive": {
+      "get": {
+        "description": "Streams the files and directories as one ZIP, built while it is sent, so the response has no Content-Length. Members keep their workspace paths and are stored uncompressed. It needs the permission that reading each file needs. If a file can't be read partway through, the connection is cut rather than ending a ZIP that lacks it. A path that isn't a directory is invalid.",
+        "operationId": "downloadExamDraftStarterWorkspaceArchive",
+        "parameters": [
+          {
+            "description": "A directory's path. The archive then holds that directory and everything inside it; without it, the whole tree.",
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/StarterWorkspacePath"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ExamContentArchive"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Download the Draft Starter Workspace as a ZIP",
         "tags": [
           "Examinations"
         ],
@@ -60207,6 +60378,76 @@
         }
       ]
     },
+    "/api/v1/exams/{exam_id}/revisions/{exam_revision_id}/resources/archive": {
+      "get": {
+        "description": "Streams every resource the Revision froze as one ZIP, built while it is sent, so the response has no Content-Length. Each member is named by its position and display name, with an extension for its media type, and stored uncompressed. It needs the permission that reading each resource needs. If a resource can't be read partway through, the connection is cut rather than ending a ZIP that lacks it.",
+        "operationId": "downloadExamRevisionResourcesArchive",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ExamContentArchive"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Download every resource a Revision froze as a ZIP",
+        "tags": [
+          "Examinations"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.invalid",
+          "exam.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "idempotency.not_supported"
+        ],
+        "x-proctor-idempotency": "none"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ExamID"
+        },
+        {
+          "$ref": "#/components/parameters/ExamRevisionID"
+        }
+      ]
+    },
     "/api/v1/exams/{exam_id}/revisions/{exam_revision_id}/resources/{exam_resource_id}/content": {
       "get": {
         "description": "Returns the Resource's content as the Revision froze it, for display inside the application, after checking your access. It is not a public link and not a download or export.",
@@ -60341,6 +60582,87 @@
           }
         ],
         "summary": "List the Starter Workspace a Revision froze",
+        "tags": [
+          "Examinations"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.invalid",
+          "exam.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "idempotency.not_supported"
+        ],
+        "x-proctor-idempotency": "none"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ExamID"
+        },
+        {
+          "$ref": "#/components/parameters/ExamRevisionID"
+        }
+      ]
+    },
+    "/api/v1/exams/{exam_id}/revisions/{exam_revision_id}/starter-workspace/archive": {
+      "get": {
+        "description": "Streams the frozen files and directories as one ZIP, built while it is sent, so the response has no Content-Length. Members keep their workspace paths and are stored uncompressed. It needs the permission that reading each file needs. If a file can't be read partway through, the connection is cut rather than ending a ZIP that lacks it. A path that isn't a directory is invalid.",
+        "operationId": "downloadExamRevisionStarterWorkspaceArchive",
+        "parameters": [
+          {
+            "description": "A directory's path. The archive then holds that directory and everything inside it; without it, the whole tree.",
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/StarterWorkspacePath"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ExamContentArchive"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Download a Revision's Starter Workspace as a ZIP",
         "tags": [
           "Examinations"
         ],

@@ -391,3 +391,9 @@ func (o *StarterWorkspaceObject) Validate() error {
 
 	return nil
 }
+
+// StarterWorkspacePathUnder reports whether path is root itself or lies inside
+// it. An empty root holds every path.
+func StarterWorkspacePathUnder(path, root string) bool {
+	return root == "" || path == root || strings.HasPrefix(path, root+"/")
+}

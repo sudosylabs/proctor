@@ -207,6 +207,60 @@ paths:
           $ref: '#/components/responses/InternalError'
         "503":
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/exams/{exam_id}/draft/starter-workspace/archive:
+    parameters:
+      - $ref: '#/components/parameters/ExamID'
+    get:
+      operationId: downloadExamDraftStarterWorkspaceArchive
+      summary: Download the Draft Starter Workspace as a ZIP
+      description: >-
+        Streams the files and directories as one ZIP, built while it is sent, so the response has no Content-Length. Members keep their workspace paths and are stored uncompressed. It needs the permission that reading each file needs. If a file can't be read partway through, the connection is cut rather than ending a ZIP that lacks it. A path that isn't a directory is invalid.
+      tags:
+        - Examinations
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.request.invalid
+        - authorization.unavailable
+        - request.invalid
+        - resource.not_found
+        - exam.starter_workspace.invalid
+        - exam.starter_workspace.unavailable
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: path
+          in: query
+          required: false
+          description: >-
+            A directory's path. The archive then holds that directory and everything inside it; without
+            it, the whole tree.
+          schema:
+            $ref: '#/components/schemas/StarterWorkspacePath'
+      responses:
+        "200":
+          $ref: '#/components/responses/ExamContentArchive'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/exams/{exam_id}/draft/starter-workspace/moves:
     parameters:
       - $ref: '#/components/parameters/ExamID'
@@ -669,6 +723,23 @@ components:
             expected_revision: 6
             recursive: true
   responses:
+    ExamContentArchive:
+      description: A ZIP of the content, streamed with no Content-Length.
+      headers:
+        Cache-Control:
+          description: The archive must not be stored by any cache.
+          schema:
+            type: string
+            const: private, no-store
+        Content-Disposition:
+          description: Marks the response as a file to save.
+          schema:
+            type: string
+      content:
+        application/zip:
+          schema:
+            type: string
+            format: binary
     ExamStarterWorkspaceMovesOK:
       description: Every move happened; the Draft's new revision.
       content:

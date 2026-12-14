@@ -8,8 +8,10 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/sudosylabs/proctor/server/app/people"
@@ -331,7 +333,48 @@ func examStarterWorkspaceResource(app *workspace.Service, resolver *people.Resol
 			},
 			Protocol: h.openFile,
 		},
+		route.Endpoint{
+			Method:       http.MethodGet,
+			Path:         collection + "/archive",
+			Auth:         route.AuthPrincipalRequired,
+			ProtocolName: "exam-starter-workspace-archive",
+			ProtocolKind: route.ProtocolBinaryDownload,
+			Errors: []string{
+				"authorization.request.invalid",
+				"authorization.unavailable",
+				"request.invalid",
+				"resource.not_found",
+				"exam.starter_workspace.invalid",
+				"exam.starter_workspace.unavailable",
+			},
+			Protocol: h.archive,
+		},
 	)
+}
+
+// archive streams the draft's starter tree, or the directory ?path= names,
+// as one ZIP whose members keep their workspace paths.
+func (h examStarterWorkspaceHandlers) archive(request route.Request) (route.ProtocolResult, error) {
+	examID, err := examStarterWorkspaceExamID(request)
+	if err != nil {
+		return route.ProtocolResult{}, err
+	}
+
+	archive, err := h.app.ArchiveExamStarterWorkspace(request.Context, request.Invocation(), examID, request.QueryValue("path"))
+	if err != nil {
+		return route.ProtocolResult{}, err
+	}
+
+	members := make([]archiveMember, 0, len(archive.Items))
+	for _, item := range archive.Items {
+		member := archiveMember{name: starterArchiveName(item.Entry.Path, item.Entry.Kind), modified: item.Entry.UpdatedAt}
+		if item.Entry.Kind == model.StarterWorkspaceEntryFile {
+			member.size = item.Object.SizeBytes
+			member.open = func(ctx context.Context) (io.ReadCloser, error) { return archive.Open(ctx, item) }
+		}
+		members = append(members, member)
+	}
+	return zipDownload(request.Context, "starter-workspace.zip", members), nil
 }
 
 func (h examStarterWorkspaceHandlers) list(request route.Request) (route.Result, error) {

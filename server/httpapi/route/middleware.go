@@ -169,6 +169,11 @@ func recoverPanics(next http.Handler, logger *logging.Logger) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		defer func() {
 			if recovered := recover(); recovered != nil {
+				if recovered == http.ErrAbortHandler { //nolint:errorlint // net/http compares the sentinel itself
+					// The handler chose to cut the connection; net/http does
+					// so quietly once the panic reaches it.
+					panic(recovered)
+				}
 				logger.ErrorContext(
 					request.Context(),
 					"panic recovered",

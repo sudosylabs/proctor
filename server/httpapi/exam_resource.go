@@ -8,6 +8,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -98,6 +99,22 @@ func examResourceResource(app *resource.Service, resolver *people.Resolver) rout
 				"exam.resource.unavailable",
 			},
 			Handle: h.list,
+		},
+		route.Endpoint{
+			Method:       http.MethodGet,
+			Path:         collection + "/archive",
+			Auth:         route.AuthPrincipalRequired,
+			ProtocolName: "exam-resources-archive",
+			ProtocolKind: route.ProtocolBinaryDownload,
+			Errors: []string{
+				"authorization.request.invalid",
+				"authorization.unavailable",
+				"request.invalid",
+				"resource.not_found",
+				"exam.resource.invalid",
+				"exam.resource.unavailable",
+			},
+			Protocol: h.archive,
 		},
 		route.Endpoint{
 			Method:       http.MethodPost,
@@ -278,6 +295,31 @@ func examResourceResource(app *resource.Service, resolver *people.Resolver) rout
 			Protocol: h.open,
 		},
 	)
+}
+
+// archive streams every draft resource as one ZIP, named by position and
+// display name.
+func (h examResourceHandlers) archive(request route.Request) (route.ProtocolResult, error) {
+	examID, err := examResourceExamID(request)
+	if err != nil {
+		return route.ProtocolResult{}, err
+	}
+
+	archive, err := h.app.ArchiveExamResources(request.Context, request.Invocation(), examID)
+	if err != nil {
+		return route.ProtocolResult{}, err
+	}
+
+	members := make([]archiveMember, 0, len(archive.Records))
+	for _, record := range archive.Records {
+		members = append(members, archiveMember{
+			name:     resourceArchiveName(record.Resource.Position, record.Resource.DisplayName, model.ExamResourceMediaType(record.Rendition.MediaType)),
+			size:     record.Rendition.Size,
+			modified: record.Resource.UpdatedAt,
+			open:     func(ctx context.Context) (io.ReadCloser, error) { return archive.Open(ctx, record) },
+		})
+	}
+	return zipDownload(request.Context, "resources.zip", members), nil
 }
 
 func (h examResourceHandlers) list(request route.Request) (route.Result, error) {

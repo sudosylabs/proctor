@@ -88,3 +88,69 @@ func (s *Service) OpenExamStarterWorkspaceFile(
 		ContentVersion: item.Object.ContentVersion,
 	}, nil
 }
+
+// StarterArchive is the draft's starter tree, or one directory of it, read
+// once to send as a single download. Items are in path order.
+type StarterArchive struct {
+	Items   []store.ExamStarterWorkspaceItem
+	content Content
+}
+
+// Open opens a listed file's content. The archive was authorized when it was
+// read, so Open checks nothing again; reclaimed objects outlive the safety
+// window, so a file the draft has since replaced still opens.
+func (a StarterArchive) Open(ctx context.Context, item store.ExamStarterWorkspaceItem) (io.ReadCloser, error) {
+	if item.Object == nil {
+		return nil, errors.New("Starter Workspace archive item has no content")
+	}
+	return a.content.OpenStarterWorkspaceObject(ctx, item.Object.ID)
+}
+
+// ArchiveExamStarterWorkspace reads the draft's starter tree for one
+// download, with the permission that reading each file needs. A path limits
+// it to that directory and everything inside it.
+func (s *Service) ArchiveExamStarterWorkspace(
+	ctx context.Context,
+	inv invocation.Invocation,
+	examID model.ExamID,
+	path string,
+) (_ StarterArchive, resultErr error) {
+	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	if path != "" {
+		if err := (store.ExamStarterWorkspaceMutation{Path: path}).Validate(); err != nil {
+			return StarterArchive{}, apperror.Invalid("exam.starter_workspace.invalid", "path").Wrap(err)
+		}
+	}
+	if _, err := s.authorizeExam(ctx, inv, examID, false); err != nil {
+		return StarterArchive{}, err
+	}
+
+	items, err := s.workspaces.List(ctx, examID)
+	if err != nil {
+		return StarterArchive{}, storeErrors.Translate(err)
+	}
+
+	archive := StarterArchive{content: s.content}
+	rooted := path == ""
+	for _, item := range items {
+		if !model.StarterWorkspacePathUnder(item.Entry.Path, path) {
+			continue
+		}
+		if item.Entry.Path == path {
+			if item.Entry.Kind != model.StarterWorkspaceEntryDirectory {
+				return StarterArchive{}, apperror.Invalid("exam.starter_workspace.invalid", "path")
+			}
+			rooted = true
+		}
+		if item.Entry.Kind == model.StarterWorkspaceEntryFile && item.Object == nil {
+			return StarterArchive{}, apperror.New("exam.starter_workspace.unavailable").Wrap(
+				errors.New("Starter Workspace Store listed a file without content"),
+			)
+		}
+		archive.Items = append(archive.Items, item)
+	}
+	if !rooted {
+		return StarterArchive{}, apperror.New("exam.starter_workspace.not_found")
+	}
+	return archive, nil
+}

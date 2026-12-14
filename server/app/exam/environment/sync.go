@@ -140,7 +140,9 @@ func (o *owner) listManifest(ctx context.Context) (*tree, error) {
 	return nil, errors.New("the Attempt Workspace kept changing while it was read")
 }
 
-// initialize projects the whole workspace into a new machine, once.
+// initialize projects the whole workspace into a new machine, once. A file
+// whose body the machine's seed holds at its path is named, not uploaded:
+// only what the candidate changed before the machine existed travels.
 func (o *owner) initialize(ctx context.Context, manifest *tree) error {
 	o.ahead = manifest
 	items := slices.Collect(maps.Values(manifest.byID))
@@ -151,22 +153,44 @@ func (o *owner) initialize(ctx context.Context, manifest *tree) error {
 		}
 		return strings.Compare(a.Path, b.Path)
 	})
+	seeded := false
+	if o.row.Seed != "" {
+		if err := o.loadSeed(ctx); err != nil {
+			return err
+		}
+		seeded = o.seed.digest == o.row.Seed
+	}
 	entries := make([]ProjectionEntry, 0, len(items))
 	for _, item := range items {
 		projection := ProjectionEntry{EntryID: item.ID, Kind: kindDirectory, Path: item.Path}
 		if item.Kind == kindFile {
-			reference, err := o.uploadEntry(ctx, item.ID, "")
-			if err != nil {
-				return err
+			projection.Kind, projection.Version = kindFile, string(item.Version)
+			if seeded && o.seed.holds(item.Path, item.SHA256, item.Size) {
+				projection.Content = &ContentRef{Size: item.Size, SHA256: item.SHA256}
+			} else {
+				reference, err := o.uploadEntry(ctx, item.ID, "")
+				if err != nil {
+					return err
+				}
+				projection.Content = reference
 			}
-			projection.Kind, projection.Version, projection.Content = kindFile, string(item.Version), reference
 		}
 		entries = append(entries, projection)
 	}
-	receipt, err := o.machine.InitializeProjection(ctx, ProjectionInit{
+	request := ProjectionInit{
 		Fence: o.fence, MutationID: "init", Cursor: manifest.Cursor, Entries: entries,
 		IgnoreFile: IgnoreFile, IgnoreFallback: slices.Clone(DefaultIgnorePatterns),
-	})
+	}
+	receipt, err := o.machine.InitializeProjection(ctx, request)
+	var missing *MissingContentError
+	if errors.As(err, &missing) {
+		// The seed lacks bodies it was expected to hold; the refusal changed
+		// nothing, so upload them and initialize once more.
+		if err = o.uploadMissing(ctx, request.Entries, missing.Paths); err != nil {
+			return err
+		}
+		receipt, err = o.machine.InitializeProjection(ctx, request)
+	}
 	if errors.Is(err, ErrMachineConflict) {
 		// Another owner initialized this machine and did not record it:
 		// what it holds is unknown.
@@ -185,6 +209,22 @@ func (o *owner) initialize(ctx context.Context, manifest *tree) error {
 	o.row.State = model.AttemptEnvironmentRunning
 	o.recordProjection()
 	return o.save(ctx)
+}
+
+// uploadMissing uploads the named files' bodies in place of the seed's.
+func (o *owner) uploadMissing(ctx context.Context, entries []ProjectionEntry, paths []string) error {
+	for _, missing := range paths {
+		index := slices.IndexFunc(entries, func(item ProjectionEntry) bool { return item.Path == missing })
+		if index < 0 || entries[index].Kind != kindFile {
+			return errors.New("the execution machine named content the initialization did not")
+		}
+		reference, err := o.uploadEntry(ctx, entries[index].EntryID, "")
+		if err != nil {
+			return err
+		}
+		entries[index].Content = reference
+	}
+	return nil
 }
 
 // uploadEntry uploads a workspace file's current content into the machine.

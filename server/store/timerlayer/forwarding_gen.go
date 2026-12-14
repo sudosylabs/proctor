@@ -43,6 +43,7 @@ const (
 	methodApplyBatch                               methodName = "apply_batch"
 	methodApplyFact                                methodName = "apply_fact"
 	methodArchive                                  methodName = "archive"
+	methodAttemptSeedFiles                         methodName = "attempt_seed_files"
 	methodAuthenticateDesktopAuthorization         methodName = "authenticate_desktop_authorization"
 	methodAuthenticateDesktopReauthentication      methodName = "authenticate_desktop_reauthentication"
 	methodBeginBuild                               methodName = "begin_build"
@@ -322,6 +323,7 @@ const (
 	methodListRecords                              methodName = "list_records"
 	methodListRekeyTargets                         methodName = "list_rekey_targets"
 	methodListScope                                methodName = "list_scope"
+	methodListSeedRevisions                        methodName = "list_seed_revisions"
 	methodListSelf                                 methodName = "list_self"
 	methodListSessions                             methodName = "list_sessions"
 	methodListSittingCandidateDetails              methodName = "list_sitting_candidate_details"
@@ -470,6 +472,7 @@ const (
 	methodRetire                                   methodName = "retire"
 	methodRetry                                    methodName = "retry"
 	methodRetryDelivery                            methodName = "retry_delivery"
+	methodRevisionSeedFiles                        methodName = "revision_seed_files"
 	methodRevoke                                   methodName = "revoke"
 	methodRevokeAllForUser                         methodName = "revoke_all_for_user"
 	methodRotateRefresh                            methodName = "rotate_refresh"
@@ -5546,6 +5549,24 @@ func (s *timedAttemptEnvironmentStore) RecordSettleIncomplete(arg0 context.Conte
 func (s *timedAttemptEnvironmentStore) Replace(arg0 context.Context, arg1 *store.AttemptEnvironmentReplacement, arg2 *store.CommandIdempotency) (*store.AttemptEnvironmentReplacementResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAttemptEnvironment, methodReplace), func(callCtx context.Context) (*store.AttemptEnvironmentReplacementResult, error) {
 		return s.next.Replace(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedAttemptEnvironmentStore) AttemptSeedFiles(arg0 context.Context, arg1 model.ExamAttemptID) ([]store.ExecutionSeedFile, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAttemptEnvironment, methodAttemptSeedFiles), func(callCtx context.Context) ([]store.ExecutionSeedFile, error) {
+		return s.next.AttemptSeedFiles(callCtx, arg1)
+	})
+}
+
+func (s *timedAttemptEnvironmentStore) RevisionSeedFiles(arg0 context.Context, arg1 model.ExamRevisionID) ([]store.ExecutionSeedFile, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAttemptEnvironment, methodRevisionSeedFiles), func(callCtx context.Context) ([]store.ExecutionSeedFile, error) {
+		return s.next.RevisionSeedFiles(callCtx, arg1)
+	})
+}
+
+func (s *timedAttemptEnvironmentStore) ListSeedRevisions(arg0 context.Context) ([]model.ExamRevisionID, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAttemptEnvironment, methodListSeedRevisions), func(callCtx context.Context) ([]model.ExamRevisionID, error) {
+		return s.next.ListSeedRevisions(callCtx)
 	})
 }
 

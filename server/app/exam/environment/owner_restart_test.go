@@ -96,6 +96,10 @@ func (*ownerGrantProbe) Close() error { return nil }
 
 func (*ownerGrantProbe) ListGrants(context.Context, HostReport) ([]string, error) { return nil, nil }
 
+func (*ownerGrantProbe) Seeds(context.Context, HostReport) ([]string, error) { return nil, nil }
+
+func (*ownerGrantProbe) DeleteSeed(context.Context, HostReport, string) error { return nil }
+
 type ownerRowProbe struct {
 	store.AttemptEnvironmentStore
 	row model.AttemptEnvironment

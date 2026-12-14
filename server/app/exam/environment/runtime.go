@@ -56,6 +56,8 @@ type RuntimeDependencies struct {
 	CleanupGrants func(context.Context) error
 	// ReconcileGrants compares host inventories to the durable incarnations.
 	ReconcileGrants func(context.Context) error
+	// CleanupSeeds deletes the execution seeds no sitting needs any more.
+	CleanupSeeds func(context.Context) error
 	// Report receives failures the runtime cannot return to anyone. Nil
 	// drops them.
 	Report func(attemptID model.ExamAttemptID, err error)
@@ -116,6 +118,7 @@ func (r *Runtime) Start(context.Context) error {
 	go r.claimLoop(ctx)
 	r.startMaintenance(ctx, r.deps.Backstop, r.deps.CleanupGrants)
 	r.startMaintenance(ctx, 5*time.Minute, r.deps.ReconcileGrants)
+	r.startMaintenance(ctx, 15*time.Minute, r.deps.CleanupSeeds)
 	return nil
 }
 

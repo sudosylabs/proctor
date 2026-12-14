@@ -192,6 +192,26 @@ type AttemptEnvironmentStore interface {
 	RequestSettle(context.Context, model.ExamAttemptID) (int64, error)
 	RecordSettleIncomplete(context.Context, *AttemptEnvironmentSettleGap) error
 	Replace(context.Context, *AttemptEnvironmentReplacement, *CommandIdempotency) (*AttemptEnvironmentReplacementResult, error)
+	// AttemptSeedFiles lists the starter entries of the attempt's admission
+	// revision, the files an execution seed for its machines holds.
+	AttemptSeedFiles(context.Context, model.ExamAttemptID) ([]ExecutionSeedFile, error)
+	// RevisionSeedFiles lists one sealed revision's starter entries.
+	RevisionSeedFiles(context.Context, model.ExamRevisionID) ([]ExecutionSeedFile, error)
+	// ListSeedRevisions lists the revisions whose seeds hosts keep: those of
+	// sittings that can still admit or resume an attempt, and the admission
+	// revisions of environments that have not ended.
+	ListSeedRevisions(context.Context) ([]model.ExamRevisionID, error)
+}
+
+// ExecutionSeedFile is one starter entry of a sealed revision. Entries are
+// listed by path in byte order, so a directory precedes what it holds.
+// Directories have no object, size or digest.
+type ExecutionSeedFile struct {
+	Path     string
+	Kind     model.StarterWorkspaceEntryKind
+	ObjectID model.StarterWorkspaceObjectID
+	Size     int64
+	SHA256   string
 }
 
 // AttemptEnvironmentReplaceOperation is the command operation of a manager's

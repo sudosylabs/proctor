@@ -182,7 +182,7 @@ func composeConsumers(
 		) error {
 			return effects.PublishAssistantSessionEnded(ctx, sittings, application.ExamChanges, sittingID, attemptID, candidate, result)
 		}
-		if err = environments.Complete(application.AttemptWorkspace, publishEnd); err != nil {
+		if err = environments.Complete(application.AttemptWorkspace, applicationDeps.FileContent, publishEnd); err != nil {
 			return nil, err
 		}
 		environmentRuntime = environments

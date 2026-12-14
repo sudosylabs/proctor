@@ -56,7 +56,27 @@ var (
 	// ErrProcessExited means the process has exited and takes no more input,
 	// size or signal.
 	ErrProcessExited = errors.New("execution process exited")
+	// ErrSeedMissing means the host does not hold the seed a new machine
+	// names; put it and ensure again.
+	ErrSeedMissing = errors.New("execution seed missing")
+	// ErrMissingContent means an initialization named file bodies the machine
+	// neither received nor holds from its seed. A *MissingContentError
+	// carries the paths.
+	ErrMissingContent = errors.New("execution content missing")
 )
+
+// MissingContentError lists the workspace paths an initialization has to
+// upload. The initialization changed nothing.
+type MissingContentError struct {
+	Paths []string
+}
+
+func (e *MissingContentError) Error() string {
+	return "execution content missing for " + strconv.Itoa(len(e.Paths)) + " paths"
+}
+
+// Is makes a MissingContentError an ErrMissingContent.
+func (e *MissingContentError) Is(target error) bool { return target == ErrMissingContent }
 
 // HostReport is one reachable host's readiness: whether it places new
 // machines, what it offers, and what it has free now.
@@ -116,6 +136,8 @@ type MachineSpec struct {
 	// IdleSuspend, when set, has the host save the machine to disk once it
 	// has been idle that long.
 	IdleSuspend time.Duration
+	// Seed, when set, is the digest of the seed the machine starts from.
+	Seed string
 }
 
 // GrantState is where a host says a machine stands.
@@ -149,11 +171,29 @@ type Hosts interface {
 	// unknown grant succeeds.
 	Revoke(ctx context.Context, grant GrantRef) error
 	WatchGrant(ctx context.Context, grant GrantRef) (GrantWatch, error)
+	// SeedDigest names the seed that holds files, the same on every host,
+	// or fails when they cannot be a seed.
+	SeedDigest(files []SeedFile) (string, error)
+	// PutSeed stores the seed of files on the host the report names, reading
+	// each file's body from open. A host that already holds it reads none.
+	PutSeed(ctx context.Context, host HostReport, files []SeedFile, open SeedOpener) error
 	// IgnoreRules compiles the ignore rules every projection starts with:
 	// the workspace file that holds them and the patterns that apply while
 	// it is missing or does not parse.
 	IgnoreRules(file string, fallback []string) (IgnoreRules, error)
 }
+
+// SeedFile is one path of a seed: a directory, or a file of Size bytes
+// whose SHA-256 is SHA256. A directory precedes what it holds.
+type SeedFile struct {
+	Path      string
+	Directory bool
+	Size      int64
+	SHA256    string
+}
+
+// SeedOpener opens the body of a seed's file.
+type SeedOpener func(ctx context.Context, path string) (io.ReadCloser, error)
 
 // IgnoreRules decide which new guest paths stay on the machine.
 type IgnoreRules interface {

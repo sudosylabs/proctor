@@ -89,6 +89,24 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.Empty(t, repeated.Changed)
 
+	t.Run("execution seed", func(t *testing.T) {
+		files, seedErr := environments.AttemptSeedFiles(ctx, attemptID)
+		require.NoError(t, seedErr)
+		require.Len(t, files, 2, "the admission revision's starter directory and file")
+		require.Equal(t, store.ExecutionSeedFile{Path: "cmd", Kind: model.StarterWorkspaceEntryDirectory}, files[0])
+		require.Equal(t, "cmd/main.go", files[1].Path)
+		require.Equal(t, model.StarterWorkspaceEntryFile, files[1].Kind)
+		require.False(t, files[1].ObjectID.IsZero())
+		require.Equal(t, int64(13), files[1].Size)
+		require.Len(t, files[1].SHA256, 64)
+		revisionFiles, seedErr := environments.RevisionSeedFiles(ctx, fixture.revisionID)
+		require.NoError(t, seedErr)
+		require.Equal(t, files, revisionFiles)
+		revisions, seedErr := environments.ListSeedRevisions(ctx)
+		require.NoError(t, seedErr)
+		require.Contains(t, revisions, fixture.revisionID, "an open sitting keeps its revision's seed")
+	})
+
 	// The sitting's managers see the environment on the board.
 	board, err := ss.ExamAttemptView().ListSittingCandidateStatuses(ctx, store.SittingCandidateStatusListOptions{
 		ExamID: fixture.examID, SittingID: sittingID, ExcludeCandidateUserID: fixture.manager.ID, Limit: 10})
@@ -188,6 +206,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	owned.State, owned.Incarnation, owned.Host, owned.Epoch = model.AttemptEnvironmentRunning, 1, "exec-1", "epoch-1"
 	owned.GrantID = model.AttemptEnvironmentGrantID(attemptID, owned.Incarnation)
 	owned.HostRevision = 7
+	owned.Seed = strings.Repeat("ab", 32)
 	owned.ProjectionCursor, owned.EvidenceSequence = 3, 2
 	projectedFile := model.NewAttemptWorkspaceEntryID()
 	owned.ProjectedVersions = map[model.AttemptWorkspaceEntryID]model.WorkspaceContentVersion{
@@ -215,6 +234,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	require.Equal(t, owned.ProjectedVersions, reread.ProjectedVersions, "the projected versions round-trip")
 	require.Equal(t, owned.HostRevision, reread.HostRevision, "adopting owners must use the grant’s original host settings")
 	require.Equal(t, owned.SyncPaths, reread.SyncPaths, "the sync statuses round-trip in order")
+	require.Equal(t, owned.Seed, reread.Seed, "every later Ensure names the machine's seed")
 	invalid := owned
 	invalid.SyncPaths = []model.AttemptEnvironmentSyncPath{{Path: "x", Status: "synced", Reason: "default"}}
 	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *renewed,
@@ -316,7 +336,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 
 	finished := *environment
 	finished.State = model.AttemptEnvironmentEnded
-	finished.Host, finished.HostRevision, finished.GrantID, finished.Epoch = "", 0, "", ""
+	finished.Host, finished.HostRevision, finished.GrantID, finished.Epoch, finished.Seed = "", 0, "", "", ""
 	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *next,
 		ExpectedRevision: environment.Revision, Environment: finished})
 	require.NoError(t, err)

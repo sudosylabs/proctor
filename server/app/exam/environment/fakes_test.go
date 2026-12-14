@@ -77,6 +77,38 @@ type environmentsFake struct {
 	row     model.AttemptEnvironment
 	saved   chan<- struct{}
 	readErr error
+	// seedFiles are the admission revision's starter entries.
+	seedFiles []store.ExecutionSeedFile
+}
+
+func (f *environmentsFake) AttemptSeedFiles(context.Context, model.ExamAttemptID) ([]store.ExecutionSeedFile, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.seedFiles), nil
+}
+
+// starterFake holds starter objects and counts how often they are read.
+type starterFake struct {
+	mu     sync.Mutex
+	bodies map[model.StarterWorkspaceObjectID][]byte
+	opens  int
+}
+
+func (s *starterFake) OpenStarterWorkspaceObject(_ context.Context, id model.StarterWorkspaceObjectID) (io.ReadCloser, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	body, ok := s.bodies[id]
+	if !ok {
+		return nil, errors.New("no such starter object")
+	}
+	s.opens++
+	return io.NopCloser(bytes.NewReader(body)), nil
+}
+
+func (s *starterFake) opened() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.opens
 }
 
 func (f *environmentsFake) Get(_ context.Context, attemptID model.ExamAttemptID) (*model.AttemptEnvironment, error) {
@@ -110,6 +142,7 @@ func (f *environmentsFake) SaveOwner(_ context.Context, input *store.AttemptEnvi
 	saved.HostRevision = owner.HostRevision
 	saved.State, saved.Incarnation, saved.Host, saved.GrantID, saved.Epoch = owner.State, owner.Incarnation, owner.Host,
 		owner.GrantID, owner.Epoch
+	saved.Seed = owner.Seed
 	saved.ControlFence, saved.ProjectionCursor, saved.ObservationCursor = owner.ControlFence, owner.ProjectionCursor,
 		owner.ObservationCursor
 	saved.ProcessCursor, saved.ProjectedVersions = owner.ProcessCursor, maps.Clone(owner.ProjectedVersions)

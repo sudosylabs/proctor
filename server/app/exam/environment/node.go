@@ -31,12 +31,16 @@ type Node struct {
 	runtime *Runtime
 	hosts   NodeHosts
 	deps    NodeDependencies
+	// seedDigests is the seed cleanup's memory of revisions in use.
+	seedDigests map[model.ExamRevisionID]string
 }
 
 // NodeHosts are the execution host clients; the Node closes them last.
 type NodeHosts interface {
 	Hosts
 	ListGrants(context.Context, HostReport) ([]string, error)
+	Seeds(context.Context, HostReport) ([]string, error)
+	DeleteSeed(ctx context.Context, host HostReport, digest string) error
 	Close() error
 }
 
@@ -99,8 +103,9 @@ func (n *Node) Report(attemptID model.ExamAttemptID, err error) {
 }
 
 // Complete builds the owners and their runtime with access to the attempt
-// workspace and assistant session events. It must run before Start.
-func (n *Node) Complete(workspaces *workspace.Service, assistantEnded AssistantSessionEnded) error {
+// workspace, the starter files seeds are built from, and assistant session
+// events. It must run before Start.
+func (n *Node) Complete(workspaces *workspace.Service, content StarterContent, assistantEnded AssistantSessionEnded) error {
 	ownersWorkspace, err := newAttemptWorkspace(workspaces)
 	if err != nil {
 		return fmt.Errorf("construct attempt environment workspace: %w", err)
@@ -112,6 +117,7 @@ func (n *Node) Complete(workspaces *workspace.Service, assistantEnded AssistantS
 		Evidence:              n.deps.Evidence,
 		Workspace:             ownersWorkspace,
 		Hosts:                 n.hosts,
+		Content:               content,
 		Settled:               n.settles,
 		Report:                n.Report,
 	})
@@ -124,6 +130,7 @@ func (n *Node) Complete(workspaces *workspace.Service, assistantEnded AssistantS
 		NewOwner:        owners,
 		CleanupGrants:   n.cleanupGrants,
 		ReconcileGrants: n.reconcileGrants,
+		CleanupSeeds:    n.cleanupSeeds,
 		Owners:          n.deps.Owners,
 		Report:          n.Report,
 	})

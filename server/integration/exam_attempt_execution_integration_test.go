@@ -373,9 +373,12 @@ func runAttemptEnvironmentEndToEnd(t *testing.T, disconnect bool) {
 		ContinuityCredential: access.ContinuityCredential}
 	const previewRequest = "GET / HTTP/1.0\r\nHost: localhost\r\n\r\n"
 	t.Run("preview relays a candidate request through the execution host", func(t *testing.T) {
+		// The same spec the owner ensured, seed included, reaches its machine.
+		row, previewErr := persistence.AttemptEnvironment().Get(ctx, connected.Attempt.ID)
+		require.NoError(t, previewErr)
 		guest, previewErr := guests.Ensure(ctx, execenv.Spec{ID: grantID, Image: "python-3.12", Network: execenv.NetworkNone,
 			Resources:   execenv.Resources{CPUMillis: 1000, MemoryBytes: 512 << 20, DiskBytes: 1 << 30},
-			IdleTimeout: 10 * time.Minute, IdleAction: execenv.IdleSuspend})
+			IdleTimeout: 10 * time.Minute, IdleAction: execenv.IdleSuspend, Seed: row.Seed})
 		require.NoError(t, previewErr)
 		require.NoError(t, guests.RegisterPortListener(guest, listener))
 		ports, previewErr := helper.App.Previews.ListPreviewPorts(ctx, desktop.inv, terminalAccess)

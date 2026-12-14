@@ -285,10 +285,15 @@ func (h *hostPool) Ensure(ctx context.Context, grant environment.GrantRef, spec 
 	if spec.IdleSuspend > 0 {
 		executionSpec.IdleTimeout, executionSpec.IdleAction = spec.IdleSuspend, execenv.IdleSuspend
 	}
+	executionSpec.Seed = spec.Seed
 	env, err := client.Ensure(ctx, executionSpec)
 	if err != nil {
 		if errors.Is(err, execenv.ErrConnection) {
 			h.broken(grant.Host, client)
+		}
+		// The seed is the only thing a placement looks up by name.
+		if spec.Seed != "" && errors.Is(err, execenv.ErrNotFound) {
+			return nil, hostError("ensure", environment.ErrSeedMissing)
 		}
 		return nil, translate("ensure", err)
 	}
@@ -305,29 +310,41 @@ func toNetwork(network model.EnvironmentNetwork) execenv.Network {
 // ListGrants reads only a currently configured endpoint. If settings
 // changed after the readiness probe, the next inventory will retry.
 func (h *Hosts) ListGrants(ctx context.Context, report environment.HostReport) ([]string, error) {
-	p, err := h.acquire(ctx, environment.GrantRef{Revision: report.Revision, Host: report.Name}, true)
+	var ids []string
+	err := h.onHost(ctx, report, "list grants", func(client execenv.Host) error {
+		grants, err := client.ListGrants(ctx)
+		for _, grant := range grants {
+			if grant.State != execenv.GrantRevoked {
+				ids = append(ids, string(grant.ID))
+			}
+		}
+		return err
+	})
 	if err != nil {
 		return nil, err
+	}
+	return ids, nil
+}
+
+// onHost calls a host the current settings name; a host they no longer
+// name is unavailable.
+func (h *Hosts) onHost(ctx context.Context, report environment.HostReport, operation string, call func(execenv.Host) error) error {
+	p, err := h.acquire(ctx, environment.GrantRef{Revision: report.Revision, Host: report.Name}, true)
+	if err != nil {
+		return err
 	}
 	defer h.release(p)
 	client, err := p.client(ctx, report.Name)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	grants, err := client.ListGrants(ctx)
-	if err != nil {
+	if err = call(client); err != nil {
 		if errors.Is(err, execenv.ErrConnection) {
 			p.broken(report.Name, client)
 		}
-		return nil, translate("list grants", err)
+		return translate(operation, err)
 	}
-	ids := make([]string, 0, len(grants))
-	for _, grant := range grants {
-		if grant.State != execenv.GrantRevoked {
-			ids = append(ids, string(grant.ID))
-		}
-	}
-	return ids, nil
+	return nil
 }
 
 // Revoke ends a machine, or acknowledges a lost one.
@@ -424,7 +441,7 @@ func translate(operation string, err error) error {
 		{execenv.ErrNotFound, environment.ErrMachineNotFound},
 		{execenv.ErrTooLarge, environment.ErrMachineTooLarge},
 		{execenv.ErrQuota, environment.ErrMachineTooLarge},
-		{execenv.ErrMissingContent, environment.ErrMachineConflict},
+		{execenv.ErrMissingContent, environment.ErrMissingContent},
 		{execenv.ErrBusy, environment.ErrMachineBusy},
 		{execenv.ErrRefused, environment.ErrPortRefused},
 		{execenv.ErrClosed, environment.ErrProcessExited},

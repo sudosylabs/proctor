@@ -2654,6 +2654,24 @@ func (s *attemptEnvironmentStore) Get(ctx context.Context, arg1 model.ExamAttemp
 	})
 }
 
+func (s *attemptEnvironmentStore) AttemptSeedFiles(ctx context.Context, arg1 model.ExamAttemptID) ([]store.ExecutionSeedFile, error) {
+	return retryCall1(ctx, s.layer, func() ([]store.ExecutionSeedFile, error) {
+		return s.AttemptEnvironmentStore.AttemptSeedFiles(ctx, arg1)
+	})
+}
+
+func (s *attemptEnvironmentStore) RevisionSeedFiles(ctx context.Context, arg1 model.ExamRevisionID) ([]store.ExecutionSeedFile, error) {
+	return retryCall1(ctx, s.layer, func() ([]store.ExecutionSeedFile, error) {
+		return s.AttemptEnvironmentStore.RevisionSeedFiles(ctx, arg1)
+	})
+}
+
+func (s *attemptEnvironmentStore) ListSeedRevisions(ctx context.Context) ([]model.ExamRevisionID, error) {
+	return retryCall1(ctx, s.layer, func() ([]model.ExamRevisionID, error) {
+		return s.AttemptEnvironmentStore.ListSeedRevisions(ctx)
+	})
+}
+
 func (s *attemptRuntimeLeaseStore) Renew(ctx context.Context, arg1 *store.AttemptRuntimeLeaseRenewal) (*store.AttemptRuntimeLease, error) {
 	return retryCall1(ctx, s.layer, func() (*store.AttemptRuntimeLease, error) {
 		return s.AttemptRuntimeLeaseStore.Renew(ctx, arg1)

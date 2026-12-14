@@ -119,6 +119,9 @@ type OwnerDependencies struct {
 	Evidence  store.ExamAttemptWorkspaceStore
 	Workspace Workspace
 	Hosts     Hosts
+	// Content opens starter files for execution seeds. Nil starts every
+	// machine without a seed.
+	Content StarterContent
 	// Settled tells the seal waiting on a settle that the owner completed
 	// it. Nil tells nobody: the waiter rereads the row when its budget ends.
 	Settled *ClusterSettles
@@ -182,6 +185,7 @@ type owner struct {
 	deps      OwnerDependencies
 	attemptID model.ExamAttemptID
 	rules     IgnoreRules
+	seed      attemptSeed
 
 	lease store.AttemptRuntimeLease
 	row   *model.AttemptEnvironment
@@ -512,7 +516,8 @@ func (o *owner) completeSettle(ctx context.Context) error {
 // the row alone, so every owner, and every node that serves a terminal,
 // ensures exactly the same one.
 func machineSpec(row *model.AttemptEnvironment) MachineSpec {
-	return MachineSpec{Image: row.Image, Network: row.Network, Resources: row.Resources, IdleSuspend: row.IdleWindow}
+	return MachineSpec{Image: row.Image, Network: row.Network, Resources: row.Resources, IdleSuspend: row.IdleWindow,
+		Seed: row.Seed}
 }
 
 // grantOf is the grant an environment row names.
@@ -531,7 +536,7 @@ func (o *owner) establish(ctx context.Context) error {
 		return restartError{reason: "lost"}
 	case errors.Is(err, ErrHostUnavailable):
 		return o.unreachable(err)
-	case errors.Is(err, ErrMachineConflict), errors.Is(err, ErrHostCapacity):
+	case errors.Is(err, ErrMachineConflict), errors.Is(err, ErrHostCapacity), errors.Is(err, ErrSeedMissing):
 		// The host holds another grant under the ID, or has forgotten this
 		// one and cannot place it again.
 		return restartError{reason: "replaced"}
@@ -627,11 +632,14 @@ func (o *owner) place(ctx context.Context) error {
 			cmp.Compare(b.Free.DiskBytes, a.Free.DiskBytes), cmp.Compare(a.Name, b.Name))
 	})
 	grantID := model.AttemptEnvironmentGrantID(o.attemptID, o.row.Incarnation)
+	if err := o.loadSeed(ctx); err != nil {
+		return err
+	}
 	spec := machineSpec(o.row)
-	spec.NewPlacement = true
+	spec.NewPlacement, spec.Seed = true, o.seed.digest
 	for _, candidate := range candidates {
 		grant := GrantRef{Revision: candidate.Revision, Host: candidate.Name, GrantID: grantID}
-		machine, err := o.deps.Hosts.Ensure(ctx, grant, spec)
+		machine, err := o.ensureSeeded(ctx, candidate, grant, spec)
 		if errors.Is(err, ErrMachineLost) {
 			return restartError{reason: "lost", grant: grant}
 		}
@@ -648,7 +656,7 @@ func (o *owner) place(ctx context.Context) error {
 			}
 		}
 		o.row.HostRevision = grant.Revision
-		o.row.Host, o.row.GrantID, o.row.Epoch = grant.Host, grant.GrantID, machine.Epoch()
+		o.row.Host, o.row.GrantID, o.row.Epoch, o.row.Seed = grant.Host, grant.GrantID, machine.Epoch(), spec.Seed
 		o.row.State, o.row.WaitingSince = model.AttemptEnvironmentCreating, time.Time{}
 		o.row.ControlFence, o.row.ProjectionCursor, o.row.ObservationCursor, o.row.ProcessCursor = 0, 0, 0, 0
 		o.row.ProjectedVersions, o.row.SyncPaths = nil, nil
@@ -748,7 +756,7 @@ func (o *owner) restart(ctx context.Context, restart restartError) error {
 	o.row = new(*previous)
 	o.row.Incarnation++
 	o.row.HostRevision = 0
-	o.row.Host, o.row.GrantID, o.row.Epoch = "", "", ""
+	o.row.Host, o.row.GrantID, o.row.Epoch, o.row.Seed = "", "", "", ""
 	o.row.State, o.row.ControlFence, o.row.EvidenceSequence = model.AttemptEnvironmentLost, 0, 0
 	o.row.ProjectionCursor, o.row.ObservationCursor, o.row.ProcessCursor, o.row.ProjectedVersions = 0, 0, 0, nil
 	// A new machine holds only the workspace.
@@ -791,7 +799,7 @@ func (o *owner) teardown(ctx context.Context) error {
 	previous := o.row
 	o.row = new(*previous)
 	o.row.HostRevision = 0
-	o.row.State, o.row.Host, o.row.GrantID, o.row.Epoch = model.AttemptEnvironmentEnded, "", "", ""
+	o.row.State, o.row.Host, o.row.GrantID, o.row.Epoch, o.row.Seed = model.AttemptEnvironmentEnded, "", "", "", ""
 	if err := o.save(ctx); err != nil {
 		o.row = previous
 		return err

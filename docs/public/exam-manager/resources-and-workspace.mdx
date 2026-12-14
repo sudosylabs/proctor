@@ -50,6 +50,11 @@ rejects:
 - control characters;
 - the reserved `.proctor` folder at the top level.
 
+You can move several entries in one change. Proctor applies the moves in
+order, so two files can swap paths through a third name, and a folder takes
+what it holds along. If any move is refused, none of them happen, and the
+error says which move it was.
+
 Folders are only records, not stored content. Proctor rejects removing a
 folder that still has things in it, rather than deleting everything inside.
 

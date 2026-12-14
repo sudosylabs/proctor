@@ -347,6 +347,7 @@ const (
 	methodMarkRead                                 methodName = "mark_read"
 	methodMarkResourceStageReady                   methodName = "mark_resource_stage_ready"
 	methodMatchVisibility                          methodName = "match_visibility"
+	methodMoveEntries                              methodName = "move_entries"
 	methodMoveEntry                                methodName = "move_entry"
 	methodNames                                    methodName = "names"
 	methodNativeDeliveryReceipt                    methodName = "native_delivery_receipt"
@@ -3397,6 +3398,12 @@ func (s *timedExamStarterWorkspaceStore) CreateFile(arg0 context.Context, arg1 *
 func (s *timedExamStarterWorkspaceStore) MoveEntry(arg0 context.Context, arg1 *store.ExamStarterWorkspaceMutation, arg2 *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamStarterWorkspace, methodMoveEntry), func(callCtx context.Context) (*store.ExamStarterWorkspaceMutationResult, error) {
 		return s.next.MoveEntry(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedExamStarterWorkspaceStore) MoveEntries(arg0 context.Context, arg1 *store.ExamStarterWorkspaceMoves, arg2 *store.CommandIdempotency) (*store.ExamStarterWorkspaceMovesResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamStarterWorkspace, methodMoveEntries), func(callCtx context.Context) (*store.ExamStarterWorkspaceMovesResult, error) {
+		return s.next.MoveEntries(callCtx, arg1, arg2)
 	})
 }
 

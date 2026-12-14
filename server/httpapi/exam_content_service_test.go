@@ -306,6 +306,7 @@ type starterWorkspaceLedger struct {
 	moves        []*store.ExamStarterWorkspaceMutation
 	replacements []*store.ExamStarterWorkspaceMutation
 	restores     []*store.ExamStarterWorkspaceMutation
+	batchMoves   []*store.ExamStarterWorkspaceMoves
 	removals     []*store.ExamStarterWorkspaceMutation
 	commands     []*store.CommandIdempotency
 }
@@ -414,6 +415,15 @@ func (s *starterWorkspaceLedger) MoveEntry(_ context.Context, mutation *store.Ex
 	}
 	s.items[i].Entry.Path = mutation.Path
 	return s.result(s.items[i], revision), nil
+}
+
+func (s *starterWorkspaceLedger) MoveEntries(_ context.Context, input *store.ExamStarterWorkspaceMoves, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMovesResult, error) {
+	s.batchMoves, s.commands = append(s.batchMoves, input), append(s.commands, command)
+	revision, err := draftChange(s.exams, input.ExamID, input.ActorUserID, input.ManagerOverride, input.ExpectedDraftRevision)
+	if err != nil {
+		return nil, err
+	}
+	return &store.ExamStarterWorkspaceMovesResult{DraftRevision: revision}, nil
 }
 
 func (s *starterWorkspaceLedger) RestoreFile(_ context.Context, mutation *store.ExamStarterWorkspaceMutation, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {

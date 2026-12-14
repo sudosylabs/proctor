@@ -207,6 +207,76 @@ paths:
           $ref: '#/components/responses/InternalError'
         "503":
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/exams/{exam_id}/draft/starter-workspace/moves:
+    parameters:
+      - $ref: '#/components/parameters/ExamID'
+    post:
+      operationId: moveExamDraftStarterWorkspaceEntries
+      summary: Move several Starter Workspace entries at once
+      description: >-
+        Applies the moves in order, each under the rules of a single move and against the tree the earlier
+        moves left, so two entries can swap paths through a third. A directory takes everything inside it
+        along. Either every move happens or none does, and the Draft advances once. When a move is refused,
+        the Problem Details `fields.item` names its zero-based index. The change is made only if
+        expected_revision still matches the Draft's current revision. The response carries the new Draft
+        revision; list the Starter Workspace to see the moved entries.
+      tags:
+        - Examinations
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: required
+      x-proctor-error-codes:
+        - authorization.request.invalid
+        - authorization.unavailable
+        - audit.unavailable
+        - request.invalid
+        - resource.not_found
+        - exam.archived
+        - exam.draft.revision_conflict
+        - exam.starter_workspace.invalid
+        - exam.starter_workspace.conflict
+        - exam.starter_workspace.unavailable
+        - idempotency.key_required
+        - idempotency.key_invalid
+        - idempotency.conflict
+        - idempotency.in_progress
+        - exam.starter_workspace.path_conflict
+        - exam.starter_workspace.parent_not_found
+        - exam.starter_workspace.no_changes
+        - exam.starter_workspace.move_conflict
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+        - authentication.csrf.invalid
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/MoveExamStarterWorkspaceEntries'
+      responses:
+        "200":
+          $ref: '#/components/responses/ExamStarterWorkspaceMovesOK'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/exams/{exam_id}/draft/starter-workspace/entries/{starter_workspace_entry_id}/restore:
     parameters:
       - $ref: '#/components/parameters/ExamID'
@@ -574,6 +644,20 @@ components:
           example:
             expected_revision: 5
             path: starter/src/main.go
+    MoveExamStarterWorkspaceEntries:
+      required: true
+      description: The Draft revision you last saw, and the moves to apply in order.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MoveExamStarterWorkspaceEntriesRequest'
+          example:
+            expected_revision: 5
+            moves:
+              - entry_id: x1rc8ozumg5kbqd3pnhe7twya9
+                path: starter/src/main.go
+              - entry_id: q7wd3nkb1ecz8mhrp5tyoug4ax
+                path: starter/src/util.go
     RemoveExamStarterWorkspaceEntry:
       required: true
       description: The Draft revision you last saw, and whether to remove a directory's contents too.
@@ -585,6 +669,14 @@ components:
             expected_revision: 6
             recursive: true
   responses:
+    ExamStarterWorkspaceMovesOK:
+      description: Every move happened; the Draft's new revision.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ExamStarterWorkspaceMovesResponse'
+          example:
+            draft_revision: 6
     ExamStarterWorkspaceEntryOK:
       description: The file or directory after the change.
       headers:
@@ -844,6 +936,49 @@ components:
         path:
           $ref: '#/components/schemas/StarterWorkspacePath'
           description: The entry's new path. Its parent directory must already exist.
+    MoveExamStarterWorkspaceEntriesRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expected_revision
+        - moves
+      properties:
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The Draft revision you last saw. If the Draft has changed since, the request fails with a conflict.
+        moves:
+          type: array
+          minItems: 1
+          maxItems: 5000
+          description: The moves, applied in order. An entry may appear more than once.
+          items:
+            $ref: '#/components/schemas/ExamStarterWorkspaceEntryMove'
+    ExamStarterWorkspaceEntryMove:
+      type: object
+      additionalProperties: false
+      required:
+        - entry_id
+        - path
+      properties:
+        entry_id:
+          $ref: '#/components/schemas/ID'
+          description: The file or directory to move.
+        path:
+          $ref: '#/components/schemas/StarterWorkspacePath'
+          description: The entry's new path. Its parent directory must exist once the earlier moves are applied.
+    ExamStarterWorkspaceMovesResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - draft_revision
+      properties:
+        draft_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The Draft revision after the moves.
     RemoveExamStarterWorkspaceEntryRequest:
       type: object
       additionalProperties: false

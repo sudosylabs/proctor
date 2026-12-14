@@ -9,6 +9,7 @@ package httpapi
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/sudosylabs/proctor/server/app/people"
@@ -52,6 +53,20 @@ type removeExamStarterWorkspaceEntryRequest struct {
 	ExpectedDraftRevision int64 `json:"expected_revision"`
 	Recursive             bool  `json:"recursive,omitempty"`
 }
+type moveExamStarterWorkspaceEntriesRequest struct {
+	ExpectedDraftRevision int64                                  `json:"expected_revision"`
+	Moves                 []examStarterWorkspaceEntryMoveRequest `json:"moves"`
+}
+
+type examStarterWorkspaceEntryMoveRequest struct {
+	EntryID string `json:"entry_id"`
+	Path    string `json:"path"`
+}
+
+type examStarterWorkspaceMovesResponse struct {
+	DraftRevision int64 `json:"draft_revision"`
+}
+
 type examStarterWorkspaceEntryResponse struct {
 	ID              string             `json:"id"`
 	Kind            string             `json:"kind"`
@@ -86,6 +101,7 @@ func examStarterWorkspaceResource(app *workspace.Service, resolver *people.Resol
 	directories := "/exams/{exam_id}/draft/starter-workspace/directories"
 	files := "/exams/{exam_id}/draft/starter-workspace/files"
 	entry := "/exams/{exam_id}/draft/starter-workspace/entries/{starter_workspace_entry_id}"
+	moves := "/exams/{exam_id}/draft/starter-workspace/moves"
 	fileContent := "/exams/{exam_id}/draft/starter-workspace/files/{starter_workspace_entry_id}/content"
 	return route.NewResource("exam-starter-workspace",
 		route.Endpoint{
@@ -186,6 +202,35 @@ func examStarterWorkspaceResource(app *workspace.Service, resolver *people.Resol
 				"exam.starter_workspace.move_conflict",
 			},
 			Handle: h.moveEntry,
+		},
+		route.Endpoint{
+			Method:      http.MethodPost,
+			Path:        moves,
+			Auth:        route.AuthPrincipalRequired,
+			Idempotency: route.IdempotencyRequired,
+			// Room for a move of every entry at the longest path.
+			MaxBodyBytes: 6 << 20,
+			Errors: []string{
+				"authorization.request.invalid",
+				"authorization.unavailable",
+				"audit.unavailable",
+				"request.invalid",
+				"resource.not_found",
+				"exam.archived",
+				"exam.draft.revision_conflict",
+				"exam.starter_workspace.invalid",
+				"exam.starter_workspace.conflict",
+				"exam.starter_workspace.unavailable",
+				"idempotency.key_required",
+				"idempotency.key_invalid",
+				"idempotency.conflict",
+				"idempotency.in_progress",
+				"exam.starter_workspace.path_conflict",
+				"exam.starter_workspace.parent_not_found",
+				"exam.starter_workspace.no_changes",
+				"exam.starter_workspace.move_conflict",
+			},
+			Handle: h.moveEntries,
 		},
 		route.Endpoint{
 			Method:      http.MethodPost,
@@ -421,6 +466,37 @@ func (h examStarterWorkspaceHandlers) moveEntry(request route.Request) (route.Re
 		return route.Result{}, err
 	}
 	return route.JSON(http.StatusOK, response), nil
+}
+
+func (h examStarterWorkspaceHandlers) moveEntries(request route.Request) (route.Result, error) {
+	examID, err := examStarterWorkspaceExamID(request)
+	if err != nil {
+		return route.Result{}, err
+	}
+
+	var body moveExamStarterWorkspaceEntriesRequest
+	if err = request.DecodeJSON(&body); err != nil {
+		return route.Result{}, err
+	}
+	moves := make([]workspace.EntryMove, len(body.Moves))
+	for i, move := range body.Moves {
+		entryID, parseErr := model.ParseStarterWorkspaceEntryID(move.EntryID)
+		if parseErr != nil {
+			return route.Result{}, route.InvalidRequest(fmt.Errorf("moves[%d].entry_id must be an ID", i))
+		}
+		moves[i] = workspace.EntryMove{EntryID: entryID, Path: move.Path}
+	}
+
+	result, err := h.app.MoveExamStarterWorkspaceEntries(request.Context, request.Invocation(), workspace.MoveEntriesCommand{
+		ExamID:                examID,
+		ExpectedDraftRevision: body.ExpectedDraftRevision,
+		Moves:                 moves,
+		IdempotencyKey:        request.IdempotencyKey,
+	})
+	if err != nil {
+		return route.Result{}, err
+	}
+	return route.JSON(http.StatusOK, examStarterWorkspaceMovesResponse{DraftRevision: result.DraftRevision}), nil
 }
 
 func (h examStarterWorkspaceHandlers) restoreFile(request route.Request) (route.Result, error) {

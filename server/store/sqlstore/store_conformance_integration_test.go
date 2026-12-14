@@ -384,6 +384,11 @@ func TestExamDraftRestoreStore(t *testing.T) {
 	StoreTest(t, storetest.TestExamDraftRestoreStore)
 }
 
+func TestExamStarterWorkspaceMovesStore(t *testing.T) {
+	t.Parallel()
+	StoreTest(t, storetest.TestExamStarterWorkspaceMovesStore)
+}
+
 func TestExamAttemptStore(t *testing.T) {
 	t.Parallel()
 	persistence := openTestStore(t)

@@ -87,6 +87,8 @@ type fakeWorkspaceStore struct {
 	reservation   *store.ExamStarterWorkspaceReservation
 	reservations  []model.StarterWorkspaceObjectID
 	mutation      *store.ExamStarterWorkspaceMutation
+	moves         *store.ExamStarterWorkspaceMoves
+	movesErr      error
 	finalizeErr   error
 	reclaimed     bool
 	reclaimedIDs  []model.StarterWorkspaceObjectID
@@ -170,6 +172,13 @@ func (f *fakeWorkspaceStore) RestoreFile(_ context.Context, input *store.ExamSta
 	_ = object.MarkCurrent(model.NewWorkspaceContentVersion(), "text/plain", 5, strings.Repeat("a", 64), input.ChangedAt.Add(-time.Hour))
 	entry, _ := model.NewStarterWorkspaceFile(input.EntryID, input.ExamID, "main.go", object.ID, input.ChangedAt)
 	return &store.ExamStarterWorkspaceMutationResult{Entry: entry, Object: object, DraftRevision: input.ExpectedDraftRevision + 1}, nil
+}
+func (f *fakeWorkspaceStore) MoveEntries(_ context.Context, input *store.ExamStarterWorkspaceMoves, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMovesResult, error) {
+	f.moves, f.idempotency = input, command
+	if f.movesErr != nil {
+		return nil, f.movesErr
+	}
+	return &store.ExamStarterWorkspaceMovesResult{DraftRevision: input.ExpectedDraftRevision + 1}, nil
 }
 func (f *fakeWorkspaceStore) RemoveEntry(_ context.Context, input *store.ExamStarterWorkspaceMutation, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
 	f.mutation, f.idempotency = input, command

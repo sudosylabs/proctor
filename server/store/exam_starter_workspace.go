@@ -9,6 +9,7 @@ package store
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
@@ -66,7 +67,9 @@ type ExamStarterWorkspaceMutationResult struct {
 // only after the safety window, and a replay changes no cleanup state.
 // RemoveEntry rejects a non-empty directory unless Recursive is set; a
 // recursive removal archives the whole subtree and advances the revision once.
-// RestoreFile points an active file back at the object a published revision
+// MoveEntries applies its moves in order under MoveEntry's rules and advances
+// the revision once; a refused move refuses them all and is reported as
+// ErrExamStarterWorkspaceMove. RestoreFile points an active file back at the object a published revision
 // froze for it, so that object is current again and the replaced one becomes
 // reclaimable; it refuses an entry the revision lacks or holds as a
 // directory. Retained outcomes and published or admitted content keep objects from
@@ -78,6 +81,7 @@ type ExamStarterWorkspaceStore interface {
 	CreateDirectory(context.Context, *ExamStarterWorkspaceMutation, *CommandIdempotency) (*ExamStarterWorkspaceMutationResult, error)
 	CreateFile(context.Context, *ExamStarterWorkspaceMutation, *CommandIdempotency) (*ExamStarterWorkspaceMutationResult, error)
 	MoveEntry(context.Context, *ExamStarterWorkspaceMutation, *CommandIdempotency) (*ExamStarterWorkspaceMutationResult, error)
+	MoveEntries(context.Context, *ExamStarterWorkspaceMoves, *CommandIdempotency) (*ExamStarterWorkspaceMovesResult, error)
 	ReplaceFile(context.Context, *ExamStarterWorkspaceMutation, *CommandIdempotency) (*ExamStarterWorkspaceMutationResult, error)
 	RestoreFile(context.Context, *ExamStarterWorkspaceMutation, *CommandIdempotency) (*ExamStarterWorkspaceMutationResult, error)
 	RemoveEntry(context.Context, *ExamStarterWorkspaceMutation, *CommandIdempotency) (*ExamStarterWorkspaceMutationResult, error)
@@ -90,6 +94,42 @@ type ExamStarterWorkspaceStore interface {
 	// reports how many it deleted.
 	DeleteLapsedExamCopies(context.Context, int) (int, error)
 }
+
+// StarterWorkspaceMove names one entry and the path it moves to.
+type StarterWorkspaceMove struct {
+	EntryID model.StarterWorkspaceEntryID
+	Path    string
+}
+
+// ExamStarterWorkspaceMoves is the input to ExamStarterWorkspaceStore.MoveEntries.
+type ExamStarterWorkspaceMoves struct {
+	ExamID                model.ExamID
+	ActorUserID           model.UserID
+	ManagerOverride       bool
+	ExpectedDraftRevision int64
+	Moves                 []StarterWorkspaceMove
+	ChangedAt             time.Time
+	AuditEventID          model.AuditEventID
+	AuditAt               time.Time
+}
+
+type ExamStarterWorkspaceMovesResult struct {
+	DraftRevision int64
+	Replayed      bool
+}
+
+// ErrExamStarterWorkspaceMove reports which move of a batch refused the whole
+// batch. Err is the store failure for that move.
+type ErrExamStarterWorkspaceMove struct {
+	Index int
+	Err   error
+}
+
+func (e *ErrExamStarterWorkspaceMove) Error() string {
+	return "Starter Workspace move " + strconv.Itoa(e.Index) + ": " + e.Err.Error()
+}
+
+func (e *ErrExamStarterWorkspaceMove) Unwrap() error { return e.Err }
 
 // StarterWorkspaceCleanupClaim is the input to ExamStarterWorkspaceStore.ClaimObjectsForCleanup.
 type StarterWorkspaceCleanupClaim struct {

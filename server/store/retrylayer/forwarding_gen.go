@@ -1991,6 +1991,15 @@ func (s *examStarterWorkspaceStore) MoveEntry(ctx context.Context, arg1 *store.E
 	})
 }
 
+func (s *examStarterWorkspaceStore) MoveEntries(ctx context.Context, arg1 *store.ExamStarterWorkspaceMoves, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMovesResult, error) {
+	if command == nil {
+		return s.ExamStarterWorkspaceStore.MoveEntries(ctx, arg1, command)
+	}
+	return retryCall1(ctx, s.layer, func() (*store.ExamStarterWorkspaceMovesResult, error) {
+		return s.ExamStarterWorkspaceStore.MoveEntries(ctx, arg1, command)
+	})
+}
+
 func (s *examStarterWorkspaceStore) ReplaceFile(ctx context.Context, arg1 *store.ExamStarterWorkspaceMutation, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
 	if command == nil {
 		return s.ExamStarterWorkspaceStore.ReplaceFile(ctx, arg1, command)

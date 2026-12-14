@@ -22,6 +22,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/httpapi/route/routetest"
 	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/store"
 )
 
 // newStarterWorkspaceAPI serves the Starter Workspace routes over a fresh
@@ -313,4 +314,42 @@ func TestExamStarterWorkspaceHTTPRestoreNamesTheRevisionToTheStore(t *testing.T)
 	require.Equal(t, revisionID, restore.FromRevisionID)
 	require.Equal(t, int64(1), restore.ExpectedDraftRevision)
 	require.True(t, restore.ObjectID.IsZero(), "a restore uploads nothing")
+}
+
+func TestExamStarterWorkspaceHTTPMovesSendTheBatchInOrder(t *testing.T) {
+	t.Parallel()
+	f, api := newStarterWorkspaceAPI(t)
+	path := "/api/v1/exams/" + f.examID.String() + "/draft/starter-workspace/moves"
+	other := model.NewStarterWorkspaceEntryID()
+	send := func(body, key string) *httptest.ResponseRecorder {
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))
+		request.Header.Set("Authorization", "Bearer credential")
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Idempotency-Key", key)
+		response := httptest.NewRecorder()
+		api.ServeHTTP(response, request)
+		return response
+	}
+
+	response := send(`{"expected_revision":1,"moves":[{"entry_id":"`+f.file.Entry.ID.String()+`","path":"tmp.go"},`+
+		`{"entry_id":"`+other.String()+`","path":"main.go"}]}`, "workspace-moves")
+	require.Equal(t, http.StatusOK, response.Code, "body=%s", response.Body.String())
+	require.JSONEq(t, `{"draft_revision":2}`, response.Body.String())
+	require.Len(t, f.workspaceStore.batchMoves, 1, "the batch never reached the Starter Workspace Store")
+	require.Equal(t, []store.StarterWorkspaceMove{{EntryID: f.file.Entry.ID, Path: "tmp.go"}, {EntryID: other, Path: "main.go"}},
+		f.workspaceStore.batchMoves[0].Moves)
+
+	rejected := send(`{"expected_revision":2,"moves":[{"entry_id":"`+other.String()+`","path":"a.go"},{"entry_id":"`+other.String()+`","path":"../a.go"}]}`, "workspace-moves-invalid")
+	require.Equal(t, http.StatusBadRequest, rejected.Code, "body=%s", rejected.Body.String())
+	var problem struct {
+		Code   string            `json:"code"`
+		Fields map[string]string `json:"fields"`
+	}
+	require.NoError(t, json.Unmarshal(rejected.Body.Bytes(), &problem))
+	require.Equal(t, "exam.starter_workspace.invalid", problem.Code)
+	require.Equal(t, "1", problem.Fields["item"], "the error names the move that failed")
+
+	empty := send(`{"expected_revision":2,"moves":[]}`, "workspace-moves-empty")
+	require.Equal(t, http.StatusBadRequest, empty.Code, "body=%s", empty.Body.String())
+	require.Len(t, f.workspaceStore.batchMoves, 1, "a refused batch reached the Starter Workspace Store")
 }

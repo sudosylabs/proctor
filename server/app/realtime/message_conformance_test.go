@@ -174,7 +174,8 @@ func conformanceConstructors() map[string]func() (Event, error) {
 		"exam_starter_workspace_changed": func() (Event, error) {
 			return NewExamStarterWorkspaceChangedEvent(examID, model.NewStarterWorkspaceEntryID(), 13, "file_replaced", at)
 		},
-		"exam_archived": func() (Event, error) { return NewExamArchivedEvent(examID, 20, at) },
+		"exam_archived":   func() (Event, error) { return NewExamArchivedEvent(examID, 20, at) },
+		"exam_unarchived": func() (Event, error) { return NewExamUnarchivedEvent(examID, 21) },
 		"exam_manager_changed": func() (Event, error) {
 			return NewExamManagerChangedEvent(examID, model.NewUserID(), false, 21, at)
 		},

@@ -8,8 +8,10 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/sudosylabs/proctor/server/httpapi/route"
@@ -103,7 +105,74 @@ func (h examRevisionHandlers) contentEndpoints() []route.Endpoint {
 			Errors:       errorsFor(),
 			Protocol:     h.openStarterFile,
 		},
+		{
+			Method:       http.MethodGet,
+			Path:         member + "/resources/archive",
+			Auth:         route.AuthPrincipalRequired,
+			ProtocolName: "exam-revision-resources-archive",
+			ProtocolKind: route.ProtocolBinaryDownload,
+			Errors:       errorsFor(),
+			Protocol:     h.archiveResources,
+		},
+		{
+			Method:       http.MethodGet,
+			Path:         member + "/starter-workspace/archive",
+			Auth:         route.AuthPrincipalRequired,
+			ProtocolName: "exam-revision-starter-workspace-archive",
+			ProtocolKind: route.ProtocolBinaryDownload,
+			Errors:       errorsFor(),
+			Protocol:     h.archiveStarterWorkspace,
+		},
 	}
+}
+
+// archiveResources streams every resource the revision froze as one ZIP.
+func (h examRevisionHandlers) archiveResources(request route.Request) (route.ProtocolResult, error) {
+	examID, revisionID, err := examRevisionIDs(request)
+	if err != nil {
+		return route.ProtocolResult{}, err
+	}
+
+	archive, err := h.app.ArchiveExamRevisionResources(request.Context, request.Invocation(), examID, revisionID)
+	if err != nil {
+		return route.ProtocolResult{}, err
+	}
+
+	members := make([]archiveMember, 0, len(archive.Resources))
+	for _, frozen := range archive.Resources {
+		members = append(members, archiveMember{
+			name:     resourceArchiveName(frozen.Position, frozen.DisplayName, frozen.MediaType),
+			size:     frozen.SizeBytes,
+			modified: archive.PublishedAt,
+			open:     func(ctx context.Context) (io.ReadCloser, error) { return archive.Open(ctx, frozen) },
+		})
+	}
+	return zipDownload(request.Context, "resources.zip", members), nil
+}
+
+// archiveStarterWorkspace streams the revision's starter tree, or the
+// directory ?path= names, as one ZIP whose members keep their paths.
+func (h examRevisionHandlers) archiveStarterWorkspace(request route.Request) (route.ProtocolResult, error) {
+	examID, revisionID, err := examRevisionIDs(request)
+	if err != nil {
+		return route.ProtocolResult{}, err
+	}
+
+	archive, err := h.app.ArchiveExamRevisionStarterWorkspace(request.Context, request.Invocation(), examID, revisionID, request.QueryValue("path"))
+	if err != nil {
+		return route.ProtocolResult{}, err
+	}
+
+	members := make([]archiveMember, 0, len(archive.Entries))
+	for _, entry := range archive.Entries {
+		member := archiveMember{name: starterArchiveName(entry.Path, entry.Kind), modified: archive.PublishedAt}
+		if entry.Kind == model.StarterWorkspaceEntryFile {
+			member.size = entry.SizeBytes
+			member.open = func(ctx context.Context) (io.ReadCloser, error) { return archive.Open(ctx, entry) }
+		}
+		members = append(members, member)
+	}
+	return zipDownload(request.Context, "starter-workspace.zip", members), nil
 }
 
 func (h examRevisionHandlers) getContent(request route.Request) (route.Result, error) {

@@ -68,6 +68,20 @@ type ExamResourceMetadataUpdate struct {
 	AuditAt               time.Time
 }
 
+// ExamResourceContentRestore selects again the file a published revision
+// froze for an active resource.
+type ExamResourceContentRestore struct {
+	ExamID                model.ExamID
+	ActorUserID           model.UserID
+	ManagerOverride       bool
+	ExpectedDraftRevision int64
+	ResourceID            model.ExamResourceID
+	FromRevisionID        model.ExamRevisionID
+	ChangedAt             time.Time
+	AuditEventID          model.AuditEventID
+	AuditAt               time.Time
+}
+
 type ExamResourceReorder struct {
 	ExamID                model.ExamID
 	ActorUserID           model.UserID
@@ -104,12 +118,15 @@ type ExamResourceCommandResult struct {
 // revision, manager relationship, lease, purpose and rendition, then
 // atomically publishes the file revision, selects it, advances the draft and
 // completes the audit. The other mutations recheck the same things.
+// RestoreContent selects the file revision a published revision froze for
+// the resource; it refuses a resource that revision lacks.
 type ExamResourceStore interface {
 	ReserveUpload(context.Context, *ExamResourceUploadReservation) (*FileUpload, error)
 	FinalizeUpload(context.Context, *ExamResourceUploadFinalization, *CommandIdempotency) (*ExamResourceCommandResult, error)
 	List(context.Context, model.ExamID) ([]ExamResourceRecord, error)
 	Get(context.Context, model.ExamID, model.ExamResourceID) (*ExamResourceRecord, error)
 	UpdateMetadata(context.Context, *ExamResourceMetadataUpdate, *CommandIdempotency) (*ExamResourceCommandResult, error)
+	RestoreContent(context.Context, *ExamResourceContentRestore, *CommandIdempotency) (*ExamResourceCommandResult, error)
 	Reorder(context.Context, *ExamResourceReorder, *CommandIdempotency) (*ExamResourceCommandResult, error)
 	Remove(context.Context, *ExamResourceRemoval, *CommandIdempotency) (*ExamResourceCommandResult, error)
 }

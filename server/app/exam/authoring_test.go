@@ -349,6 +349,28 @@ func (f *authoringStoreFake) CountExamActions(_ context.Context, options store.E
 	return f.actionCounts, f.err
 }
 
+// Unarchive mirrors Archive: f.archived says whether the exam starts archived.
+func (f *authoringStoreFake) Unarchive(_ context.Context, input *store.ExamArchive, command *store.CommandIdempotency) (*store.ExamArchiveCommandResult, error) {
+	*f.order = append(*f.order, "store.unarchive")
+	f.archive, f.idempotency = input, command
+	if f.err != nil {
+		return nil, f.err
+	}
+	exam, _ := model.NewExam(input.ExamID, f.unitID, f.actorID, model.TimeUTC(input.At).Add(-time.Hour))
+	_ = exam.Archive(model.TimeUTC(input.At).Add(-time.Minute))
+	if !f.actorIsManager && !input.ManagerOverride {
+		return nil, store.NewErrNotFound("exam_manager", input.ActorUserID.String())
+	}
+	if !f.archived {
+		return nil, store.NewErrConflict("exam", "exam_active", nil)
+	}
+	if input.ExpectedRevision != 2 {
+		return nil, store.NewErrConflict("exam", "exam_revision", nil)
+	}
+	_ = exam.Unarchive(model.TimeUTC(input.At))
+	return &store.ExamArchiveCommandResult{Value: exam, Replayed: f.replayed}, nil
+}
+
 // Count counts the listed summaries; it is a read, so it joins no order log.
 func (f *authoringStoreFake) Count(_ context.Context, options store.ExamListOptions, maximum int) (int, error) {
 	f.countOptions = &options
@@ -360,9 +382,9 @@ func (f *authoringStoreFake) Archive(_ context.Context, input *store.ExamArchive
 	if f.err != nil {
 		return nil, f.err
 	}
-	exam, _ := model.NewExam(input.ExamID, f.unitID, f.actorID, model.TimeUTC(input.ArchivedAt).Add(-time.Minute))
+	exam, _ := model.NewExam(input.ExamID, f.unitID, f.actorID, model.TimeUTC(input.At).Add(-time.Minute))
 	if f.replayed {
-		_ = exam.Archive(model.TimeUTC(input.ArchivedAt))
+		_ = exam.Archive(model.TimeUTC(input.At))
 		return &store.ExamArchiveCommandResult{Value: exam, Replayed: true}, nil
 	}
 	if !f.actorIsManager && !input.ManagerOverride {
@@ -374,7 +396,7 @@ func (f *authoringStoreFake) Archive(_ context.Context, input *store.ExamArchive
 	if input.ExpectedRevision != 1 {
 		return nil, store.NewErrConflict("exam", "exam_revision", nil)
 	}
-	_ = exam.Archive(model.TimeUTC(input.ArchivedAt))
+	_ = exam.Archive(model.TimeUTC(input.At))
 	return &store.ExamArchiveCommandResult{Value: exam}, nil
 }
 
@@ -560,13 +582,15 @@ func snapshotFromCreation(input *store.ExamAuthoringCreation, actor bool) *store
 }
 
 // publisherIn returns a recording Publisher that also places the created,
-// Draft-updated and archived facts in the log a test shares with its other
-// fakes, as "effect.created", "effect.updated" and "effect.archived".
+// Draft-updated, archived and unarchived facts in the log a test shares with
+// its other fakes, as "effect.created", "effect.updated", "effect.archived"
+// and "effect.unarchived".
 func publisherIn(order *[]string) *realtimetest.Publisher {
 	entries := map[string]string{
 		"exam_created":       "effect.created",
 		"exam_draft_updated": "effect.updated",
 		"exam_archived":      "effect.archived",
+		"exam_unarchived":    "effect.unarchived",
 	}
 	return &realtimetest.Publisher{Observe: func(call realtimetest.Call) {
 		if entry, ok := entries[call.Event.Name]; ok && call.Method == realtimetest.Publish {

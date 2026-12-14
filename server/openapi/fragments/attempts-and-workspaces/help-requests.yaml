@@ -247,6 +247,10 @@ components:
             state: acknowledged
             requested_at: '2026-08-01T09:20:14Z'
             answered_at: '2026-08-01T09:20:41Z'
+            answered_by_user_id: c9me3tsk7oyhx1bwuadgz5nqrf
+            answered_by:
+              id: c9me3tsk7oyhx1bwuadgz5nqrf
+              display_name: Owen Hughes
   schemas:
     RequestExamAttemptHelpRequest:
       description: The candidate's live Participation.
@@ -286,7 +290,9 @@ components:
           minimum: 1
           maximum: 20
     ExamAttemptHelpRequest:
-      description: A candidate's Help Request. It never names the manager who answered it.
+      description: >-
+        A candidate's Help Request. A manager's answer names the manager who gave it; the candidate never sees
+        who answered.
       type: object
       additionalProperties: false
       required:
@@ -322,6 +328,12 @@ components:
           description: When a manager answered. Present once the request is answered.
           type: string
           format: date-time
+        answered_by_user_id:
+          description: The manager who answered. Present only in a manager's answer.
+          $ref: '#/components/schemas/ID'
+        answered_by:
+          description: The manager who answered, named. Present only in a manager's answer.
+          $ref: '#/components/schemas/PersonRef'
     HelpRequestWaiting:
       description: A Help Request that waits for an answer.
       type: object
@@ -355,6 +367,31 @@ components:
           description: When a manager answered.
           type: string
           format: date-time
+    HelpRequestManagerAnswer:
+      description: How a manager answered the latest Help Request, and who answered, as managers see it.
+      type: object
+      additionalProperties: false
+      required:
+        - state
+        - answered_at
+        - answered_by_user_id
+      properties:
+        state:
+          description: acknowledged when a manager is coming, disregarded when no one will come.
+          type: string
+          enum:
+            - acknowledged
+            - disregarded
+        answered_at:
+          description: When the manager answered.
+          type: string
+          format: date-time
+        answered_by_user_id:
+          description: The manager who answered.
+          $ref: '#/components/schemas/ID'
+        answered_by:
+          description: The manager who answered, named.
+          $ref: '#/components/schemas/PersonRef'
     ExamAttemptHelpManagerSummary:
       description: An Attempt's help requests, as a manager sees them.
       type: object
@@ -363,6 +400,7 @@ components:
         - limit
         - used
         - waiting
+        - last_answer
       properties:
         limit:
           description: How many help requests the Exam allows in one Attempt. 0 when the Exam doesn't allow them.
@@ -378,4 +416,9 @@ components:
           description: The request that waits for an answer. Null when none is waiting.
           oneOf:
             - $ref: '#/components/schemas/HelpRequestWaiting'
+            - type: 'null'
+        last_answer:
+          description: The latest answer and the manager who gave it. Null until a request is answered.
+          oneOf:
+            - $ref: '#/components/schemas/HelpRequestManagerAnswer'
             - type: 'null'

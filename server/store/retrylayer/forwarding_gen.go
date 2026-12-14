@@ -1532,6 +1532,15 @@ func (s *examAuthoringStore) Archive(ctx context.Context, arg1 *store.ExamArchiv
 	})
 }
 
+func (s *examAuthoringStore) Unarchive(ctx context.Context, arg1 *store.ExamArchive, command *store.CommandIdempotency) (*store.ExamArchiveCommandResult, error) {
+	if command == nil {
+		return s.ExamAuthoringStore.Unarchive(ctx, arg1, command)
+	}
+	return retryCall1(ctx, s.layer, func() (*store.ExamArchiveCommandResult, error) {
+		return s.ExamAuthoringStore.Unarchive(ctx, arg1, command)
+	})
+}
+
 func (s *examAuthoringStore) Access(ctx context.Context, arg1 model.ExamID, arg2 model.UserID) (*store.ExamAccessSnapshot, error) {
 	return retryCall1(ctx, s.layer, func() (*store.ExamAccessSnapshot, error) {
 		return s.ExamAuthoringStore.Access(ctx, arg1, arg2)
@@ -1916,6 +1925,15 @@ func (s *examResourceStore) UpdateMetadata(ctx context.Context, arg1 *store.Exam
 	})
 }
 
+func (s *examResourceStore) RestoreContent(ctx context.Context, arg1 *store.ExamResourceContentRestore, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
+	if command == nil {
+		return s.ExamResourceStore.RestoreContent(ctx, arg1, command)
+	}
+	return retryCall1(ctx, s.layer, func() (*store.ExamResourceCommandResult, error) {
+		return s.ExamResourceStore.RestoreContent(ctx, arg1, command)
+	})
+}
+
 func (s *examResourceStore) Reorder(ctx context.Context, arg1 *store.ExamResourceReorder, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
 	if command == nil {
 		return s.ExamResourceStore.Reorder(ctx, arg1, command)
@@ -1973,12 +1991,30 @@ func (s *examStarterWorkspaceStore) MoveEntry(ctx context.Context, arg1 *store.E
 	})
 }
 
+func (s *examStarterWorkspaceStore) MoveEntries(ctx context.Context, arg1 *store.ExamStarterWorkspaceMoves, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMovesResult, error) {
+	if command == nil {
+		return s.ExamStarterWorkspaceStore.MoveEntries(ctx, arg1, command)
+	}
+	return retryCall1(ctx, s.layer, func() (*store.ExamStarterWorkspaceMovesResult, error) {
+		return s.ExamStarterWorkspaceStore.MoveEntries(ctx, arg1, command)
+	})
+}
+
 func (s *examStarterWorkspaceStore) ReplaceFile(ctx context.Context, arg1 *store.ExamStarterWorkspaceMutation, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
 	if command == nil {
 		return s.ExamStarterWorkspaceStore.ReplaceFile(ctx, arg1, command)
 	}
 	return retryCall1(ctx, s.layer, func() (*store.ExamStarterWorkspaceMutationResult, error) {
 		return s.ExamStarterWorkspaceStore.ReplaceFile(ctx, arg1, command)
+	})
+}
+
+func (s *examStarterWorkspaceStore) RestoreFile(ctx context.Context, arg1 *store.ExamStarterWorkspaceMutation, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
+	if command == nil {
+		return s.ExamStarterWorkspaceStore.RestoreFile(ctx, arg1, command)
+	}
+	return retryCall1(ctx, s.layer, func() (*store.ExamStarterWorkspaceMutationResult, error) {
+		return s.ExamStarterWorkspaceStore.RestoreFile(ctx, arg1, command)
 	})
 }
 

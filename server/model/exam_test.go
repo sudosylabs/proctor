@@ -63,6 +63,24 @@ func TestExamArchiveRecordsImmutableTimeAndAdvancesRevision(t *testing.T) {
 	require.Equal(t, first, *exam, "second Archive mutated Exam: %#v", exam)
 }
 
+func TestExamUnarchiveClearsTheArchiveAndAdvancesRevision(t *testing.T) {
+	t.Parallel()
+	createdAt := time.Date(2026, 8, 14, 8, 0, 0, 0, time.UTC)
+	exam, err := NewExam(NewExamID(), NewAcademicUnitID(), NewUserID(), createdAt)
+	require.NoError(t, err)
+	active := *exam
+	require.Error(t, exam.Unarchive(createdAt.Add(time.Hour)), "unarchived an active exam")
+	require.Equal(t, active, *exam)
+
+	require.NoError(t, exam.Archive(createdAt.Add(time.Hour)))
+	restoredAt := createdAt.Add(2 * time.Hour)
+	require.NoError(t, exam.Unarchive(restoredAt))
+	require.False(t, exam.IsArchived())
+	require.True(t, exam.UpdatedAt.Equal(restoredAt))
+	require.Equal(t, int64(3), exam.Revision)
+	require.NoError(t, exam.Archive(restoredAt.Add(time.Hour)), "an unarchived exam can be archived again")
+}
+
 func TestExamAndDraftValidateIndependently(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 8, 14, 8, 0, 0, 0, time.UTC)

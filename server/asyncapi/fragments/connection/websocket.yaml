@@ -73,6 +73,8 @@ channels:
         $ref: '#/components/messages/exam_starter_workspace_changed'
       exam_archived:
         $ref: '#/components/messages/exam_archived'
+      exam_unarchived:
+        $ref: '#/components/messages/exam_unarchived'
       exam_manager_changed:
         $ref: '#/components/messages/exam_manager_changed'
       exam_owner_transferred:
@@ -258,6 +260,7 @@ operations:
       - $ref: '#/channels/websocket/messages/exam_draft_updated'
       - $ref: '#/channels/websocket/messages/exam_starter_workspace_changed'
       - $ref: '#/channels/websocket/messages/exam_archived'
+      - $ref: '#/channels/websocket/messages/exam_unarchived'
       - $ref: '#/channels/websocket/messages/exam_manager_changed'
       - $ref: '#/channels/websocket/messages/exam_owner_transferred'
       - $ref: '#/channels/websocket/messages/exam_revision_published'

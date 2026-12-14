@@ -34,6 +34,7 @@ var storeErrors = apperror.StoreTable{
 		"workspace_path_limit":          "exam.starter_workspace.move_conflict",
 		"workspace_entry_kind":          "exam.starter_workspace.entry_kind",
 		"workspace_content_version":     "exam.starter_workspace.content_conflict",
+		"workspace_not_in_revision":     "exam.starter_workspace.not_in_revision",
 	},
 	NotFound:    "exam.starter_workspace.not_found",
 	Conflict:    "exam.starter_workspace.conflict",

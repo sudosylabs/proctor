@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"time"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/invocation"
@@ -207,4 +208,92 @@ func (p *Publication) revisionSnapshot(
 	}
 
 	return revision, nil
+}
+
+// RevisionStarterArchive is a revision's starter tree, or one directory of
+// it, read once to send as a single download. Entries are in path order.
+type RevisionStarterArchive struct {
+	Entries     []model.ExamRevisionStarterWorkspaceEntry
+	PublishedAt time.Time
+	content     RevisionContent
+}
+
+// Open opens a listed file's frozen content without authorizing again.
+func (a RevisionStarterArchive) Open(ctx context.Context, entry model.ExamRevisionStarterWorkspaceEntry) (io.ReadCloser, error) {
+	if entry.Kind != model.StarterWorkspaceEntryFile {
+		return nil, errors.New("Exam Revision archive entry has no content")
+	}
+	return a.content.OpenStarterWorkspaceObject(ctx, entry.ObjectID)
+}
+
+// ArchiveExamRevisionStarterWorkspace reads a revision's starter tree for one
+// download, with the permission that reading each file needs. A path limits
+// it to that directory and everything inside it.
+func (p *Publication) ArchiveExamRevisionStarterWorkspace(
+	ctx context.Context,
+	inv invocation.Invocation,
+	examID model.ExamID,
+	revisionID model.ExamRevisionID,
+	path string,
+) (_ RevisionStarterArchive, resultErr error) {
+	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	if path != "" {
+		if normalized, err := model.NormalizeStarterWorkspacePath(path); err != nil || normalized != path {
+			return RevisionStarterArchive{}, apperror.Invalid("exam.invalid", "path")
+		}
+	}
+
+	revision, err := p.revisionSnapshot(ctx, inv, examID, revisionID)
+	if err != nil {
+		return RevisionStarterArchive{}, err
+	}
+
+	archive := RevisionStarterArchive{PublishedAt: revision.PublishedAt, content: p.content}
+	rooted := path == ""
+	for _, entry := range revision.StarterWorkspace {
+		if !model.StarterWorkspacePathUnder(entry.Path, path) {
+			continue
+		}
+		if entry.Path == path {
+			if entry.Kind != model.StarterWorkspaceEntryDirectory {
+				return RevisionStarterArchive{}, apperror.Invalid("exam.invalid", "path")
+			}
+			rooted = true
+		}
+		archive.Entries = append(archive.Entries, entry)
+	}
+	if !rooted {
+		return RevisionStarterArchive{}, apperror.New("exam.not_found")
+	}
+	return archive, nil
+}
+
+// RevisionResourceArchive is every resource a revision froze, read once to
+// send as a single download. Resources are in position order.
+type RevisionResourceArchive struct {
+	Resources   []model.ExamRevisionResource
+	PublishedAt time.Time
+	content     RevisionContent
+}
+
+// Open opens a listed resource's frozen content without authorizing again.
+func (a RevisionResourceArchive) Open(ctx context.Context, resource model.ExamRevisionResource) (io.ReadCloser, error) {
+	return a.content.OpenExamResource(ctx, resource.FileRevisionID, resource.RenditionID)
+}
+
+// ArchiveExamRevisionResources reads every resource a revision froze for one
+// download, with the permission that reading each resource needs.
+func (p *Publication) ArchiveExamRevisionResources(
+	ctx context.Context,
+	inv invocation.Invocation,
+	examID model.ExamID,
+	revisionID model.ExamRevisionID,
+) (_ RevisionResourceArchive, resultErr error) {
+	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	revision, err := p.revisionSnapshot(ctx, inv, examID, revisionID)
+	if err != nil {
+		return RevisionResourceArchive{}, err
+	}
+	return RevisionResourceArchive{Resources: append([]model.ExamRevisionResource{}, revision.Resources...),
+		PublishedAt: revision.PublishedAt, content: p.content}, nil
 }

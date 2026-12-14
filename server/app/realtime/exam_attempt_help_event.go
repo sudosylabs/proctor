@@ -24,6 +24,9 @@ type examAttemptHelpData struct {
 	State         string `json:"state"`
 	RequestedAt   string `json:"requested_at,omitempty"`
 	AnsweredAt    string `json:"answered_at,omitempty"`
+	// AnsweredBy is for managers only; the candidate's event never names
+	// who answered.
+	AnsweredBy string `json:"answered_by_user_id,omitempty"`
 }
 
 // NewExamAttemptHelpRequestedEvent tells the sitting's managers that a
@@ -55,7 +58,8 @@ func NewExamAttemptHelpAnsweredEvent(
 }
 
 // newManagerHelpEvent carries the request to everyone who may view the
-// sitting; answered_at is present once the request is answered.
+// sitting; answered_at and answered_by_user_id are present once the request
+// is answered. Clients name the manager through the sitting board.
 func newManagerHelpEvent(
 	name string,
 	examID model.ExamID,
@@ -73,6 +77,7 @@ func newManagerHelpEvent(
 	}
 	if request.AnsweredAt.Valid {
 		payload.AnsweredAt = model.FormatRFC3339(request.AnsweredAt.Time)
+		payload.AnsweredBy = request.AnsweredByUserID.String()
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {

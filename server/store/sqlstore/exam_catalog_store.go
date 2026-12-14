@@ -286,6 +286,23 @@ func (s SQLExamAuthoringStore) Archive(
 	input *store.ExamArchive,
 	command *store.CommandIdempotency,
 ) (*store.ExamArchiveCommandResult, error) {
+	return s.setExamArchived(ctx, input, command, true)
+}
+
+func (s SQLExamAuthoringStore) Unarchive(
+	ctx context.Context,
+	input *store.ExamArchive,
+	command *store.CommandIdempotency,
+) (*store.ExamArchiveCommandResult, error) {
+	return s.setExamArchived(ctx, input, command, false)
+}
+
+func (s SQLExamAuthoringStore) setExamArchived(
+	ctx context.Context,
+	input *store.ExamArchive,
+	command *store.CommandIdempotency,
+	archived bool,
+) (*store.ExamArchiveCommandResult, error) {
 	prepared, err := prepareExamArchive(input)
 	if err != nil || command == nil {
 		if err != nil {
@@ -294,11 +311,15 @@ func (s SQLExamAuthoringStore) Archive(
 		return nil, store.NewErrInvalidInput("exam", "idempotency", nil)
 	}
 
-	result, err := runIdempotentMutation(ctx, s.SQLStore, "exam archive", idempotentMutation[*model.Exam]{
+	name := "exam archive"
+	if !archived {
+		name = "exam unarchive"
+	}
+	result, err := runIdempotentMutation(ctx, s.SQLStore, name, idempotentMutation[*model.Exam]{
 		command:      command,
 		auditEventID: prepared.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (*model.Exam, error) {
-			return archiveExam(ctx, tx, prepared)
+			return setExamArchived(ctx, tx, prepared, archived)
 		},
 		encode: func(exam *model.Exam) ([]byte, error) {
 			return encodeOutcome(examArchiveOutcome{Exam: newExamDocument(exam)})
@@ -353,7 +374,7 @@ func prepareExamArchive(input *store.ExamArchive) (*store.ExamArchive, error) {
 		!input.ExamID.IsValid() ||
 		!input.ActorUserID.IsValid() ||
 		input.ExpectedRevision < 1 ||
-		input.ArchivedAt.IsZero() ||
+		input.At.IsZero() ||
 		!input.AuditEventID.IsValid() ||
 		input.AuditAt.IsZero() {
 		return nil, store.NewErrInvalidInput("exam", "archive", nil)
@@ -363,7 +384,7 @@ func prepareExamArchive(input *store.ExamArchive) (*store.ExamArchive, error) {
 	return &prepared, nil
 }
 
-func archiveExam(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamArchive) (*model.Exam, error) {
+func setExamArchived(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamArchive, archived bool) (*model.Exam, error) {
 	var row examAccessRow
 	if err := tx.Get(ctx, &row, examAccessSelect+` FOR UPDATE OF e`, input.ActorUserID.String(), input.ExamID.String()); err != nil {
 		return nil, translateError("exam", input.ExamID.String(), err)
@@ -376,35 +397,45 @@ func archiveExam(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamArchiv
 	if err != nil {
 		return nil, err
 	}
-	if exam.IsArchived() {
+	switch {
+	case archived && exam.IsArchived():
 		return nil, store.NewErrConflict("exam", "exam_archived", nil)
+	case !archived && !exam.IsArchived():
+		return nil, store.NewErrConflict("exam", "exam_active", nil)
 	}
 	if exam.Revision != input.ExpectedRevision {
 		return nil, store.NewErrConflict("exam", "exam_revision", nil)
 	}
-	if err = exam.Archive(model.TimeUTC(input.ArchivedAt)); err != nil {
-		return nil, store.NewErrInvalidInput("exam", "archive", nil).Wrap(err)
+	change, apply := "archive", exam.Archive
+	if !archived {
+		change, apply = "unarchive", exam.Unarchive
+	}
+	if err = apply(model.TimeUTC(input.At)); err != nil {
+		return nil, store.NewErrInvalidInput("exam", change, nil).Wrap(err)
 	}
 
+	var archivedAt any
+	if exam.ArchivedAt.Valid {
+		archivedAt = exam.ArchivedAt.Time
+	}
 	result, err := tx.Exec(
 		ctx,
 		`UPDATE exams
 		SET updated_at = ?, archived_at = ?, revision = ?
 		WHERE id = ?
-			AND revision = ?
-			AND archived_at IS NULL`,
+			AND revision = ?`,
 		exam.UpdatedAt,
-		exam.ArchivedAt.Time,
+		archivedAt,
 		exam.Revision,
 		exam.ID.String(),
 		input.ExpectedRevision,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("archive Exam: %w", translateError("exam", exam.ID.String(), err))
+		return nil, fmt.Errorf("%s Exam: %w", change, translateError("exam", exam.ID.String(), err))
 	}
 
 	if affected, rowsErr := result.RowsAffected(); rowsErr != nil {
-		return nil, fmt.Errorf("inspect Exam archive: %w", rowsErr)
+		return nil, fmt.Errorf("inspect Exam %s: %w", change, rowsErr)
 	} else if affected != 1 {
 		return nil, store.NewErrConflict("exam", "exam_revision", nil)
 	}
@@ -414,7 +445,7 @@ func archiveExam(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamArchiv
 		return nil, err
 	}
 	if _, err := completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", encoded, input.AuditAt); err != nil {
-		return nil, fmt.Errorf("complete Exam archive audit: %w", err)
+		return nil, fmt.Errorf("complete Exam %s audit: %w", change, err)
 	}
 
 	return exam, nil

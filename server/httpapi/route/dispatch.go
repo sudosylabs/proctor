@@ -195,6 +195,20 @@ func (a *API) protocolOperationHandler(
 				return
 			}
 
+			if result.contentLength < 0 {
+				if err := a.transferDeadlines.extendForDownload(writer, result.streamBound); err != nil {
+					a.logger.ErrorContext(request.Context(), "extend download transfer deadline", logging.Err(err))
+				}
+				writer.WriteHeader(result.status)
+				if written, copyErr := io.Copy(writer, result.body); copyErr != nil {
+					a.logger.ErrorContext(request.Context(), "write streamed protocol response", logging.Int64("written", written), logging.Err(copyErr))
+					// Ending the response cleanly would pass a truncated
+					// body off as complete.
+					panic(http.ErrAbortHandler)
+				}
+				return
+			}
+
 			if err := a.transferDeadlines.extendForDownload(writer, result.contentLength); err != nil {
 				a.logger.ErrorContext(request.Context(), "extend download transfer deadline", logging.Err(err))
 			}

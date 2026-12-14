@@ -243,12 +243,12 @@ func commitExamCopy(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamCop
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO exam_resources (
 				id, exam_id, file_entry_id, selected_file_revision_id, display_name,
-				description_markdown, position, created_at, updated_at, archived_at
+				description_markdown, position, created_at, updated_at, updated_by_user_id, archived_at
 			)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
 			resource.ID.String(), input.ExamID.String(), resource.FileEntryID.String(),
 			copied.Rendition.RevisionID.String(), resource.DisplayName, resource.DescriptionMarkdown,
-			resource.Position, resource.CreatedAt, input.ChangedAt); err != nil {
+			resource.Position, resource.CreatedAt, input.ChangedAt, input.ActorUserID.String()); err != nil {
 			return nil, fmt.Errorf("copy exam resource: %w", translateError("exam_resource", resource.ID.String(), err))
 		}
 	}
@@ -266,7 +266,7 @@ func commitExamCopy(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamCop
 				return nil, err
 			}
 		}
-		if err = insertStarterWorkspaceEntry(ctx, tx, copied.Entry); err != nil {
+		if err = insertStarterWorkspaceEntry(ctx, tx, copied.Entry, input.ActorUserID); err != nil {
 			return nil, err
 		}
 	}

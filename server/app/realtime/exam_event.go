@@ -35,6 +35,11 @@ type examArchivedData struct {
 	ArchivedAt   string `json:"archived_at"`
 }
 
+type examUnarchivedData struct {
+	ExamID       string `json:"exam_id"`
+	ExamRevision int64  `json:"exam_revision"`
+}
+
 type examManagerChangedData struct {
 	ExamID       string `json:"exam_id"`
 	UserID       string `json:"user_id"`
@@ -175,6 +180,25 @@ func validExamStarterWorkspaceOperation(operation string) bool {
 	default:
 		return false
 	}
+}
+
+// NewExamUnarchivedEvent carries no exam content.
+func NewExamUnarchivedEvent(examID model.ExamID, revision int64) (Event, error) {
+	if !examID.IsValid() || revision < 1 {
+		return Event{}, errors.New("exam unarchived event requires a valid identity and revision")
+	}
+
+	data, err := json.Marshal(examUnarchivedData{ExamID: examID.String(), ExamRevision: revision})
+	if err != nil {
+		return Event{}, fmt.Errorf("encode exam unarchived event: %w", err)
+	}
+
+	return Event{
+		Name:     examUnarchivedMessage.name,
+		Action:   model.ActionExamView,
+		Resource: model.Resource{Type: model.ResourceExam, ID: examID.String()},
+		Data:     data,
+	}, nil
 }
 
 // NewExamArchivedEvent carries no exam content.

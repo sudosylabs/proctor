@@ -76,3 +76,25 @@ func TestMetadataPatchRejectsOmittedFieldsBeforeAudit(t *testing.T) {
 	require.False(t, f.auditBegan())
 	require.Equal(t, 0, f.persistence.updateCalls)
 }
+
+func TestRestoreContentAuditsAndAsksTheStoreForTheRevisionsFile(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	record := testRecord(f.examID, model.NewExamResourceID(), model.NewFileEntryID(), model.NewFileRevisionID(), 1)
+	f.persistence.updateResult = &store.ExamResourceCommandResult{Value: &record}
+	revisionID := model.NewExamRevisionID()
+	_, err := f.service.RestoreExamResourceContent(context.Background(), f.inv, RestoreContentCommand{ExamID: f.examID,
+		ResourceID: record.Resource.ID, FromRevisionID: revisionID, ExpectedDraftRevision: 2, IdempotencyKey: "restore-key"})
+	require.NoError(t, err)
+	input := f.persistence.restore
+	require.NotNil(t, input)
+	require.Equal(t, record.Resource.ID, input.ResourceID)
+	require.Equal(t, revisionID, input.FromRevisionID)
+	require.Equal(t, int64(2), input.ExpectedDraftRevision)
+	require.True(t, input.AuditEventID.IsValid(), "the restore is audited")
+	require.Equal(t, idempotencyOperationRestoreResourceContent, f.persistence.idempotency.Operation)
+
+	_, err = f.service.RestoreExamResourceContent(context.Background(), f.inv, RestoreContentCommand{ExamID: f.examID,
+		ResourceID: record.Resource.ID, ExpectedDraftRevision: 2, IdempotencyKey: "restore-key"})
+	require.True(t, apperror.Is(err, "exam.resource.invalid"), "a restore names its revision: %v", err)
+}

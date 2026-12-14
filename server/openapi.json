@@ -1798,6 +1798,30 @@
         "description": "A current six-digit authenticator code or, where the operation allows it, one unused recovery code. Treat it as a secret.",
         "required": true
       },
+      "MoveExamStarterWorkspaceEntries": {
+        "content": {
+          "application/json": {
+            "example": {
+              "expected_revision": 5,
+              "moves": [
+                {
+                  "entry_id": "x1rc8ozumg5kbqd3pnhe7twya9",
+                  "path": "starter/src/main.go"
+                },
+                {
+                  "entry_id": "q7wd3nkb1ecz8mhrp5tyoug4ax",
+                  "path": "starter/src/util.go"
+                }
+              ]
+            },
+            "schema": {
+              "$ref": "#/components/schemas/MoveExamStarterWorkspaceEntriesRequest"
+            }
+          }
+        },
+        "description": "The Draft revision you last saw, and the moves to apply in order.",
+        "required": true
+      },
       "MoveExamStarterWorkspaceEntry": {
         "content": {
           "application/json": {
@@ -2272,6 +2296,21 @@
           }
         },
         "description": "The administrator's confirmation that the User's identity was checked, a short reason for the reset and a reference to the Institution's record of that check.",
+        "required": true
+      },
+      "RestoreExamDraftFile": {
+        "content": {
+          "application/json": {
+            "example": {
+              "expected_revision": 7,
+              "from_revision_id": "t1oekp5dqa7nwrzhcx3by9mug4"
+            },
+            "schema": {
+              "$ref": "#/components/schemas/RestoreExamDraftFileRequest"
+            }
+          }
+        },
+        "description": "The Draft revision you last saw, and the published revision to restore the file from.",
         "required": true
       },
       "ResumeExamSitting": {
@@ -5706,6 +5745,11 @@
           "application/json": {
             "example": {
               "answered_at": "2026-08-01T09:20:41Z",
+              "answered_by": {
+                "display_name": "Owen Hughes",
+                "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+              },
+              "answered_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf",
               "exam_attempt_id": "6xoche483hwrx5rpu8jzjoe7qg",
               "id": "tq4e8jzrd3kamhyxw1onbcs6gp",
               "requested_at": "2026-08-01T09:20:14Z",
@@ -5767,6 +5811,7 @@
                   "exam_id": "39kqk53i4cswfzbi7hbai1r8qg",
                   "exam_sitting_id": "889766ufjgio6kbpzjbufozksq",
                   "help": {
+                    "last_answer": null,
                     "limit": 3,
                     "used": 0,
                     "waiting": null
@@ -5808,6 +5853,7 @@
                   "exam_id": "39kqk53i4cswfzbi7hbai1r8qg",
                   "exam_sitting_id": "889766ufjgio6kbpzjbufozksq",
                   "help": {
+                    "last_answer": null,
                     "limit": 3,
                     "used": 0,
                     "waiting": null
@@ -5869,6 +5915,7 @@
               "exam_id": "39kqk53i4cswfzbi7hbai1r8qg",
               "exam_sitting_id": "889766ufjgio6kbpzjbufozksq",
               "help": {
+                "last_answer": null,
                 "limit": 3,
                 "used": 0,
                 "waiting": null
@@ -5971,6 +6018,32 @@
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/NoStore"
+          }
+        }
+      },
+      "ExamContentArchive": {
+        "content": {
+          "application/zip": {
+            "schema": {
+              "format": "binary",
+              "type": "string"
+            }
+          }
+        },
+        "description": "A ZIP of the content, streamed with no Content-Length.",
+        "headers": {
+          "Cache-Control": {
+            "description": "The archive must not be stored by any cache.",
+            "schema": {
+              "const": "private, no-store",
+              "type": "string"
+            }
+          },
+          "Content-Disposition": {
+            "description": "Marks the response as a file to save.",
+            "schema": {
+              "type": "string"
+            }
           }
         }
       },
@@ -6381,7 +6454,7 @@
             }
           }
         },
-        "description": "The archived Exam.",
+        "description": "The Exam after the change.",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/NoStore"
@@ -7032,7 +7105,12 @@
               "position": 1,
               "sha256": "9c5182f8be1b054637e64ab824df849735c721f43fb168720cb42688bd0e5b38",
               "size": 2048,
-              "updated_at": "2026-08-01T11:30:00Z"
+              "updated_at": "2026-08-01T11:30:00Z",
+              "updated_by": {
+                "display_name": "Owen Hughes",
+                "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+              },
+              "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
             },
             "schema": {
               "$ref": "#/components/schemas/ExamResourceResponse"
@@ -7061,7 +7139,12 @@
                   "position": 0,
                   "sha256": "711a6108ba2ce6ca93dd47d6817f2361db10d8ab6eec89460b2dfc2c325efabe",
                   "size": 5120,
-                  "updated_at": "2026-08-02T08:10:00Z"
+                  "updated_at": "2026-08-02T08:10:00Z",
+                  "updated_by": {
+                    "display_name": "Owen Hughes",
+                    "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+                  },
+                  "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
                 },
                 {
                   "content_revision_id": "d7nq1aowmt3gcz5hxkbr9ypes8",
@@ -7073,7 +7156,12 @@
                   "position": 1,
                   "sha256": "9c5182f8be1b054637e64ab824df849735c721f43fb168720cb42688bd0e5b38",
                   "size": 2048,
-                  "updated_at": "2026-08-01T11:30:00Z"
+                  "updated_at": "2026-08-01T11:30:00Z",
+                  "updated_by": {
+                    "display_name": "Owen Hughes",
+                    "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+                  },
+                  "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
                 }
               ]
             },
@@ -7102,7 +7190,12 @@
               "position": 0,
               "sha256": "882cee600c38b827dd74beae6df9fe27d6457650053774f67301f9f7c7b57c68",
               "size": 3072,
-              "updated_at": "2026-08-03T14:20:00Z"
+              "updated_at": "2026-08-03T14:20:00Z",
+              "updated_by": {
+                "display_name": "Owen Hughes",
+                "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+              },
+              "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
             },
             "schema": {
               "$ref": "#/components/schemas/ExamResourceResponse"
@@ -7522,8 +7615,17 @@
                   },
                   "current_class_membership": true,
                   "help": {
+                    "last_answer": {
+                      "answered_at": "2026-08-01T09:31:05Z",
+                      "answered_by": {
+                        "display_name": "Owen Hughes",
+                        "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+                      },
+                      "answered_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf",
+                      "state": "acknowledged"
+                    },
                     "limit": 3,
-                    "used": 1,
+                    "used": 2,
                     "waiting": {
                       "id": "tq4e8jzrd3kamhyxw1onbcs6gp",
                       "requested_at": "2026-08-01T09:44:12Z"
@@ -7827,7 +7929,12 @@
               "id": "5wbtnqe1kd3uagz7rmxyho9pc4",
               "kind": "directory",
               "path": "starter/tests",
-              "updated_at": "2026-07-28T12:55:00Z"
+              "updated_at": "2026-07-28T12:55:00Z",
+              "updated_by": {
+                "display_name": "Owen Hughes",
+                "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+              },
+              "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
             },
             "schema": {
               "$ref": "#/components/schemas/ExamStarterWorkspaceEntryResponse"
@@ -7854,7 +7961,12 @@
               "path": "starter/src/main.go",
               "sha256": "2873f79a86c0d8b3335cd7731b0ecf7dd4301eb19a82ef7a1cba7589b5252261",
               "size": 192,
-              "updated_at": "2026-08-02T10:40:00Z"
+              "updated_at": "2026-08-02T10:40:00Z",
+              "updated_by": {
+                "display_name": "Owen Hughes",
+                "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+              },
+              "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
             },
             "schema": {
               "$ref": "#/components/schemas/ExamStarterWorkspaceEntryResponse"
@@ -7886,7 +7998,12 @@
                   "id": "9eqk4xtm1wzbn5dryo3agh7cpu",
                   "kind": "directory",
                   "path": "starter",
-                  "updated_at": "2026-07-28T12:50:00Z"
+                  "updated_at": "2026-07-28T12:50:00Z",
+                  "updated_by": {
+                    "display_name": "Owen Hughes",
+                    "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+                  },
+                  "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
                 },
                 {
                   "content_version": "Hk7pW2qZr9Ty4Lm3Xc8Vb1Nd6s",
@@ -7897,14 +8014,24 @@
                   "path": "starter/main.go",
                   "sha256": "2873f79a86c0d8b3335cd7731b0ecf7dd4301eb19a82ef7a1cba7589b5252261",
                   "size": 128,
-                  "updated_at": "2026-07-28T13:00:00Z"
+                  "updated_at": "2026-07-28T13:00:00Z",
+                  "updated_by": {
+                    "display_name": "Owen Hughes",
+                    "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+                  },
+                  "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
                 },
                 {
                   "created_at": "2026-07-28T12:55:00Z",
                   "id": "5wbtnqe1kd3uagz7rmxyho9pc4",
                   "kind": "directory",
                   "path": "starter/tests",
-                  "updated_at": "2026-07-28T12:55:00Z"
+                  "updated_at": "2026-07-28T12:55:00Z",
+                  "updated_by": {
+                    "display_name": "Owen Hughes",
+                    "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
+                  },
+                  "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
                 }
               ]
             },
@@ -7919,6 +8046,19 @@
             "$ref": "#/components/headers/NoStore"
           }
         }
+      },
+      "ExamStarterWorkspaceMovesOK": {
+        "content": {
+          "application/json": {
+            "example": {
+              "draft_revision": 6
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ExamStarterWorkspaceMovesResponse"
+            }
+          }
+        },
+        "description": "Every move happened; the Draft's new revision."
       },
       "ExamStarterWorkspaceProtectedContent": {
         "content": {
@@ -14765,7 +14905,7 @@
       },
       "AssistantPolicy": {
         "additionalProperties": false,
-        "description": "Frozen assistant allowances. Instructions and avoided concepts are visible to managers only. Only Tutor is currently available.",
+        "description": "Frozen assistant allowances. Instructions and avoided concepts are visible to managers only. The level can't exceed the chosen profile's max_level, and agent also needs execution.",
         "properties": {
           "approvals": {
             "enum": [
@@ -24119,6 +24259,7 @@
           "environment_profile.name_in_use",
           "environment_profile.not_found",
           "environment_profile.unavailable",
+          "exam.active",
           "exam.archived",
           "exam.assistant.disabled",
           "exam.assistant.profile_unusable",
@@ -24233,6 +24374,7 @@
           "exam.resource.limit",
           "exam.resource.no_changes",
           "exam.resource.not_found",
+          "exam.resource.not_in_revision",
           "exam.resource.order_invalid",
           "exam.resource.revision_conflict",
           "exam.resource.unavailable",
@@ -24286,6 +24428,7 @@
           "exam.starter_workspace.move_conflict",
           "exam.starter_workspace.no_changes",
           "exam.starter_workspace.not_found",
+          "exam.starter_workspace.not_in_revision",
           "exam.starter_workspace.object_conflict",
           "exam.starter_workspace.parent_not_found",
           "exam.starter_workspace.path_conflict",
@@ -24450,6 +24593,17 @@
         "additionalProperties": false,
         "description": "An Attempt's help requests, as a manager sees them.",
         "properties": {
+          "last_answer": {
+            "description": "The latest answer and the manager who gave it. Null until a request is answered.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HelpRequestManagerAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "limit": {
             "description": "How many help requests the Exam allows in one Attempt. 0 when the Exam doesn't allow them.",
             "maximum": 20,
@@ -24477,18 +24631,27 @@
         "required": [
           "limit",
           "used",
-          "waiting"
+          "waiting",
+          "last_answer"
         ],
         "type": "object"
       },
       "ExamAttemptHelpRequest": {
         "additionalProperties": false,
-        "description": "A candidate's Help Request. It never names the manager who answered it.",
+        "description": "A candidate's Help Request. A manager's answer names the manager who gave it; the candidate never sees who answered.",
         "properties": {
           "answered_at": {
             "description": "When a manager answered. Present once the request is answered.",
             "format": "date-time",
             "type": "string"
+          },
+          "answered_by": {
+            "$ref": "#/components/schemas/PersonRef",
+            "description": "The manager who answered, named. Present only in a manager's answer."
+          },
+          "answered_by_user_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The manager who answered. Present only in a manager's answer."
           },
           "exam_attempt_id": {
             "$ref": "#/components/schemas/ID",
@@ -26272,6 +26435,14 @@
             "description": "When the Resource last changed.",
             "format": "date-time",
             "type": "string"
+          },
+          "updated_by": {
+            "$ref": "#/components/schemas/PersonRef",
+            "description": "The User who made the Resource's latest change, named."
+          },
+          "updated_by_user_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The User who made the Resource's latest change."
           }
         },
         "required": [
@@ -26284,6 +26455,7 @@
           "size",
           "sha256",
           "updated_at",
+          "updated_by_user_id",
           "draft_revision"
         ],
         "type": "object"
@@ -27386,6 +27558,24 @@
         ],
         "type": "string"
       },
+      "ExamStarterWorkspaceEntryMove": {
+        "additionalProperties": false,
+        "properties": {
+          "entry_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The file or directory to move."
+          },
+          "path": {
+            "$ref": "#/components/schemas/StarterWorkspacePath",
+            "description": "The entry's new path. Its parent directory must exist once the earlier moves are applied."
+          }
+        },
+        "required": [
+          "entry_id",
+          "path"
+        ],
+        "type": "object"
+      },
       "ExamStarterWorkspaceEntryResponse": {
         "additionalProperties": false,
         "description": "One file or directory in the Draft's Starter Workspace, returned after a change.",
@@ -27488,6 +27678,14 @@
             "description": "When the entry last changed.",
             "format": "date-time",
             "type": "string"
+          },
+          "updated_by": {
+            "$ref": "#/components/schemas/PersonRef",
+            "description": "The User who made the entry's latest change, named."
+          },
+          "updated_by_user_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The User who made the entry's latest change."
           }
         },
         "required": [
@@ -27496,6 +27694,7 @@
           "path",
           "created_at",
           "updated_at",
+          "updated_by_user_id",
           "draft_revision"
         ],
         "type": "object"
@@ -27718,6 +27917,14 @@
             "description": "When the entry last changed.",
             "format": "date-time",
             "type": "string"
+          },
+          "updated_by": {
+            "$ref": "#/components/schemas/PersonRef",
+            "description": "The User who made the entry's latest change, named."
+          },
+          "updated_by_user_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The User who made the entry's latest change."
           }
         },
         "required": [
@@ -27725,7 +27932,8 @@
           "kind",
           "path",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "updated_by_user_id"
         ],
         "type": "object"
       },
@@ -27747,6 +27955,21 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "ExamStarterWorkspaceMovesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "draft_revision": {
+            "description": "The Draft revision after the moves.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "draft_revision"
         ],
         "type": "object"
       },
@@ -28954,6 +29177,39 @@
         "required": [
           "state",
           "answered_at"
+        ],
+        "type": "object"
+      },
+      "HelpRequestManagerAnswer": {
+        "additionalProperties": false,
+        "description": "How a manager answered the latest Help Request, and who answered, as managers see it.",
+        "properties": {
+          "answered_at": {
+            "description": "When the manager answered.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "answered_by": {
+            "$ref": "#/components/schemas/PersonRef",
+            "description": "The manager who answered, named."
+          },
+          "answered_by_user_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The manager who answered."
+          },
+          "state": {
+            "description": "acknowledged when a manager is coming, disregarded when no one will come.",
+            "enum": [
+              "acknowledged",
+              "disregarded"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "answered_at",
+          "answered_by_user_id"
         ],
         "type": "object"
       },
@@ -31686,6 +31942,31 @@
           "requested_at",
           "updated_at",
           "revision"
+        ],
+        "type": "object"
+      },
+      "MoveExamStarterWorkspaceEntriesRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "description": "The Draft revision you last saw. If the Draft has changed since, the request fails with a conflict.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "moves": {
+            "description": "The moves, applied in order. An entry may appear more than once.",
+            "items": {
+              "$ref": "#/components/schemas/ExamStarterWorkspaceEntryMove"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "moves"
         ],
         "type": "object"
       },
@@ -36428,6 +36709,26 @@
           "user"
         ],
         "type": "string"
+      },
+      "RestoreExamDraftFileRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "description": "The Draft revision you last saw. If the Draft has changed since, the request fails with a conflict.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "from_revision_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The published Exam Revision whose copy of the file comes back."
+          }
+        },
+        "required": [
+          "expected_revision",
+          "from_revision_id"
+        ],
+        "type": "object"
       },
       "ResultReleaseBatchResponse": {
         "additionalProperties": false,
@@ -41346,6 +41647,30 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "SubmissionAssistantTranscriptExportResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "inventory": {
+            "$ref": "#/components/schemas/AssistantInventory"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/AssistantRecord"
+            },
+            "maxItems": 20000,
+            "type": "array"
+          },
+          "submission_id": {
+            "$ref": "#/components/schemas/ID"
+          }
+        },
+        "required": [
+          "submission_id",
+          "records",
+          "inventory"
         ],
         "type": "object"
       },
@@ -57487,6 +57812,73 @@
         "x-proctor-idempotency": "required"
       }
     },
+    "/api/v1/exams/{exam_id}/draft/resources/archive": {
+      "get": {
+        "description": "Streams every resource as one ZIP, built while it is sent, so the response has no Content-Length. Each member is named by its position and display name, with an extension for its media type, and stored uncompressed. It needs the permission that reading each resource needs. If a resource can't be read partway through, the connection is cut rather than ending a ZIP that lacks it.",
+        "operationId": "downloadExamDraftResourcesArchive",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ExamContentArchive"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Download every Draft resource as a ZIP",
+        "tags": [
+          "Examinations"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.resource.invalid",
+          "exam.resource.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "idempotency.not_supported"
+        ],
+        "x-proctor-idempotency": "none"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ExamID"
+        }
+      ]
+    },
     "/api/v1/exams/{exam_id}/draft/resources/order": {
       "parameters": [
         {
@@ -57940,6 +58332,100 @@
         "x-proctor-idempotency": "required"
       }
     },
+    "/api/v1/exams/{exam_id}/draft/resources/{exam_resource_id}/restore": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ExamID"
+        },
+        {
+          "$ref": "#/components/parameters/ExamResourceID"
+        }
+      ],
+      "post": {
+        "description": "Makes the Resource show the file that from_revision_id published for it, with nothing uploaded. The display name, description and position stay as they are. The change is made only if expected_revision still matches the Draft's current revision. A revision without this Resource fails with exam.resource.not_in_revision, and one that already matches with exam.resource.no_changes. A Resource removed from the Draft can't be restored.",
+        "operationId": "restoreExamDraftResourceContent",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequiredIdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/RestoreExamDraftFile"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ExamResourceOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Restore one Draft resource's file from a published revision",
+        "tags": [
+          "Examinations"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "audit.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.archived",
+          "exam.draft.revision_conflict",
+          "exam.resource.invalid",
+          "exam.resource.conflict",
+          "exam.resource.unavailable",
+          "idempotency.key_required",
+          "idempotency.key_invalid",
+          "idempotency.conflict",
+          "idempotency.in_progress",
+          "exam.resource.no_changes",
+          "exam.resource.not_in_revision",
+          "exam.resource.limit",
+          "exam.resource.revision_conflict",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid"
+        ],
+        "x-proctor-idempotency": "required"
+      }
+    },
     "/api/v1/exams/{exam_id}/draft/starter-workspace": {
       "get": {
         "description": "Returns every file and directory in the Draft's Starter Workspace, sorted by path. When the Draft is published, these entries become the starting files of each candidate's Workspace. Files include their content version, size and digest. Read the content through the separate content operation.",
@@ -57987,6 +58473,84 @@
           }
         ],
         "summary": "List the complete Starter Workspace manifest for an Exam Draft",
+        "tags": [
+          "Examinations"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.starter_workspace.invalid",
+          "exam.starter_workspace.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "idempotency.not_supported"
+        ],
+        "x-proctor-idempotency": "none"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ExamID"
+        }
+      ]
+    },
+    "/api/v1/exams/{exam_id}/draft/starter-workspace/archive": {
+      "get": {
+        "description": "Streams the files and directories as one ZIP, built while it is sent, so the response has no Content-Length. Members keep their workspace paths and are stored uncompressed. It needs the permission that reading each file needs. If a file can't be read partway through, the connection is cut rather than ending a ZIP that lacks it. A path that isn't a directory is invalid.",
+        "operationId": "downloadExamDraftStarterWorkspaceArchive",
+        "parameters": [
+          {
+            "description": "A directory's path. The archive then holds that directory and everything inside it; without it, the whole tree.",
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/StarterWorkspacePath"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ExamContentArchive"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Download the Draft Starter Workspace as a ZIP",
         "tags": [
           "Examinations"
         ],
@@ -58268,6 +58832,101 @@
           "exam.starter_workspace.parent_not_found",
           "exam.starter_workspace.no_changes",
           "exam.starter_workspace.move_conflict",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid"
+        ],
+        "x-proctor-idempotency": "required"
+      }
+    },
+    "/api/v1/exams/{exam_id}/draft/starter-workspace/entries/{starter_workspace_entry_id}/restore": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ExamID"
+        },
+        {
+          "$ref": "#/components/parameters/StarterWorkspaceEntryID"
+        }
+      ],
+      "post": {
+        "description": "Gives the file the content from_revision_id published for it, at the file's current path, with nothing uploaded; its content_version is the revision's again. The change is made only if expected_revision still matches the Draft's current revision. A revision without this file fails with exam.starter_workspace.not_in_revision, a directory with exam.starter_workspace.entry_kind, and content that already matches with exam.starter_workspace.no_changes. A file removed from the Draft can't be restored.",
+        "operationId": "restoreExamDraftStarterWorkspaceFile",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequiredIdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/RestoreExamDraftFile"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ExamStarterWorkspaceEntryOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Restore one Starter Workspace file from a published revision",
+        "tags": [
+          "Examinations"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "audit.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.archived",
+          "exam.draft.revision_conflict",
+          "exam.starter_workspace.invalid",
+          "exam.starter_workspace.conflict",
+          "exam.starter_workspace.unavailable",
+          "idempotency.key_required",
+          "idempotency.key_invalid",
+          "idempotency.conflict",
+          "idempotency.in_progress",
+          "exam.starter_workspace.no_changes",
+          "exam.starter_workspace.not_in_revision",
+          "exam.starter_workspace.entry_kind",
+          "exam.starter_workspace.object_conflict",
+          "exam.starter_workspace.total_size_limit",
           "authentication.required",
           "authentication.token_invalid",
           "authentication.credential_ambiguous",
@@ -58582,6 +59241,97 @@
           "exam.starter_workspace.object_conflict",
           "exam.starter_workspace.content_conflict",
           "exam.starter_workspace.entry_kind",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid"
+        ],
+        "x-proctor-idempotency": "required"
+      }
+    },
+    "/api/v1/exams/{exam_id}/draft/starter-workspace/moves": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ExamID"
+        }
+      ],
+      "post": {
+        "description": "Applies the moves in order, each under the rules of a single move and against the tree the earlier moves left, so two entries can swap paths through a third. A directory takes everything inside it along. Either every move happens or none does, and the Draft advances once. When a move is refused, the Problem Details `fields.item` names its zero-based index. The change is made only if expected_revision still matches the Draft's current revision. The response carries the new Draft revision; list the Starter Workspace to see the moved entries.",
+        "operationId": "moveExamDraftStarterWorkspaceEntries",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequiredIdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/MoveExamStarterWorkspaceEntries"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ExamStarterWorkspaceMovesOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Move several Starter Workspace entries at once",
+        "tags": [
+          "Examinations"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "audit.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.archived",
+          "exam.draft.revision_conflict",
+          "exam.starter_workspace.invalid",
+          "exam.starter_workspace.conflict",
+          "exam.starter_workspace.unavailable",
+          "idempotency.key_required",
+          "idempotency.key_invalid",
+          "idempotency.conflict",
+          "idempotency.in_progress",
+          "exam.starter_workspace.path_conflict",
+          "exam.starter_workspace.parent_not_found",
+          "exam.starter_workspace.no_changes",
+          "exam.starter_workspace.move_conflict",
           "authentication.required",
           "authentication.token_invalid",
           "authentication.credential_ambiguous",
@@ -59628,6 +60378,76 @@
         }
       ]
     },
+    "/api/v1/exams/{exam_id}/revisions/{exam_revision_id}/resources/archive": {
+      "get": {
+        "description": "Streams every resource the Revision froze as one ZIP, built while it is sent, so the response has no Content-Length. Each member is named by its position and display name, with an extension for its media type, and stored uncompressed. It needs the permission that reading each resource needs. If a resource can't be read partway through, the connection is cut rather than ending a ZIP that lacks it.",
+        "operationId": "downloadExamRevisionResourcesArchive",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ExamContentArchive"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Download every resource a Revision froze as a ZIP",
+        "tags": [
+          "Examinations"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.invalid",
+          "exam.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "idempotency.not_supported"
+        ],
+        "x-proctor-idempotency": "none"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ExamID"
+        },
+        {
+          "$ref": "#/components/parameters/ExamRevisionID"
+        }
+      ]
+    },
     "/api/v1/exams/{exam_id}/revisions/{exam_revision_id}/resources/{exam_resource_id}/content": {
       "get": {
         "description": "Returns the Resource's content as the Revision froze it, for display inside the application, after checking your access. It is not a public link and not a download or export.",
@@ -59762,6 +60582,87 @@
           }
         ],
         "summary": "List the Starter Workspace a Revision froze",
+        "tags": [
+          "Examinations"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.invalid",
+          "exam.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "idempotency.not_supported"
+        ],
+        "x-proctor-idempotency": "none"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ExamID"
+        },
+        {
+          "$ref": "#/components/parameters/ExamRevisionID"
+        }
+      ]
+    },
+    "/api/v1/exams/{exam_id}/revisions/{exam_revision_id}/starter-workspace/archive": {
+      "get": {
+        "description": "Streams the frozen files and directories as one ZIP, built while it is sent, so the response has no Content-Length. Members keep their workspace paths and are stored uncompressed. It needs the permission that reading each file needs. If a file can't be read partway through, the connection is cut rather than ending a ZIP that lacks it. A path that isn't a directory is invalid.",
+        "operationId": "downloadExamRevisionStarterWorkspaceArchive",
+        "parameters": [
+          {
+            "description": "A directory's path. The archive then holds that directory and everything inside it; without it, the whole tree.",
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/StarterWorkspacePath"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ExamContentArchive"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Download a Revision's Starter Workspace as a ZIP",
         "tags": [
           "Examinations"
         ],
@@ -64392,6 +65293,92 @@
           "resource.not_found",
           "exam.invalid",
           "exam.conflict",
+          "exam.unavailable",
+          "idempotency.key_required",
+          "idempotency.key_invalid",
+          "idempotency.conflict",
+          "idempotency.in_progress",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid"
+        ],
+        "x-proctor-idempotency": "required"
+      }
+    },
+    "/api/v1/exams/{exam_id}/unarchive": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ExamID"
+        }
+      ],
+      "post": {
+        "description": "Returns an archived Exam to active use, so its Draft and Sittings can change again. Needs the same permission as archiving. The change is made only if expected_revision still matches the Exam's current revision. Archiving deleted nothing, so the Exam comes back exactly as it was archived. An Exam that is not archived fails with exam.active.",
+        "operationId": "unarchiveExam",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequiredIdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/ArchiveExam"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ExamIdentityOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Restore an archived Exam",
+        "tags": [
+          "Examinations"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "audit.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.invalid",
+          "exam.active",
+          "exam.revision_conflict",
           "exam.unavailable",
           "idempotency.key_required",
           "idempotency.key_invalid",
@@ -72538,6 +73525,93 @@
           }
         ],
         "summary": "Read the assistant transcript sealed with a Submission",
+        "tags": [
+          "Integrity review"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.integrity_review.invalid",
+          "exam.integrity_review.unavailable",
+          "exam.sitting.invalid",
+          "exam.sitting.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "idempotency.not_supported"
+        ],
+        "x-proctor-idempotency": "none"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/SubmissionID"
+        }
+      ]
+    },
+    "/api/v1/submissions/{submission_id}/assistant-transcript/export": {
+      "get": {
+        "description": "Returns the whole sealed transcript as one JSON file to download, in the candidate export's shape. It needs the transcript's integrity-view authorization and also exam.records.export on the Submission, because the file leaves Proctor; the export is audited. A manager can't export their own Submission. Private, no-store.",
+        "operationId": "exportSubmissionAssistantTranscript",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmissionAssistantTranscriptExportResponse"
+                }
+              }
+            },
+            "description": "The Submission's complete sealed transcript",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Content-Disposition": {
+                "description": "Instructs the client to download the JSON document.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Download the assistant transcript sealed with a Submission",
         "tags": [
           "Integrity review"
         ],

@@ -71,21 +71,58 @@ func (s *Service) SummarizeAssistantUsage(ctx context.Context, inv invocation.In
 	if err := s.authorizeAssistantTranscript(ctx, inv, submissionID); err != nil {
 		return model.AssistantUsageSummary{}, err
 	}
-	var records []model.AssistantRecord
-	var inputCount int64
+	transcript, err := s.readWholeAssistantTranscript(ctx, submissionID)
+	if err != nil {
+		return model.AssistantUsageSummary{}, err
+	}
+	// Only the inventory has the acknowledgement when the output read failed.
+	return model.SummarizeAssistantTranscript(transcript.Records, transcript.Inventory.SessionInputs), nil
+}
+
+// ExportAssistantTranscript returns a sealed submission's whole transcript
+// for a manager to download. Taking it out of Proctor is a records export, so
+// it needs that permission on top of review access, and the export decision
+// is audited.
+func (s *Service) ExportAssistantTranscript(ctx context.Context, inv invocation.Invocation,
+	submissionID model.SubmissionID) (_ *store.AssistantTranscriptPage, resultErr error) {
+	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	if err := s.authorizeAssistantTranscript(ctx, inv, submissionID); err != nil {
+		return nil, err
+	}
+	if err := s.authorizer.AuthorizeSubmissionRecordsExport(ctx, inv, submissionID); err != nil {
+		return nil, err
+	}
+	return s.readWholeAssistantTranscript(ctx, submissionID)
+}
+
+// readWholeAssistantTranscript reads every page and checks they describe one
+// transcript: the same inventory throughout, and as many records as it counts.
+func (s *Service) readWholeAssistantTranscript(ctx context.Context, submissionID model.SubmissionID) (*store.AssistantTranscriptPage, error) {
+	invalid := func() error {
+		return apperror.New("exam.integrity_review.unavailable").Wrap(errors.New("inconsistent assistant transcript"))
+	}
+	result := &store.AssistantTranscriptPage{}
 	query := AssistantTranscriptQuery{SubmissionID: submissionID, Limit: 200}
 	for {
 		page, err := s.readAssistantTranscriptPage(ctx, query)
 		if err != nil {
-			return model.AssistantUsageSummary{}, err
+			return nil, err
 		}
-		records = append(records, page.Records...)
+		if query.AfterSequence == 0 {
+			result.Inventory = page.Inventory
+		} else if page.Inventory != result.Inventory {
+			return nil, invalid()
+		}
+		if len(result.Records)+len(page.Records) > model.AssistantTranscriptMaximumRecords {
+			return nil, invalid()
+		}
+		result.Records = append(result.Records, page.Records...)
 		if page.NextSequence == 0 {
-			inputCount = page.Inventory.SessionInputs
-			break
+			if int64(len(result.Records)) != result.Inventory.Records {
+				return nil, invalid()
+			}
+			return result, nil
 		}
 		query.AfterSequence = page.NextSequence
 	}
-	// Only the inventory has the acknowledgement when the output read failed.
-	return model.SummarizeAssistantTranscript(records, inputCount), nil
 }

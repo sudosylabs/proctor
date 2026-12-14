@@ -50,6 +50,11 @@ rejects:
 - control characters;
 - the reserved `.proctor` folder at the top level.
 
+You can move several entries in one change. Proctor applies the moves in
+order, so two files can swap paths through a third name, and a folder takes
+what it holds along. If any move is refused, none of them happen, and the
+error says which move it was.
+
 Folders are only records, not stored content. Proctor rejects removing a
 folder that still has things in it, rather than deleting everything inside.
 
@@ -60,6 +65,29 @@ and 1 GiB in total.
 Each change to a file is checked against its current Workspace Content
 Version, which is an opaque value. It exists only to stop two changes from
 overwriting each other. It doesn't identify a file or a revision.
+
+## Download as a ZIP
+
+You can download the Draft's Resources, or its Starter Workspace, as one ZIP
+file, and do the same for any published Revision. A Starter Workspace
+download can be limited to one folder. Each Resource is named by its position
+and display name. You need the same permission as for opening the files one
+at a time.
+
+## Restore a file from a published Revision
+
+You can give a Resource, or a file in the Starter Workspace, the content a
+published Revision has for it. Nothing is uploaded again: the Draft points at
+the content that Revision kept. A Resource keeps its name, description and
+position, and a file keeps its current path.
+
+Proctor refuses a restore, and changes nothing, when:
+
+- the Revision doesn't have that Resource or file;
+- the entry is a folder;
+- the content already matches.
+
+You can't restore something you removed from the Draft.
 
 ## How content is protected
 

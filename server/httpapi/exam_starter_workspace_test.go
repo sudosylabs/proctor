@@ -21,6 +21,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/httpapi/route/routetest"
+	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/store"
 )
 
 // newStarterWorkspaceAPI serves the Starter Workspace routes over a fresh
@@ -30,7 +32,7 @@ func newStarterWorkspaceAPI(t *testing.T) (*examContentFixture, http.Handler) {
 	logger, _ := routetest.NewLogger(t)
 	principal := testExamHTTPPrincipal()
 	f := newExamContentFixture(t, principal)
-	return f, newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, examStarterWorkspaceResource(f.workspaceService))
+	return f, newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, examStarterWorkspaceResource(f.workspaceService, f.people))
 }
 
 func TestExamStarterWorkspaceHTTPFileUploadUsesMetadataFirstStreaming(t *testing.T) {
@@ -141,6 +143,16 @@ func TestExamStarterWorkspaceHTTPDirectoryAndMoveUseStrictJSON(t *testing.T) {
 	require.Equal(t, http.StatusCreated, created.Code, "create=%d body=%s", created.Code, created.Body.String())
 	require.Len(t, f.workspaceStore.directories, 1, "the directory never reached the Starter Workspace Store")
 	require.Equal(t, "cmd", f.workspaceStore.directories[0].Path)
+	var entry struct {
+		UpdatedByUserID string `json:"updated_by_user_id"`
+		UpdatedBy       *struct {
+			ID string `json:"id"`
+		} `json:"updated_by"`
+	}
+	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &entry))
+	require.Equal(t, f.workspaceStore.directories[0].ActorUserID.String(), entry.UpdatedByUserID)
+	require.NotNil(t, entry.UpdatedBy, "the editor is not named: %s", created.Body.String())
+	require.Equal(t, entry.UpdatedByUserID, entry.UpdatedBy.ID)
 	move := httptest.NewRequestWithContext(t.Context(), http.MethodPatch, base+"/entries/"+f.file.Entry.ID.String(), strings.NewReader(`{"expected_revision":2,"path":"src/main.go","unexpected":true}`))
 	move.Header.Set("Authorization", "Bearer credential")
 	move.Header.Set("Content-Type", "application/json")
@@ -282,4 +294,62 @@ func assertWorkspaceEntryVariantsOpenAPI(t *testing.T) {
 	list := document.Components.Schemas["ExamStarterWorkspaceListItemResponse"]
 	assert.Contains(t, mutation.Required, "draft_revision", "draft_revision requirement mutation")
 	assert.NotContains(t, list.Required, "draft_revision", "draft_revision requirement mutation")
+}
+
+func TestExamStarterWorkspaceHTTPRestoreNamesTheRevisionToTheStore(t *testing.T) {
+	t.Parallel()
+	f, api := newStarterWorkspaceAPI(t)
+	path := "/api/v1/exams/" + f.examID.String() + "/draft/starter-workspace/entries/" + f.file.Entry.ID.String() + "/restore"
+	revisionID := model.NewExamRevisionID()
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(`{"expected_revision":1,"from_revision_id":"`+revisionID.String()+`"}`))
+	request.Header.Set("Authorization", "Bearer credential")
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", "workspace-restore")
+	response := httptest.NewRecorder()
+	api.ServeHTTP(response, request)
+	require.Equal(t, http.StatusOK, response.Code, "body=%s", response.Body.String())
+	require.Len(t, f.workspaceStore.restores, 1, "the restore never reached the Starter Workspace Store")
+	restore := f.workspaceStore.restores[0]
+	require.Equal(t, f.file.Entry.ID, restore.EntryID)
+	require.Equal(t, revisionID, restore.FromRevisionID)
+	require.Equal(t, int64(1), restore.ExpectedDraftRevision)
+	require.True(t, restore.ObjectID.IsZero(), "a restore uploads nothing")
+}
+
+func TestExamStarterWorkspaceHTTPMovesSendTheBatchInOrder(t *testing.T) {
+	t.Parallel()
+	f, api := newStarterWorkspaceAPI(t)
+	path := "/api/v1/exams/" + f.examID.String() + "/draft/starter-workspace/moves"
+	other := model.NewStarterWorkspaceEntryID()
+	send := func(body, key string) *httptest.ResponseRecorder {
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))
+		request.Header.Set("Authorization", "Bearer credential")
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Idempotency-Key", key)
+		response := httptest.NewRecorder()
+		api.ServeHTTP(response, request)
+		return response
+	}
+
+	response := send(`{"expected_revision":1,"moves":[{"entry_id":"`+f.file.Entry.ID.String()+`","path":"tmp.go"},`+
+		`{"entry_id":"`+other.String()+`","path":"main.go"}]}`, "workspace-moves")
+	require.Equal(t, http.StatusOK, response.Code, "body=%s", response.Body.String())
+	require.JSONEq(t, `{"draft_revision":2}`, response.Body.String())
+	require.Len(t, f.workspaceStore.batchMoves, 1, "the batch never reached the Starter Workspace Store")
+	require.Equal(t, []store.StarterWorkspaceMove{{EntryID: f.file.Entry.ID, Path: "tmp.go"}, {EntryID: other, Path: "main.go"}},
+		f.workspaceStore.batchMoves[0].Moves)
+
+	rejected := send(`{"expected_revision":2,"moves":[{"entry_id":"`+other.String()+`","path":"a.go"},{"entry_id":"`+other.String()+`","path":"../a.go"}]}`, "workspace-moves-invalid")
+	require.Equal(t, http.StatusBadRequest, rejected.Code, "body=%s", rejected.Body.String())
+	var problem struct {
+		Code   string            `json:"code"`
+		Fields map[string]string `json:"fields"`
+	}
+	require.NoError(t, json.Unmarshal(rejected.Body.Bytes(), &problem))
+	require.Equal(t, "exam.starter_workspace.invalid", problem.Code)
+	require.Equal(t, "1", problem.Fields["item"], "the error names the move that failed")
+
+	empty := send(`{"expected_revision":2,"moves":[]}`, "workspace-moves-empty")
+	require.Equal(t, http.StatusBadRequest, empty.Code, "body=%s", empty.Body.String())
+	require.Len(t, f.workspaceStore.batchMoves, 1, "a refused batch reached the Starter Workspace Store")
 }

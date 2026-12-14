@@ -8,11 +8,14 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
+
+	"github.com/sudosylabs/proctor/server/app/people"
 
 	"github.com/sudosylabs/proctor/server/app/exam/resource"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
@@ -24,7 +27,10 @@ const examResourceUploadBodyLimit = model.ExamResourceMaximumBytes + 64*1024
 const examResourceMetadataLimit = 32 * 1024
 
 // examResourceHandlers serves the files attached to an exam draft.
-type examResourceHandlers struct{ app *resource.Service }
+type examResourceHandlers struct {
+	app    *resource.Service
+	people *people.Resolver
+}
 type examResourceUploadMetadata struct {
 	ExpectedDraftRevision int64  `json:"expected_revision"`
 	DisplayName           string `json:"display_name"`
@@ -44,6 +50,10 @@ type editExamResourceMetadataRequest struct {
 	DisplayName           *string `json:"display_name"`
 	DescriptionMarkdown   *string `json:"description_markdown"`
 }
+type restoreExamDraftFileRequest struct {
+	ExpectedDraftRevision int64  `json:"expected_revision"`
+	FromRevisionID        string `json:"from_revision_id"`
+}
 type reorderExamResourcesRequest struct {
 	ExpectedDraftRevision int64    `json:"expected_revision"`
 	ResourceIDs           []string `json:"resource_ids"`
@@ -52,22 +62,24 @@ type removeExamResourceRequest struct {
 	ExpectedDraftRevision int64 `json:"expected_revision"`
 }
 type examResourceResponse struct {
-	ID                  string `json:"id"`
-	DisplayName         string `json:"display_name"`
-	DescriptionMarkdown string `json:"description_markdown"`
-	Position            int    `json:"position"`
-	ContentRevisionID   string `json:"content_revision_id"`
-	MediaType           string `json:"media_type"`
-	Size                int64  `json:"size"`
-	SHA256              string `json:"sha256"`
-	UpdatedAt           string `json:"updated_at"`
-	DraftRevision       int64  `json:"draft_revision"`
+	ID                  string             `json:"id"`
+	DisplayName         string             `json:"display_name"`
+	DescriptionMarkdown string             `json:"description_markdown"`
+	Position            int                `json:"position"`
+	ContentRevisionID   string             `json:"content_revision_id"`
+	MediaType           string             `json:"media_type"`
+	Size                int64              `json:"size"`
+	SHA256              string             `json:"sha256"`
+	UpdatedAt           string             `json:"updated_at"`
+	UpdatedByUserID     string             `json:"updated_by_user_id"`
+	UpdatedBy           *personRefResponse `json:"updated_by,omitempty"`
+	DraftRevision       int64              `json:"draft_revision"`
 }
 
 // examResourceResource is the HTTP resource of the exam resource entity, hence
 // the doubled word; examResource is the exam's.
-func examResourceResource(app *resource.Service) route.Resource {
-	h := examResourceHandlers{app: app}
+func examResourceResource(app *resource.Service, resolver *people.Resolver) route.Resource {
+	h := examResourceHandlers{app: app, people: resolver}
 	collection := "/exams/{exam_id}/draft/resources"
 	member := "/exams/{exam_id}/draft/resources/{exam_resource_id}"
 	order := "/exams/{exam_id}/draft/resources/order"
@@ -87,6 +99,22 @@ func examResourceResource(app *resource.Service) route.Resource {
 				"exam.resource.unavailable",
 			},
 			Handle: h.list,
+		},
+		route.Endpoint{
+			Method:       http.MethodGet,
+			Path:         collection + "/archive",
+			Auth:         route.AuthPrincipalRequired,
+			ProtocolName: "exam-resources-archive",
+			ProtocolKind: route.ProtocolBinaryDownload,
+			Errors: []string{
+				"authorization.request.invalid",
+				"authorization.unavailable",
+				"request.invalid",
+				"resource.not_found",
+				"exam.resource.invalid",
+				"exam.resource.unavailable",
+			},
+			Protocol: h.archive,
 		},
 		route.Endpoint{
 			Method:       http.MethodPost,
@@ -143,6 +171,33 @@ func examResourceResource(app *resource.Service) route.Resource {
 				"exam.resource.revision_conflict",
 			},
 			Handle: h.editMetadata,
+		},
+		route.Endpoint{
+			Method:      http.MethodPost,
+			Path:        member + "/restore",
+			Auth:        route.AuthPrincipalRequired,
+			Idempotency: route.IdempotencyRequired,
+			Errors: []string{
+				"authorization.request.invalid",
+				"authorization.unavailable",
+				"audit.unavailable",
+				"request.invalid",
+				"resource.not_found",
+				"exam.archived",
+				"exam.draft.revision_conflict",
+				"exam.resource.invalid",
+				"exam.resource.conflict",
+				"exam.resource.unavailable",
+				"idempotency.key_required",
+				"idempotency.key_invalid",
+				"idempotency.conflict",
+				"idempotency.in_progress",
+				"exam.resource.no_changes",
+				"exam.resource.not_in_revision",
+				"exam.resource.limit",
+				"exam.resource.revision_conflict",
+			},
+			Handle: h.restoreContent,
 		},
 		route.Endpoint{
 			Method:      http.MethodPut,
@@ -242,6 +297,31 @@ func examResourceResource(app *resource.Service) route.Resource {
 	)
 }
 
+// archive streams every draft resource as one ZIP, named by position and
+// display name.
+func (h examResourceHandlers) archive(request route.Request) (route.ProtocolResult, error) {
+	examID, err := examResourceExamID(request)
+	if err != nil {
+		return route.ProtocolResult{}, err
+	}
+
+	archive, err := h.app.ArchiveExamResources(request.Context, request.Invocation(), examID)
+	if err != nil {
+		return route.ProtocolResult{}, err
+	}
+
+	members := make([]archiveMember, 0, len(archive.Records))
+	for _, record := range archive.Records {
+		members = append(members, archiveMember{
+			name:     resourceArchiveName(record.Resource.Position, record.Resource.DisplayName, model.ExamResourceMediaType(record.Rendition.MediaType)),
+			size:     record.Rendition.Size,
+			modified: record.Resource.UpdatedAt,
+			open:     func(ctx context.Context) (io.ReadCloser, error) { return archive.Open(ctx, record) },
+		})
+	}
+	return zipDownload(request.Context, "resources.zip", members), nil
+}
+
 func (h examResourceHandlers) list(request route.Request) (route.Result, error) {
 	examID, err := examResourceExamID(request)
 	if err != nil {
@@ -253,6 +333,10 @@ func (h examResourceHandlers) list(request route.Request) (route.Result, error) 
 		return route.Result{}, err
 	}
 
+	present, err := h.present(request, items...)
+	if err != nil {
+		return route.Result{}, err
+	}
 	// The exam capacity policy bounds the draft's resources, so the complete
 	// ordered set is paged by position.
 	response, err := route.BoundedList(
@@ -262,7 +346,7 @@ func (h examResourceHandlers) list(request route.Request) (route.Result, error) 
 		func(item store.ExamResourceRecord) route.BoundedKey {
 			return route.BoundedKey{Name: fmt.Sprintf("%08d", item.Resource.Position), ID: item.Resource.ID.String()}
 		},
-		examResourceResponseFromRecord,
+		present,
 	)
 	if err != nil {
 		return route.Result{}, err
@@ -300,7 +384,11 @@ func (h examResourceHandlers) create(request route.Request) (route.ProtocolResul
 		return route.ProtocolResult{}, err
 	}
 
-	return route.StreamingUpload(http.StatusCreated, examResourceResponseFromRecord(result)), nil
+	present, err := h.present(request, result)
+	if err != nil {
+		return route.ProtocolResult{}, err
+	}
+	return route.StreamingUpload(http.StatusCreated, present(result)), nil
 }
 func (h examResourceHandlers) replaceContent(request route.Request) (route.ProtocolResult, error) {
 	examID, resourceID, err := examResourceIDs(request)
@@ -331,7 +419,11 @@ func (h examResourceHandlers) replaceContent(request route.Request) (route.Proto
 		return route.ProtocolResult{}, err
 	}
 
-	return route.StreamingUpload(http.StatusOK, examResourceResponseFromRecord(result)), nil
+	present, err := h.present(request, result)
+	if err != nil {
+		return route.ProtocolResult{}, err
+	}
+	return route.StreamingUpload(http.StatusOK, present(result)), nil
 }
 func (h examResourceHandlers) editMetadata(request route.Request) (route.Result, error) {
 	examID, resourceID, err := examResourceIDs(request)
@@ -359,8 +451,45 @@ func (h examResourceHandlers) editMetadata(request route.Request) (route.Result,
 		return route.Result{}, err
 	}
 
-	return route.JSON(http.StatusOK, examResourceResponseFromRecord(result)), nil
+	present, err := h.present(request, result)
+	if err != nil {
+		return route.Result{}, err
+	}
+	return route.JSON(http.StatusOK, present(result)), nil
 }
+func (h examResourceHandlers) restoreContent(request route.Request) (route.Result, error) {
+	examID, resourceID, err := examResourceIDs(request)
+	if err != nil {
+		return route.Result{}, err
+	}
+
+	var body restoreExamDraftFileRequest
+	if err = request.DecodeJSON(&body); err != nil {
+		return route.Result{}, err
+	}
+	fromRevisionID, err := model.ParseExamRevisionID(body.FromRevisionID)
+	if err != nil {
+		return route.Result{}, route.InvalidRequest(errors.New("from_revision_id must be an ID"))
+	}
+
+	result, err := h.app.RestoreExamResourceContent(request.Context, request.Invocation(), resource.RestoreContentCommand{
+		ExamID:                examID,
+		ResourceID:            resourceID,
+		FromRevisionID:        fromRevisionID,
+		ExpectedDraftRevision: body.ExpectedDraftRevision,
+		IdempotencyKey:        request.IdempotencyKey,
+	})
+	if err != nil {
+		return route.Result{}, err
+	}
+
+	present, err := h.present(request, result)
+	if err != nil {
+		return route.Result{}, err
+	}
+	return route.JSON(http.StatusOK, present(result)), nil
+}
+
 func (h examResourceHandlers) reorder(request route.Request) (route.Result, error) {
 	examID, err := examResourceExamID(request)
 	if err != nil {
@@ -394,7 +523,11 @@ func (h examResourceHandlers) reorder(request route.Request) (route.Result, erro
 
 	// The new order is the complete resource set, presented in the
 	// collection envelope without a continuation.
-	response, err := route.NewList(items, false, examResourceResponseFromRecord, nil)
+	present, err := h.present(request, items...)
+	if err != nil {
+		return route.Result{}, err
+	}
+	response, err := route.NewList(items, false, present, nil)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -466,6 +599,28 @@ func examResourceIDs(request route.Request) (model.ExamID, model.ExamResourceID,
 	}
 	return examID, resourceID, nil
 }
+
+// present names the editors of records and returns their presenter.
+func (h examResourceHandlers) present(request route.Request, records ...store.ExamResourceRecord) (func(store.ExamResourceRecord) examResourceResponse, error) {
+	ids := make([]model.UserID, 0, len(records))
+	for _, record := range records {
+		if record.Resource != nil {
+			ids = append(ids, record.Resource.UpdatedByUserID)
+		}
+	}
+	refs, err := namePeople(request, h.people, ids...)
+	if err != nil {
+		return nil, err
+	}
+	return func(record store.ExamResourceRecord) examResourceResponse {
+		response := examResourceResponseFromRecord(record)
+		if record.Resource != nil {
+			response.UpdatedBy = personRef(refs, record.Resource.UpdatedByUserID)
+		}
+		return response
+	}, nil
+}
+
 func examResourceResponseFromRecord(record store.ExamResourceRecord) examResourceResponse {
 	r, x := record.Resource, record.Rendition
 	if r == nil || x == nil {
@@ -482,6 +637,7 @@ func examResourceResponseFromRecord(record store.ExamResourceRecord) examResourc
 		Size:                x.Size,
 		SHA256:              x.SHA256,
 		UpdatedAt:           model.TimeUTC(r.UpdatedAt).Format("2006-01-02T15:04:05.999999999Z07:00"),
+		UpdatedByUserID:     r.UpdatedByUserID.String(),
 		DraftRevision:       record.DraftRevision,
 	}
 }

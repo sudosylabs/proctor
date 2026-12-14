@@ -200,6 +200,121 @@ paths:
           $ref: '#/components/responses/InternalError'
         "503":
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/exams/{exam_id}/draft/resources/archive:
+    parameters:
+      - $ref: '#/components/parameters/ExamID'
+    get:
+      operationId: downloadExamDraftResourcesArchive
+      summary: Download every Draft resource as a ZIP
+      description: >-
+        Streams every resource as one ZIP, built while it is sent, so the response has no Content-Length. Each member is named by its position and display name, with an extension for its media type, and stored uncompressed. It needs the permission that reading each resource needs. If a resource can't be read partway through, the connection is cut rather than ending a ZIP that lacks it.
+      tags:
+        - Examinations
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.request.invalid
+        - authorization.unavailable
+        - request.invalid
+        - resource.not_found
+        - exam.resource.invalid
+        - exam.resource.unavailable
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      responses:
+        "200":
+          $ref: '#/components/responses/ExamContentArchive'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/exams/{exam_id}/draft/resources/{exam_resource_id}/restore:
+    parameters:
+      - $ref: '#/components/parameters/ExamID'
+      - $ref: '#/components/parameters/ExamResourceID'
+    post:
+      operationId: restoreExamDraftResourceContent
+      summary: Restore one Draft resource's file from a published revision
+      description: >-
+        Makes the Resource show the file that from_revision_id published for it, with nothing uploaded. The
+        display name, description and position stay as they are. The change is made only if expected_revision
+        still matches the Draft's current revision. A revision without this Resource fails with
+        exam.resource.not_in_revision, and one that already matches with exam.resource.no_changes. A Resource
+        removed from the Draft can't be restored.
+      tags:
+        - Examinations
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: required
+      x-proctor-error-codes:
+        - authorization.request.invalid
+        - authorization.unavailable
+        - audit.unavailable
+        - request.invalid
+        - resource.not_found
+        - exam.archived
+        - exam.draft.revision_conflict
+        - exam.resource.invalid
+        - exam.resource.conflict
+        - exam.resource.unavailable
+        - idempotency.key_required
+        - idempotency.key_invalid
+        - idempotency.conflict
+        - idempotency.in_progress
+        - exam.resource.no_changes
+        - exam.resource.not_in_revision
+        - exam.resource.limit
+        - exam.resource.revision_conflict
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+        - authentication.csrf.invalid
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/RestoreExamDraftFile'
+      responses:
+        "200":
+          $ref: '#/components/responses/ExamResourceOK'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/exams/{exam_id}/draft/resources/{exam_resource_id}:
     parameters:
       - $ref: '#/components/parameters/ExamID'
@@ -472,6 +587,16 @@ components:
           example:
             expected_revision: 4
             display_name: Formula sheet, revision 2
+    RestoreExamDraftFile:
+      required: true
+      description: The Draft revision you last saw, and the published revision to restore the file from.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RestoreExamDraftFileRequest'
+          example:
+            expected_revision: 7
+            from_revision_id: t1oekp5dqa7nwrzhcx3by9mug4
     ReorderExamResources:
       required: true
       description: The Draft revision you last saw, and every current Resource ID in the new order.
@@ -513,6 +638,10 @@ components:
             size: 3072
             sha256: 882cee600c38b827dd74beae6df9fe27d6457650053774f67301f9f7c7b57c68
             updated_at: '2026-08-03T14:20:00Z'
+            updated_by_user_id: c9me3tsk7oyhx1bwuadgz5nqrf
+            updated_by:
+              id: c9me3tsk7oyhx1bwuadgz5nqrf
+              display_name: Owen Hughes
             draft_revision: 5
     ExamResourceCreated:
       description: The new Resource.
@@ -533,6 +662,10 @@ components:
             size: 2048
             sha256: 9c5182f8be1b054637e64ab824df849735c721f43fb168720cb42688bd0e5b38
             updated_at: '2026-08-01T11:30:00Z'
+            updated_by_user_id: c9me3tsk7oyhx1bwuadgz5nqrf
+            updated_by:
+              id: c9me3tsk7oyhx1bwuadgz5nqrf
+              display_name: Owen Hughes
             draft_revision: 4
     ExamResourceRemoved:
       description: The Resource was removed. There is no response body.
@@ -559,6 +692,10 @@ components:
                 size: 5120
                 sha256: 711a6108ba2ce6ca93dd47d6817f2361db10d8ab6eec89460b2dfc2c325efabe
                 updated_at: '2026-08-02T08:10:00Z'
+                updated_by_user_id: c9me3tsk7oyhx1bwuadgz5nqrf
+                updated_by:
+                  id: c9me3tsk7oyhx1bwuadgz5nqrf
+                  display_name: Owen Hughes
                 draft_revision: 6
               - id: m5fb8wq3yxtnkzar1cdjo7ghe4
                 display_name: Formula sheet
@@ -569,6 +706,10 @@ components:
                 size: 2048
                 sha256: 9c5182f8be1b054637e64ab824df849735c721f43fb168720cb42688bd0e5b38
                 updated_at: '2026-08-01T11:30:00Z'
+                updated_by_user_id: c9me3tsk7oyhx1bwuadgz5nqrf
+                updated_by:
+                  id: c9me3tsk7oyhx1bwuadgz5nqrf
+                  display_name: Owen Hughes
                 draft_revision: 6
     ExamResourceProtectedContent:
       description: The Resource content, for display inside the application. This is not a public link or an export.
@@ -762,6 +903,21 @@ components:
           description: Every current Resource ID on the Draft, each once, in the order you want.
           items:
             $ref: '#/components/schemas/ID'
+    RestoreExamDraftFileRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expected_revision
+        - from_revision_id
+      properties:
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The Draft revision you last saw. If the Draft has changed since, the request fails with a conflict.
+        from_revision_id:
+          $ref: '#/components/schemas/ID'
+          description: The published Exam Revision whose copy of the file comes back.
     RemoveExamResourceRequest:
       type: object
       additionalProperties: false
@@ -787,6 +943,7 @@ components:
         - size
         - sha256
         - updated_at
+        - updated_by_user_id
         - draft_revision
       properties:
         id:
@@ -825,6 +982,12 @@ components:
           type: string
           format: date-time
           description: When the Resource last changed.
+        updated_by_user_id:
+          $ref: "#/components/schemas/ID"
+          description: The User who made the Resource's latest change.
+        updated_by:
+          $ref: '#/components/schemas/PersonRef'
+          description: The User who made the Resource's latest change, named.
         draft_revision:
           type: integer
           format: int64

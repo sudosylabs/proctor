@@ -10,6 +10,7 @@ package exam
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -166,10 +167,21 @@ func (a *Authoring) examActionCounts(
 }
 
 // ArchiveExam idempotently archives an exam, fenced by ExpectedExamRevision.
-func (a *Authoring) ArchiveExam(
+func (a *Authoring) ArchiveExam(ctx context.Context, inv invocation.Invocation, command ArchiveCommand) (model.Exam, error) {
+	return a.setArchived(ctx, inv, command, true)
+}
+
+// UnarchiveExam idempotently returns an archived exam to active use, fenced
+// by ExpectedExamRevision. It needs the same permission as archiving.
+func (a *Authoring) UnarchiveExam(ctx context.Context, inv invocation.Invocation, command ArchiveCommand) (model.Exam, error) {
+	return a.setArchived(ctx, inv, command, false)
+}
+
+func (a *Authoring) setArchived(
 	ctx context.Context,
 	inv invocation.Invocation,
 	command ArchiveCommand,
+	archived bool,
 ) (_ model.Exam, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	principal := inv.Principal()
@@ -177,7 +189,11 @@ func (a *Authoring) ArchiveExam(
 		return model.Exam{}, apperror.Invalid("exam.invalid", "exam_revision")
 	}
 
-	commandIdempotency, err := idempotency.Require(inv, idempotencyOperationArchive, command.IdempotencyKey, struct {
+	operation, change := idempotencyOperationArchive, "archive"
+	if !archived {
+		operation, change = idempotencyOperationUnarchive, "unarchive"
+	}
+	commandIdempotency, err := idempotency.Require(inv, operation, command.IdempotencyKey, struct {
 		ExamID               string `json:"exam_id"`
 		ExpectedExamRevision int64  `json:"expected_exam_revision"`
 	}{ExamID: command.ExamID.String(), ExpectedExamRevision: command.ExpectedExamRevision})
@@ -207,7 +223,7 @@ func (a *Authoring) ArchiveExam(
 		Resource:   resource,
 		ScopeType:  model.RoleScopeAcademicUnit,
 		ScopeID:    examAccess.Exam.AcademicUnitID.String(),
-		Operation:  "archive",
+		Operation:  change,
 		Value: map[string]any{
 			"exam_id":                command.ExamID.String(),
 			"expected_exam_revision": command.ExpectedExamRevision,
@@ -218,12 +234,16 @@ func (a *Authoring) ArchiveExam(
 		return model.Exam{}, err
 	}
 
-	result, err := a.exams.Archive(ctx, &store.ExamArchive{
+	write := a.exams.Archive
+	if !archived {
+		write = a.exams.Unarchive
+	}
+	result, err := write(ctx, &store.ExamArchive{
 		ExamID:           command.ExamID,
 		ActorUserID:      principal.UserID,
 		ManagerOverride:  action == model.ActionExamManageOverride,
 		ExpectedRevision: command.ExpectedExamRevision,
-		ArchivedAt:       at,
+		At:               at,
 		AuditEventID:     auditID,
 		AuditAt:          at,
 	}, commandIdempotency)
@@ -237,12 +257,16 @@ func (a *Authoring) ArchiveExam(
 	}
 
 	if result == nil || result.Value == nil {
-		return model.Exam{}, apperror.New("exam.unavailable").Wrap(errors.New("exam store returned no archive result"))
+		return model.Exam{}, apperror.New("exam.unavailable").Wrap(fmt.Errorf("exam store returned no %s result", change))
 	}
 
 	if !result.Replayed {
-		if effectErr := a.publishExamArchived(ctx, result.Value.ID, result.Value.Revision, result.Value.ArchivedAt.Time); effectErr != nil {
-			a.publisher.Report(ctx, "exam_archived", effectErr)
+		if archived {
+			if effectErr := a.publishExamArchived(ctx, result.Value.ID, result.Value.Revision, result.Value.ArchivedAt.Time); effectErr != nil {
+				a.publisher.Report(ctx, "exam_archived", effectErr)
+			}
+		} else if effectErr := a.publishExamUnarchived(ctx, result.Value.ID, result.Value.Revision); effectErr != nil {
+			a.publisher.Report(ctx, "exam_unarchived", effectErr)
 		}
 	}
 

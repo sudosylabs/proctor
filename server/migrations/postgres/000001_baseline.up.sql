@@ -1172,6 +1172,7 @@ CREATE TABLE exam_resources (
     position smallint NOT NULL CHECK (position >= 0),
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL,
+    updated_by_user_id varchar(26) NOT NULL REFERENCES users(id),
     archived_at timestamptz,
     UNIQUE (file_entry_id),
     CONSTRAINT exam_resources_selected_revision_fkey
@@ -1192,6 +1193,7 @@ CREATE TABLE exam_resources (
 
 CREATE UNIQUE INDEX exam_resources_active_position_key
     ON exam_resources (exam_id, position) WHERE archived_at IS NULL;
+CREATE INDEX exam_resources_updated_by_user_id_idx ON exam_resources (updated_by_user_id);
 
 CREATE TABLE exam_starter_workspace_objects (
     id varchar(26) PRIMARY KEY,
@@ -1269,6 +1271,7 @@ CREATE TABLE exam_starter_workspace_entries (
     current_object_id varchar(26),
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL,
+    updated_by_user_id varchar(26) NOT NULL REFERENCES users(id),
     archived_at timestamptz,
     CONSTRAINT exam_starter_workspace_entries_current_object_fkey
         FOREIGN KEY (exam_id, current_object_id)
@@ -1291,6 +1294,8 @@ CREATE UNIQUE INDEX exam_starter_workspace_entries_active_path_key
 CREATE UNIQUE INDEX exam_starter_workspace_entries_current_object_key
     ON exam_starter_workspace_entries (current_object_id)
     WHERE current_object_id IS NOT NULL;
+CREATE INDEX exam_starter_workspace_entries_updated_by_user_id_idx
+    ON exam_starter_workspace_entries (updated_by_user_id);
 
 -- Published Exam Revisions are immutable aggregate snapshots. Canonical policy
 -- bytes remain bytea because JSONB textual order is not a digest contract.
@@ -4241,7 +4246,9 @@ ALTER TABLE exam_resources
     ADD CONSTRAINT exam_resources_file_entry_id_canonical_check
     CHECK (file_entry_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
     ADD CONSTRAINT exam_resources_selected_file_revision_id_canonical_check
-    CHECK (selected_file_revision_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$');
+    CHECK (selected_file_revision_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    ADD CONSTRAINT exam_resources_updated_by_user_id_canonical_check
+    CHECK (updated_by_user_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$');
 
 ALTER TABLE exam_starter_workspace_objects
     ADD CONSTRAINT exam_starter_workspace_objects_id_canonical_check
@@ -4257,7 +4264,9 @@ ALTER TABLE exam_starter_workspace_entries
     ADD CONSTRAINT exam_starter_workspace_entries_exam_id_canonical_check
     CHECK (exam_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
     ADD CONSTRAINT exam_starter_workspace_entries_current_e5b95fd7_canonical_check
-    CHECK (current_object_id IS NULL OR current_object_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$');
+    CHECK (current_object_id IS NULL OR current_object_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    ADD CONSTRAINT exam_starter_workspace_entries_updated_7e1b6da3_canonical_check
+    CHECK (updated_by_user_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$');
 
 ALTER TABLE exam_revisions
     ADD CONSTRAINT exam_revisions_id_canonical_check

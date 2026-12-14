@@ -156,10 +156,17 @@ components:
                 suspension: null
                 help:
                   limit: 3
-                  used: 1
+                  used: 2
                   waiting:
                     id: tq4e8jzrd3kamhyxw1onbcs6gp
                     requested_at: '2026-08-01T09:44:12Z'
+                  last_answer:
+                    state: acknowledged
+                    answered_at: '2026-08-01T09:31:05Z'
+                    answered_by_user_id: c9me3tsk7oyhx1bwuadgz5nqrf
+                    answered_by:
+                      id: c9me3tsk7oyhx1bwuadgz5nqrf
+                      display_name: Owen Hughes
                 integrity_attention_count: 0
                 native_security:
                   retained_condition_records: 2

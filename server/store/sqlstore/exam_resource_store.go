@@ -37,6 +37,7 @@ type examResourceRow struct {
 	Position            int          `db:"position"`
 	CreatedAt           time.Time    `db:"created_at"`
 	UpdatedAt           time.Time    `db:"updated_at"`
+	UpdatedByUserID     string       `db:"updated_by_user_id"`
 	ArchivedAt          sql.NullTime `db:"archived_at"`
 	DraftRevision       int64        `db:"draft_revision"`
 	RenditionID         string       `db:"rendition_id"`
@@ -62,6 +63,7 @@ type examResourceDocument struct {
 	Position            int                `json:"position"`
 	CreatedAt           time.Time          `json:"created_at"`
 	UpdatedAt           time.Time          `json:"updated_at"`
+	UpdatedByUserID     string             `json:"updated_by_user_id"`
 	ArchivedAt          model.OptionalTime `json:"archived_at"`
 	DraftRevision       int64              `json:"draft_revision"`
 	RenditionID         string             `json:"rendition_id"`
@@ -91,6 +93,7 @@ func newExamResourceDocument(value *store.ExamResourceRecord) (examResourceDocum
 		Position:            row.Position,
 		CreatedAt:           row.CreatedAt,
 		UpdatedAt:           row.UpdatedAt,
+		UpdatedByUserID:     row.UpdatedByUserID,
 		ArchivedAt:          OptionalTimeFromNullTime(row.ArchivedAt),
 		DraftRevision:       row.DraftRevision,
 		RenditionID:         row.RenditionID,
@@ -116,6 +119,7 @@ func (d examResourceDocument) record() (*store.ExamResourceRecord, error) {
 		Position:            d.Position,
 		CreatedAt:           d.CreatedAt,
 		UpdatedAt:           d.UpdatedAt,
+		UpdatedByUserID:     d.UpdatedByUserID,
 		ArchivedAt:          NullTimeFromOptional(d.ArchivedAt),
 		DraftRevision:       d.DraftRevision,
 		RenditionID:         d.RenditionID,
@@ -157,7 +161,7 @@ func encodeExamResourceOutcome(value *store.ExamResourceRecord) ([]byte, error) 
 
 const examResourceSelect = `SELECT r.id, r.exam_id, r.file_entry_id, r.selected_file_revision_id,
 		r.display_name, r.description_markdown, r.position, r.created_at, r.updated_at,
-		r.archived_at, d.revision AS draft_revision, x.id AS rendition_id,
+		r.updated_by_user_id, r.archived_at, d.revision AS draft_revision, x.id AS rendition_id,
 		x.file_revision_id AS rendition_revision_id, x.created_at AS rendition_created_at,
 		x.name AS rendition_name, x.media_type, x.size_bytes, x.width, x.height, x.sha256
 	FROM exam_resources r
@@ -188,6 +192,11 @@ func (r examResourceRow) record() (*store.ExamResourceRecord, error) {
 		return nil, err
 	}
 
+	updatedBy, err := parsePersistedID("exam_resource", "updated_by_user_id", r.UpdatedByUserID, model.ParseUserID)
+	if err != nil {
+		return nil, err
+	}
+
 	resource := &model.ExamResource{
 		ID:                     id,
 		ExamID:                 examID,
@@ -198,6 +207,7 @@ func (r examResourceRow) record() (*store.ExamResourceRecord, error) {
 		Position:               r.Position,
 		CreatedAt:              r.CreatedAt.UTC(),
 		UpdatedAt:              r.UpdatedAt.UTC(),
+		UpdatedByUserID:        updatedBy,
 		ArchivedAt:             OptionalTimeFromNullTime(r.ArchivedAt),
 	}
 	if err = validatePersistedModel("exam_resource", resource); err != nil {
@@ -540,9 +550,9 @@ func finalizeExamResourceUpload(
 			ctx,
 			`INSERT INTO exam_resources (
 				id, exam_id, file_entry_id, selected_file_revision_id, display_name,
-				description_markdown, position, created_at, updated_at, archived_at
+				description_markdown, position, created_at, updated_at, updated_by_user_id, archived_at
 			)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
 			input.Resource.ID.String(),
 			input.ExamID.String(),
 			input.Resource.FileEntryID.String(),
@@ -552,6 +562,7 @@ func finalizeExamResourceUpload(
 			input.Resource.Position,
 			input.Resource.CreatedAt,
 			input.ChangedAt,
+			input.ActorUserID.String(),
 		); err != nil {
 			return nil, fmt.Errorf("attach exam resource: %w", translateError("exam_resource", input.Resource.ID.String(), err))
 		}
@@ -559,12 +570,13 @@ func finalizeExamResourceUpload(
 		result, err = tx.Exec(
 			ctx,
 			`UPDATE exam_resources
-			SET selected_file_revision_id = ?, updated_at = GREATEST(updated_at, ?)
+			SET selected_file_revision_id = ?, updated_at = GREATEST(updated_at, ?), updated_by_user_id = ?
 			WHERE exam_id = ?
 				AND id = ?
 				AND archived_at IS NULL`,
 			r.RevisionID.String(),
 			input.ChangedAt,
+			input.ActorUserID.String(),
 			input.ExamID.String(),
 			input.Resource.ID.String(),
 		)
@@ -764,6 +776,7 @@ func examResourceRecordRow(value *store.ExamResourceRecord) (examResourceRow, er
 		Position:            r.Position,
 		CreatedAt:           r.CreatedAt,
 		UpdatedAt:           r.UpdatedAt,
+		UpdatedByUserID:     r.UpdatedByUserID.String(),
 		ArchivedAt:          NullTimeFromOptional(r.ArchivedAt),
 		DraftRevision:       value.DraftRevision,
 		RenditionID:         x.ID.String(),
@@ -856,13 +869,14 @@ func (s SQLExamResourceStore) UpdateMetadata(
 			result, err := tx.Exec(
 				ctx,
 				`UPDATE exam_resources
-				SET display_name = ?, description_markdown = ?, updated_at = ?
+				SET display_name = ?, description_markdown = ?, updated_at = ?, updated_by_user_id = ?
 				WHERE exam_id = ?
 					AND id = ?
 					AND archived_at IS NULL`,
 				candidate.DisplayName,
 				candidate.DescriptionMarkdown,
 				candidate.UpdatedAt,
+				input.ActorUserID.String(),
 				input.ExamID.String(),
 				input.ResourceID.String(),
 			)
@@ -881,6 +895,133 @@ func (s SQLExamResourceStore) UpdateMetadata(
 				"exam_resource_id": input.ResourceID.String(),
 				"draft_revision":   input.ExpectedDraftRevision + 1,
 			})
+			if _, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", data, input.AuditAt); err != nil {
+				return nil, err
+			}
+
+			return getExamResourceRecord(ctx, tx, input.ExamID, input.ResourceID)
+		},
+		encode: encodeExamResourceOutcome,
+		decode: decodeExamResourceOutcome,
+		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value *store.ExamResourceRecord, original string) error {
+			return completeExamResourceReplay(ctx, tx, input.AuditEventID, input.AuditAt, value, original)
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &store.ExamResourceCommandResult{Value: result.Value, Replayed: result.Replayed}, nil
+}
+
+// RestoreContent selects again the file revision a published revision froze
+// for the resource. The revision row is read FOR SHARE so it can't be purged
+// mid-restore; resource file revisions are never purged while available.
+func (s SQLExamResourceStore) RestoreContent(
+	ctx context.Context,
+	input *store.ExamResourceContentRestore,
+	command *store.CommandIdempotency,
+) (*store.ExamResourceCommandResult, error) {
+	if input == nil ||
+		command == nil ||
+		!input.ExamID.IsValid() ||
+		!input.ActorUserID.IsValid() ||
+		!input.ResourceID.IsValid() ||
+		!input.FromRevisionID.IsValid() ||
+		input.ExpectedDraftRevision < 1 ||
+		input.ChangedAt.IsZero() ||
+		!input.AuditEventID.IsValid() ||
+		input.AuditAt.IsZero() {
+		return nil, store.NewErrInvalidInput("exam_resource", "content_restore", nil)
+	}
+
+	result, err := runIdempotentMutation(ctx, s.SQLStore, "exam resource content restore", idempotentMutation[*store.ExamResourceRecord]{
+		command:      command,
+		auditEventID: input.AuditEventID,
+		execute: func(ctx context.Context, tx *sqlxTxWrapper) (*store.ExamResourceRecord, error) {
+			if err := lockExamResourceDraft(
+				ctx,
+				tx,
+				input.ExamID,
+				input.ActorUserID,
+				input.ManagerOverride,
+				input.ExpectedDraftRevision,
+			); err != nil {
+				return nil, err
+			}
+
+			current, err := getExamResourceRecord(ctx, tx, input.ExamID, input.ResourceID)
+			if err != nil {
+				return nil, err
+			}
+
+			var frozen struct {
+				FileEntryID    string `db:"file_entry_id"`
+				FileRevisionID string `db:"file_revision_id"`
+				SizeBytes      int64  `db:"size_bytes"`
+			}
+			if err = tx.Get(ctx, &frozen, `SELECT file_entry_id, file_revision_id, size_bytes
+				FROM exam_revision_resources
+				WHERE exam_id = ?
+					AND exam_revision_id = ?
+					AND resource_id = ?
+				FOR SHARE`,
+				input.ExamID.String(), input.FromRevisionID.String(), input.ResourceID.String(),
+			); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return nil, store.NewErrConflict("exam_resource", "exam_resource_not_in_revision", nil)
+				}
+				return nil, fmt.Errorf("read the revision's exam resource: %w", err)
+			}
+			if frozen.FileEntryID != current.Resource.FileEntryID.String() {
+				return nil, store.NewErrConflict("exam_resource", "exam_resource_changed", nil)
+			}
+			if frozen.FileRevisionID == current.Resource.SelectedFileRevisionID.String() {
+				return nil, store.NewErrConflict("exam_resource", "exam_resource_no_changes", nil)
+			}
+
+			capacity, err := currentExamCapacityPolicy(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
+			if frozen.SizeBytes > capacity.ResourceMaximumBytes {
+				return nil, store.NewErrConflict("exam_resource", "exam_resource_limit", nil)
+			}
+
+			updated, err := tx.Exec(
+				ctx,
+				`UPDATE exam_resources
+				SET selected_file_revision_id = ?, updated_at = GREATEST(updated_at, ?), updated_by_user_id = ?
+				WHERE exam_id = ?
+					AND id = ?
+					AND archived_at IS NULL`,
+				frozen.FileRevisionID,
+				input.ChangedAt,
+				input.ActorUserID.String(),
+				input.ExamID.String(),
+				input.ResourceID.String(),
+			)
+			if err != nil {
+				return nil, err
+			}
+			if err = requireExamResourceAffected(updated, 1, "exam_resource_changed"); err != nil {
+				return nil, err
+			}
+			if err = advanceExamResourceDraft(ctx, tx, input.ExamID, input.ActorUserID, input.ExpectedDraftRevision, input.ChangedAt); err != nil {
+				return nil, err
+			}
+
+			data, err := model.EncodeAuditData(map[string]any{
+				"exam_id":                   input.ExamID.String(),
+				"exam_resource_id":          input.ResourceID.String(),
+				"from_revision_id":          input.FromRevisionID.String(),
+				"draft_revision":            input.ExpectedDraftRevision + 1,
+				"file_revision_id":          frozen.FileRevisionID,
+				"previous_file_revision_id": current.Resource.SelectedFileRevisionID.String(),
+			})
+			if err != nil {
+				return nil, err
+			}
 			if _, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", data, input.AuditAt); err != nil {
 				return nil, err
 			}
@@ -992,12 +1133,13 @@ func (s SQLExamResourceStore) Reorder(
 				result, err = tx.Exec(
 					ctx,
 					`UPDATE exam_resources
-					SET position = ?, updated_at = GREATEST(updated_at, ?)
+					SET position = ?, updated_at = GREATEST(updated_at, ?), updated_by_user_id = ?
 					WHERE exam_id = ?
 						AND id = ?
 						AND archived_at IS NULL`,
 					position,
 					input.ChangedAt,
+					input.ActorUserID.String(),
 					input.ExamID.String(),
 					id.String(),
 				)
@@ -1113,16 +1255,18 @@ func (s SQLExamResourceStore) Remove(
 			if err = removed.Archive(input.ChangedAt); err != nil {
 				return nil, err
 			}
+			removed.UpdatedByUserID = input.ActorUserID
 
 			result, err := tx.Exec(
 				ctx,
 				`UPDATE exam_resources
-				SET archived_at = ?, updated_at = ?
+				SET archived_at = ?, updated_at = ?, updated_by_user_id = ?
 				WHERE exam_id = ?
 					AND id = ?
 					AND archived_at IS NULL`,
 				removed.ArchivedAt.Time,
 				removed.UpdatedAt,
+				input.ActorUserID.String(),
 				input.ExamID.String(),
 				input.ResourceID.String(),
 			)
@@ -1155,11 +1299,12 @@ func (s SQLExamResourceStore) Remove(
 			result, err = tx.Exec(
 				ctx,
 				`UPDATE exam_resources
-				SET position = position-101, updated_at = GREATEST(updated_at, ?)
+				SET position = position-101, updated_at = GREATEST(updated_at, ?), updated_by_user_id = ?
 				WHERE exam_id = ?
 					AND archived_at IS NULL
 					AND position > ?`,
 				input.ChangedAt,
+				input.ActorUserID.String(),
 				input.ExamID.String(),
 				100+current.Resource.Position,
 			)

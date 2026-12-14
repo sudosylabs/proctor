@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -474,4 +475,36 @@ func TestIntegrityReviewHTTPReadsSealedPreviewUsage(t *testing.T) {
 		Port: 5173, Connections: 2, BytesIn: 42, BytesOut: 314,
 		FirstUsedAt: model.FormatRFC3339(reviewFixtureTime), LastUsedAt: model.FormatRFC3339(reviewFixtureTime.Add(time.Second)),
 	}}}, usage)
+}
+
+func TestIntegrityReviewHTTPExportsTheWholeTranscriptAsAPrivateDownload(t *testing.T) {
+	t.Parallel()
+	path := func(f *reviewFixture) string {
+		return "/api/v1/submissions/" + f.submission.ID.String() + "/assistant-transcript/export"
+	}
+
+	reviewOnly := slices.DeleteFunc(slices.Clone(reviewActions), func(action model.Action) bool {
+		return action == model.ActionExamRecordsExport || action == model.ActionExamRecordsExportOverride
+	})
+	reviewer := newReviewFixture(t, reviewOnly...)
+	response := httptest.NewRecorder()
+	reviewer.api(t).ServeHTTP(response, reviewer.request(t, http.MethodGet, path(reviewer), "credential"))
+	require.NotEqual(t, http.StatusOK, response.Code, "review access alone exported the transcript: %s", response.Body.String())
+	require.Empty(t, reviewer.transcripts.queries, "the transcript was read before the export was authorized")
+
+	f := newReviewFixture(t)
+	response = httptest.NewRecorder()
+	f.api(t).ServeHTTP(response, f.request(t, http.MethodGet, path(f), "credential"))
+	require.Equal(t, http.StatusOK, response.Code, "body=%s", response.Body.String())
+	require.Equal(t, "private, no-store", response.Header().Get("Cache-Control"))
+	require.Equal(t, `attachment; filename="assistant-transcript-`+f.submission.ID.String()+`.json"`, response.Header().Get("Content-Disposition"))
+	require.NotEmpty(t, f.transcripts.queries)
+	for _, query := range f.transcripts.queries {
+		require.Equal(t, f.submission.ID, query.ReviewSubmissionID)
+	}
+	var export submissionAssistantTranscriptExportResponse
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &export))
+	require.Equal(t, f.submission.ID.String(), export.SubmissionID)
+	require.Len(t, export.Records, 1)
+	require.EqualValues(t, 1, export.Inventory.Records)
 }

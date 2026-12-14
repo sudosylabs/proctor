@@ -37,6 +37,7 @@ type starterWorkspaceRow struct {
 	CurrentObjectID sql.NullString `db:"current_object_id" json:"current_object_id"`
 	EntryCreatedAt  time.Time      `db:"entry_created_at" json:"entry_created_at"`
 	EntryUpdatedAt  time.Time      `db:"entry_updated_at" json:"entry_updated_at"`
+	EntryUpdatedBy  string         `db:"entry_updated_by_user_id" json:"entry_updated_by_user_id"`
 	EntryArchivedAt sql.NullTime   `db:"entry_archived_at" json:"entry_archived_at"`
 	ObjectID        sql.NullString `db:"object_id" json:"object_id"`
 	CreatedByUserID sql.NullString `db:"created_by_user_id" json:"created_by_user_id"`
@@ -96,7 +97,7 @@ func (row starterWorkspaceObjectRow) model() (*model.StarterWorkspaceObject, err
 
 const starterWorkspaceSelect = `SELECT e.id AS entry_id, e.exam_id, e.kind, e.path,
 		e.current_object_id, e.created_at AS entry_created_at, e.updated_at AS entry_updated_at,
-		e.archived_at AS entry_archived_at, o.id AS object_id, o.created_by_user_id,
+		e.updated_by_user_id AS entry_updated_by_user_id, e.archived_at AS entry_archived_at, o.id AS object_id, o.created_by_user_id,
 		o.created_at AS object_created_at, o.updated_at AS object_updated_at, o.expires_at, o.state,
 		o.content_version, o.media_type, o.size_bytes, o.sha256, o.reclaim_after, o.claim_token,
 		o.claimed_at
@@ -207,12 +208,97 @@ func (s SQLExamStarterWorkspaceStore) MoveEntry(
 	return s.runMutation(ctx, "move Starter Workspace entry", input, command, moveStarterWorkspaceEntry)
 }
 
+func (s SQLExamStarterWorkspaceStore) MoveEntries(
+	ctx context.Context,
+	input *store.ExamStarterWorkspaceMoves,
+	command *store.CommandIdempotency,
+) (*store.ExamStarterWorkspaceMovesResult, error) {
+	if input == nil ||
+		!input.ExamID.IsValid() ||
+		!input.ActorUserID.IsValid() ||
+		input.ExpectedDraftRevision < 1 ||
+		len(input.Moves) == 0 ||
+		len(input.Moves) > model.StarterWorkspaceMaximumEntries ||
+		input.ChangedAt.IsZero() ||
+		!input.AuditEventID.IsValid() ||
+		input.AuditAt.IsZero() {
+		return nil, store.NewErrInvalidInput("exam_starter_workspace", "moves", nil)
+	}
+	for _, move := range input.Moves {
+		if !move.EntryID.IsValid() {
+			return nil, store.NewErrInvalidInput("exam_starter_workspace", "moves", nil)
+		}
+	}
+	if command == nil {
+		return nil, store.NewErrInvalidInput("exam_starter_workspace", "idempotency", nil)
+	}
+
+	prepared := *input
+	prepared.ChangedAt = model.TimeUTC(prepared.ChangedAt)
+	result, err := runIdempotentMutation(ctx, s.SQLStore, "move Starter Workspace entries", idempotentMutation[*store.ExamStarterWorkspaceMovesResult]{
+		command:      command,
+		auditEventID: prepared.AuditEventID,
+		execute: func(ctx context.Context, tx *sqlxTxWrapper) (*store.ExamStarterWorkspaceMovesResult, error) {
+			return moveStarterWorkspaceEntries(ctx, tx, &prepared)
+		},
+		encode: func(value *store.ExamStarterWorkspaceMovesResult) ([]byte, error) {
+			return encodeOutcome(starterWorkspaceMovesOutcome{DraftRevision: value.DraftRevision})
+		},
+		decode: func(data []byte) (*store.ExamStarterWorkspaceMovesResult, error) {
+			var outcome starterWorkspaceMovesOutcome
+			if decodeErr := decodeOutcome(data, &outcome); decodeErr != nil {
+				return nil, decodeErr
+			}
+			if outcome.DraftRevision < 1 {
+				return nil, fmt.Errorf("invalid Starter Workspace moves outcome")
+			}
+			return &store.ExamStarterWorkspaceMovesResult{DraftRevision: outcome.DraftRevision}, nil
+		},
+		completeReplay: func(
+			ctx context.Context,
+			tx *sqlxTxWrapper,
+			value *store.ExamStarterWorkspaceMovesResult,
+			originalAuditID string,
+		) error {
+			encoded, encodeErr := model.EncodeAuditData(map[string]any{
+				"exam_id":                 prepared.ExamID.String(),
+				"draft_revision":          value.DraftRevision,
+				"idempotency_replayed":    true,
+				"original_audit_event_id": originalAuditID,
+			})
+			if encodeErr != nil {
+				return encodeErr
+			}
+
+			_, encodeErr = completeAuditEvent(ctx, tx, prepared.AuditEventID, model.AuditStatusSuccess, "", encoded, prepared.AuditAt)
+			return encodeErr
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	result.Value.Replayed = result.Replayed
+	return result.Value, nil
+}
+
 func (s SQLExamStarterWorkspaceStore) ReplaceFile(
 	ctx context.Context,
 	input *store.ExamStarterWorkspaceMutation,
 	command *store.CommandIdempotency,
 ) (*store.ExamStarterWorkspaceMutationResult, error) {
 	return s.runMutation(ctx, "replace Starter Workspace file", input, command, replaceStarterWorkspaceFile)
+}
+
+func (s SQLExamStarterWorkspaceStore) RestoreFile(
+	ctx context.Context,
+	input *store.ExamStarterWorkspaceMutation,
+	command *store.CommandIdempotency,
+) (*store.ExamStarterWorkspaceMutationResult, error) {
+	if input == nil || !input.FromRevisionID.IsValid() {
+		return nil, store.NewErrInvalidInput("exam_starter_workspace", "from_revision_id", nil)
+	}
+	return s.runMutation(ctx, "restore Starter Workspace file", input, command, restoreStarterWorkspaceFile)
 }
 
 func (s SQLExamStarterWorkspaceStore) RemoveEntry(
@@ -526,7 +612,7 @@ func createStarterWorkspaceDirectory(
 	if err != nil {
 		return nil, store.NewErrInvalidInput("exam_starter_workspace_entry", "value", nil).Wrap(err)
 	}
-	if err := insertStarterWorkspaceEntry(ctx, tx, entry); err != nil {
+	if err := insertStarterWorkspaceEntry(ctx, tx, entry, input.ActorUserID); err != nil {
 		return nil, err
 	}
 
@@ -565,7 +651,7 @@ func createStarterWorkspaceFile(
 	if err != nil {
 		return nil, store.NewErrInvalidInput("exam_starter_workspace_entry", "value", nil).Wrap(err)
 	}
-	if err := insertStarterWorkspaceEntry(ctx, tx, entry); err != nil {
+	if err := insertStarterWorkspaceEntry(ctx, tx, entry, input.ActorUserID); err != nil {
 		return nil, err
 	}
 
@@ -593,77 +679,16 @@ func moveStarterWorkspaceEntry(
 		return nil, err
 	}
 
-	index := -1
-	for i := range entries {
-		if entries[i].ID == input.EntryID {
-			index = i
-			break
-		}
+	before := starterWorkspacePaths(entries)
+	index, err := planStarterWorkspaceMove(entries, input.EntryID, input.Path)
+	if err != nil {
+		return nil, err
 	}
-
-	if index < 0 {
-		return nil, store.NewErrNotFound("exam_starter_workspace_entry", input.EntryID.String())
-	}
-
-	entry := entries[index]
-	if entry.Path == input.Path {
-		return nil, store.NewErrConflict("exam_starter_workspace_entry", "workspace_no_changes", nil)
-	}
-	if entry.Kind == model.StarterWorkspaceEntryDirectory && strings.HasPrefix(input.Path, entry.Path+"/") {
-		return nil, store.NewErrConflict("exam_starter_workspace_entry", "workspace_descendant_move", nil)
-	}
-	if err := ensureStarterWorkspaceParentFromEntries(entries, input.Path, entry.Path); err != nil {
+	if err = writeStarterWorkspacePaths(ctx, tx, input.ExamID, input.ActorUserID, input.ChangedAt, before, entries); err != nil {
 		return nil, err
 	}
 
-	newPaths := make(map[model.StarterWorkspaceEntryID]string)
-	occupied := make(map[string]model.StarterWorkspaceEntryID, len(entries))
-	for _, candidate := range entries {
-		occupied[candidate.Path] = candidate.ID
-	}
-
-	for _, candidate := range entries {
-		if candidate.ID != entry.ID && !strings.HasPrefix(candidate.Path, entry.Path+"/") {
-			continue
-		}
-
-		suffix := strings.TrimPrefix(candidate.Path, entry.Path)
-		target := input.Path + suffix
-		if _, err := model.NormalizeStarterWorkspacePath(target); err != nil {
-			return nil, store.NewErrConflict("exam_starter_workspace_entry", "workspace_path_limit", err)
-		}
-
-		newPaths[candidate.ID] = target
-	}
-
-	for movingID, target := range newPaths {
-		if occupiedID, exists := occupied[target]; exists {
-			if _, moving := newPaths[occupiedID]; !moving || occupiedID != movingID {
-				return nil, store.NewErrConflict("exam_starter_workspace_entry", "workspace_path_collision", nil)
-			}
-		}
-	}
-
-	at := input.ChangedAt
-	for movingID, target := range newPaths {
-		if _, err := tx.Exec(
-			ctx,
-			`UPDATE exam_starter_workspace_entries
-			SET path = ?, updated_at = ?
-			WHERE exam_id = ?
-				AND id = ?
-				AND archived_at IS NULL`,
-			target,
-			at,
-			input.ExamID.String(),
-			movingID.String(),
-		); err != nil {
-			return nil, translateStarterWorkspaceWriteError("move Starter Workspace entry", err)
-		}
-	}
-
-	entry.Path = input.Path
-	entry.UpdatedAt = at
+	entry := entries[index]
 	var object *model.StarterWorkspaceObject
 	if entry.Kind == model.StarterWorkspaceEntryFile {
 		item, getErr := getStarterWorkspaceItem(ctx, tx, input.ExamID, entry.ID)
@@ -675,6 +700,188 @@ func moveStarterWorkspaceEntry(
 	}
 
 	return completeStarterWorkspaceMutation(ctx, tx, input, &entry, object, "entry_moved", "")
+}
+
+func moveStarterWorkspaceEntries(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	input *store.ExamStarterWorkspaceMoves,
+) (*store.ExamStarterWorkspaceMovesResult, error) {
+	if _, err := lockStarterWorkspaceDraft(
+		ctx,
+		tx,
+		input.ExamID,
+		input.ActorUserID,
+		input.ManagerOverride,
+		input.ExpectedDraftRevision,
+	); err != nil {
+		return nil, err
+	}
+
+	entries, err := loadActiveStarterWorkspaceEntries(ctx, tx, input.ExamID, true)
+	if err != nil {
+		return nil, err
+	}
+
+	before := starterWorkspacePaths(entries)
+	for i, move := range input.Moves {
+		if _, err = planStarterWorkspaceMove(entries, move.EntryID, move.Path); err != nil {
+			return nil, &store.ErrExamStarterWorkspaceMove{Index: i, Err: err}
+		}
+	}
+	if err = writeStarterWorkspacePaths(ctx, tx, input.ExamID, input.ActorUserID, input.ChangedAt, before, entries); err != nil {
+		return nil, err
+	}
+
+	revision, err := advanceStarterWorkspaceDraft(ctx, tx, input.ExamID, input.ActorUserID, input.ChangedAt)
+	if err != nil {
+		return nil, err
+	}
+	encoded, err := model.EncodeAuditData(map[string]any{
+		"exam_id":        input.ExamID.String(),
+		"operation":      "entries_moved",
+		"moves":          len(input.Moves),
+		"draft_revision": revision,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", encoded, input.AuditAt); err != nil {
+		return nil, err
+	}
+
+	return &store.ExamStarterWorkspaceMovesResult{DraftRevision: revision}, nil
+}
+
+// planStarterWorkspaceMove moves one entry, and everything under a
+// directory, to path within entries, and returns the moved entry's index.
+// It writes nothing, so a batch can apply its moves in order against the tree
+// the earlier moves left.
+func planStarterWorkspaceMove(
+	entries []model.StarterWorkspaceEntry,
+	entryID model.StarterWorkspaceEntryID,
+	path string,
+) (int, error) {
+	index := -1
+	for i := range entries {
+		if entries[i].ID == entryID {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return -1, store.NewErrNotFound("exam_starter_workspace_entry", entryID.String())
+	}
+
+	entry := entries[index]
+	if entry.Path == path {
+		return -1, store.NewErrConflict("exam_starter_workspace_entry", "workspace_no_changes", nil)
+	}
+	if entry.Kind == model.StarterWorkspaceEntryDirectory && strings.HasPrefix(path, entry.Path+"/") {
+		return -1, store.NewErrConflict("exam_starter_workspace_entry", "workspace_descendant_move", nil)
+	}
+	if err := ensureStarterWorkspaceParentFromEntries(entries, path, entry.Path); err != nil {
+		return -1, err
+	}
+
+	occupied := make(map[string]model.StarterWorkspaceEntryID, len(entries))
+	for _, candidate := range entries {
+		occupied[candidate.Path] = candidate.ID
+	}
+
+	targets := make(map[int]string)
+	for i, candidate := range entries {
+		if candidate.ID != entry.ID && !strings.HasPrefix(candidate.Path, entry.Path+"/") {
+			continue
+		}
+
+		target := path + strings.TrimPrefix(candidate.Path, entry.Path)
+		if _, err := model.NormalizeStarterWorkspacePath(target); err != nil {
+			return -1, store.NewErrConflict("exam_starter_workspace_entry", "workspace_path_limit", err)
+		}
+		// Nothing moving can land on its own subtree, so any occupant of a
+		// target is an entry that stays.
+		if _, taken := occupied[target]; taken {
+			return -1, store.NewErrConflict("exam_starter_workspace_entry", "workspace_path_collision", nil)
+		}
+
+		targets[i] = target
+	}
+
+	for i, target := range targets {
+		entries[i].Path = target
+	}
+	return index, nil
+}
+
+func starterWorkspacePaths(entries []model.StarterWorkspaceEntry) []string {
+	paths := make([]string, len(entries))
+	for i := range entries {
+		paths[i] = entries[i].Path
+	}
+	return paths
+}
+
+// writeStarterWorkspacePaths saves every entry whose path differs from
+// before and stamps it as changed. The unique path index is checked per row,
+// so the moving rows first step aside to paths no real entry can have (a
+// leading "//" never survives normalization); a batch that swaps two paths
+// then lands without a false collision.
+func writeStarterWorkspacePaths(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	examID model.ExamID,
+	actorUserID model.UserID,
+	at time.Time,
+	before []string,
+	entries []model.StarterWorkspaceEntry,
+) error {
+	var ids, paths []string
+	for i := range entries {
+		if entries[i].Path == before[i] {
+			continue
+		}
+
+		entries[i].UpdatedAt = at
+		entries[i].UpdatedByUserID = actorUserID
+		ids = append(ids, entries[i].ID.String())
+		paths = append(paths, entries[i].Path)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+
+	if _, err := tx.Exec(
+		ctx,
+		`UPDATE exam_starter_workspace_entries
+		SET path = '//moving/' || id
+		WHERE exam_id = ?
+			AND id = ANY(?::text[])
+			AND archived_at IS NULL`,
+		examID.String(),
+		ids,
+	); err != nil {
+		return translateStarterWorkspaceWriteError("move Starter Workspace entries aside", err)
+	}
+
+	if _, err := tx.Exec(
+		ctx,
+		`UPDATE exam_starter_workspace_entries AS entry
+		SET path = moved.path, updated_at = ?, updated_by_user_id = ?
+		FROM unnest(?::text[], ?::text[]) AS moved(id, path)
+		WHERE entry.exam_id = ?
+			AND entry.id = moved.id
+			AND entry.archived_at IS NULL`,
+		at,
+		actorUserID.String(),
+		ids,
+		paths,
+		examID.String(),
+	); err != nil {
+		return translateStarterWorkspaceWriteError("move Starter Workspace entries", err)
+	}
+
+	return nil
 }
 
 func replaceStarterWorkspaceFile(
@@ -730,12 +937,13 @@ func replaceStarterWorkspaceFile(
 	if _, err = tx.Exec(
 		ctx,
 		`UPDATE exam_starter_workspace_entries
-		SET current_object_id = ?, updated_at = ?
+		SET current_object_id = ?, updated_at = ?, updated_by_user_id = ?
 		WHERE exam_id = ?
 			AND id = ?
 			AND archived_at IS NULL`,
 		object.ID.String(),
 		at,
+		input.ActorUserID.String(),
 		input.ExamID.String(),
 		input.EntryID.String(),
 	); err != nil {
@@ -744,7 +952,128 @@ func replaceStarterWorkspaceFile(
 
 	item.Entry.CurrentObjectID = object.ID
 	item.Entry.UpdatedAt = at
+	item.Entry.UpdatedByUserID = input.ActorUserID
 	return completeStarterWorkspaceMutation(ctx, tx, input, &item.Entry, object, "file_replaced", item.Object.ID)
+}
+
+// restoreStarterWorkspaceFile makes the object a revision froze for the entry
+// current again. The revision row is read FOR SHARE, so it can't be purged
+// mid-restore, and while it pins the object, cleanup can't have claimed it.
+func restoreStarterWorkspaceFile(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	input *store.ExamStarterWorkspaceMutation,
+) (*store.ExamStarterWorkspaceMutationResult, error) {
+	if _, err := lockStarterWorkspaceDraft(
+		ctx,
+		tx,
+		input.ExamID,
+		input.ActorUserID,
+		input.ManagerOverride,
+		input.ExpectedDraftRevision,
+	); err != nil {
+		return nil, err
+	}
+
+	item, err := getStarterWorkspaceItemForUpdate(ctx, tx, input.ExamID, input.EntryID)
+	if err != nil {
+		return nil, err
+	}
+	if item.Entry.Kind != model.StarterWorkspaceEntryFile || item.Object == nil {
+		return nil, store.NewErrConflict("exam_starter_workspace_entry", "workspace_entry_kind", nil)
+	}
+
+	var frozen struct {
+		Kind     string         `db:"kind"`
+		ObjectID sql.NullString `db:"object_id"`
+	}
+	if err = tx.Get(ctx, &frozen, `SELECT kind, object_id
+		FROM exam_revision_starter_workspace_entries
+		WHERE exam_id = ?
+			AND exam_revision_id = ?
+			AND entry_id = ?
+		FOR SHARE`,
+		input.ExamID.String(), input.FromRevisionID.String(), input.EntryID.String(),
+	); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, store.NewErrConflict("exam_starter_workspace_entry", "workspace_not_in_revision", nil)
+		}
+		return nil, fmt.Errorf("read the revision's Starter Workspace entry: %w", err)
+	}
+	if model.StarterWorkspaceEntryKind(frozen.Kind) != model.StarterWorkspaceEntryFile || !frozen.ObjectID.Valid {
+		return nil, store.NewErrConflict("exam_starter_workspace_entry", "workspace_entry_kind", nil)
+	}
+	if frozen.ObjectID.String == item.Object.ID.String() {
+		return nil, store.NewErrConflict("exam_starter_workspace_entry", "workspace_no_changes", nil)
+	}
+
+	var row starterWorkspaceObjectRow
+	if err = tx.Get(ctx, &row, `SELECT id, exam_id, created_by_user_id, created_at, updated_at, expires_at, state,
+			content_version, media_type, size_bytes, sha256, reclaim_after, claim_token, claimed_at
+		FROM exam_starter_workspace_objects
+		WHERE exam_id = ?
+			AND id = ?
+		FOR UPDATE`,
+		input.ExamID.String(), frozen.ObjectID.String,
+	); err != nil {
+		return nil, translateError("exam_starter_workspace_object", frozen.ObjectID.String, err)
+	}
+	if row.State != string(model.StarterWorkspaceObjectCurrent) && row.State != string(model.StarterWorkspaceObjectReclaimable) {
+		return nil, store.NewErrConflict("exam_starter_workspace_object", "workspace_object_state", nil)
+	}
+	if err = ensureStarterWorkspaceCapacity(ctx, tx, input.ExamID, 0, row.SizeBytes.Int64-item.Object.SizeBytes, row.SizeBytes.Int64); err != nil {
+		return nil, err
+	}
+
+	at := input.ChangedAt
+	if err = tx.Get(ctx, &row, `UPDATE exam_starter_workspace_objects
+		SET state = 'current', updated_at = GREATEST(updated_at, ?), reclaim_after = NULL,
+			retired_by_audit_event_id = NULL
+		WHERE id = ?
+		RETURNING id, exam_id, created_by_user_id, created_at, updated_at, expires_at, state,
+			content_version, media_type, size_bytes, sha256, reclaim_after, claim_token, claimed_at`,
+		at, frozen.ObjectID.String,
+	); err != nil {
+		return nil, fmt.Errorf("restore Starter Workspace object: %w", err)
+	}
+	object, err := row.model()
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err = tx.Exec(
+		ctx,
+		`UPDATE exam_starter_workspace_objects
+		SET state = 'reclaimable', updated_at = ?, reclaim_after = ?
+		WHERE id = ?
+			AND state = 'current'`,
+		at,
+		at.Add(model.StarterWorkspaceReclaimSafetyWindow),
+		item.Object.ID.String(),
+	); err != nil {
+		return nil, fmt.Errorf("retire prior Starter Workspace object: %w", err)
+	}
+
+	if _, err = tx.Exec(
+		ctx,
+		`UPDATE exam_starter_workspace_entries
+		SET current_object_id = ?, updated_at = ?, updated_by_user_id = ?
+		WHERE exam_id = ?
+			AND id = ?
+			AND archived_at IS NULL`,
+		object.ID.String(),
+		at,
+		input.ActorUserID.String(),
+		input.ExamID.String(),
+		input.EntryID.String(),
+	); err != nil {
+		return nil, translateStarterWorkspaceWriteError("restore Starter Workspace file", err)
+	}
+
+	item.Entry.CurrentObjectID = object.ID
+	item.Entry.UpdatedAt = at
+	item.Entry.UpdatedByUserID = input.ActorUserID
+	return completeStarterWorkspaceMutation(ctx, tx, input, &item.Entry, object, "file_restored", item.Object.ID)
 }
 
 func removeStarterWorkspaceEntry(
@@ -821,12 +1150,13 @@ func removeStarterWorkspaceEntry(
 		if _, err = tx.Exec(
 			ctx,
 			`UPDATE exam_starter_workspace_entries
-			SET archived_at = ?, updated_at = ?
+			SET archived_at = ?, updated_at = ?, updated_by_user_id = ?
 			WHERE exam_id = ?
 				AND archived_at IS NULL
 				AND (path = ? OR path LIKE ? ESCAPE '!')`,
 			at,
 			at,
+			input.ActorUserID.String(),
 			input.ExamID.String(),
 			item.Entry.Path,
 			escapeLike(item.Entry.Path)+"/%",
@@ -837,12 +1167,13 @@ func removeStarterWorkspaceEntry(
 		if _, err = tx.Exec(
 			ctx,
 			`UPDATE exam_starter_workspace_entries
-			SET archived_at = ?, updated_at = ?
+			SET archived_at = ?, updated_at = ?, updated_by_user_id = ?
 			WHERE exam_id = ?
 				AND id = ?
 				AND archived_at IS NULL`,
 			at,
 			at,
+			input.ActorUserID.String(),
 			input.ExamID.String(),
 			input.EntryID.String(),
 		); err != nil {
@@ -869,6 +1200,7 @@ func removeStarterWorkspaceEntry(
 
 	item.Entry.ArchivedAt = model.OptionalTimeFrom(at)
 	item.Entry.UpdatedAt = at
+	item.Entry.UpdatedByUserID = input.ActorUserID
 	return completeStarterWorkspaceMutation(ctx, tx, input, &item.Entry, item.Object, "entry_removed", reclaimID)
 }
 
@@ -1077,13 +1409,15 @@ func consumeStarterWorkspaceObject(
 	return object, nil
 }
 
-func insertStarterWorkspaceEntry(ctx context.Context, tx *sqlxTxWrapper, entry *model.StarterWorkspaceEntry) error {
+// insertStarterWorkspaceEntry records by as the entry's editor.
+func insertStarterWorkspaceEntry(ctx context.Context, tx *sqlxTxWrapper, entry *model.StarterWorkspaceEntry, by model.UserID) error {
+	entry.UpdatedByUserID = by
 	_, err := tx.Exec(
 		ctx,
 		`INSERT INTO exam_starter_workspace_entries (
-			id, exam_id, kind, path, current_object_id, created_at, updated_at
+			id, exam_id, kind, path, current_object_id, created_at, updated_at, updated_by_user_id
 		)
-		VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?)`,
+		VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?)`,
 		entry.ID.String(),
 		entry.ExamID.String(),
 		string(entry.Kind),
@@ -1091,6 +1425,7 @@ func insertStarterWorkspaceEntry(ctx context.Context, tx *sqlxTxWrapper, entry *
 		entry.CurrentObjectID.String(),
 		entry.CreatedAt,
 		entry.UpdatedAt,
+		by.String(),
 	)
 	if err != nil {
 		return translateStarterWorkspaceWriteError("create Starter Workspace entry", err)
@@ -1108,19 +1443,9 @@ func completeStarterWorkspaceMutation(
 	operation string,
 	reclaimable model.StarterWorkspaceObjectID,
 ) (*store.ExamStarterWorkspaceMutationResult, error) {
-	var revision int64
-	if err := tx.Get(
-		ctx,
-		&revision,
-		`UPDATE exam_drafts
-		SET revision = revision + 1, updated_at = ?, updated_by_user_id = ?
-		WHERE exam_id = ?
-		RETURNING revision`,
-		input.ChangedAt,
-		input.ActorUserID.String(),
-		input.ExamID.String(),
-	); err != nil {
-		return nil, fmt.Errorf("advance Starter Workspace Draft revision: %w", err)
+	revision, err := advanceStarterWorkspaceDraft(ctx, tx, input.ExamID, input.ActorUserID, input.ChangedAt)
+	if err != nil {
+		return nil, err
 	}
 
 	encoded, err := model.EncodeAuditData(map[string]any{
@@ -1144,13 +1469,37 @@ func completeStarterWorkspaceMutation(
 	}, nil
 }
 
+func advanceStarterWorkspaceDraft(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	examID model.ExamID,
+	actorUserID model.UserID,
+	at time.Time,
+) (int64, error) {
+	var revision int64
+	if err := tx.Get(
+		ctx,
+		&revision,
+		`UPDATE exam_drafts
+		SET revision = revision + 1, updated_at = ?, updated_by_user_id = ?
+		WHERE exam_id = ?
+		RETURNING revision`,
+		at,
+		actorUserID.String(),
+		examID.String(),
+	); err != nil {
+		return 0, fmt.Errorf("advance Starter Workspace Draft revision: %w", err)
+	}
+	return revision, nil
+}
+
 func loadActiveStarterWorkspaceEntries(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	examID model.ExamID,
 	lock bool,
 ) ([]model.StarterWorkspaceEntry, error) {
-	query := `SELECT id, exam_id, kind, path, current_object_id, created_at, updated_at, archived_at
+	query := `SELECT id, exam_id, kind, path, current_object_id, created_at, updated_at, updated_by_user_id, archived_at
 		FROM exam_starter_workspace_entries
 		WHERE exam_id = ?
 			AND archived_at IS NULL
@@ -1167,6 +1516,7 @@ func loadActiveStarterWorkspaceEntries(
 		CurrentObjectID sql.NullString `db:"current_object_id"`
 		CreatedAt       time.Time      `db:"created_at"`
 		UpdatedAt       time.Time      `db:"updated_at"`
+		UpdatedByUserID string         `db:"updated_by_user_id"`
 		ArchivedAt      sql.NullTime   `db:"archived_at"`
 	}
 	if err := tx.Select(ctx, &rows, query, examID.String()); err != nil {
@@ -1186,6 +1536,7 @@ func loadActiveStarterWorkspaceEntries(
 			CurrentObjectID: model.StarterWorkspaceObjectID(row.CurrentObjectID.String),
 			CreatedAt:       model.TimeUTC(row.CreatedAt),
 			UpdatedAt:       model.TimeUTC(row.UpdatedAt),
+			UpdatedByUserID: model.UserID(row.UpdatedByUserID),
 			ArchivedAt:      optionalTime(row.ArchivedAt),
 		}
 		if err := entry.Validate(); err != nil {
@@ -1265,6 +1616,7 @@ func (row starterWorkspaceRow) item() (*store.ExamStarterWorkspaceItem, error) {
 		CurrentObjectID: model.StarterWorkspaceObjectID(row.CurrentObjectID.String),
 		CreatedAt:       model.TimeUTC(row.EntryCreatedAt),
 		UpdatedAt:       model.TimeUTC(row.EntryUpdatedAt),
+		UpdatedByUserID: model.UserID(row.EntryUpdatedBy),
 		ArchivedAt:      optionalTime(row.EntryArchivedAt),
 	}
 	if err := entry.Validate(); err != nil {
@@ -1389,6 +1741,13 @@ func optionalTime(value sql.NullTime) model.OptionalTime {
 
 var _ store.ExamStarterWorkspaceStore = (*SQLExamStarterWorkspaceStore)(nil)
 
+// starterWorkspaceMovesOutcome is the persisted outcome of a batch move.
+type starterWorkspaceMovesOutcome struct {
+	DraftRevision int64 `json:"draft_revision"`
+}
+
+func (starterWorkspaceMovesOutcome) outcomeDocument() {}
+
 // starterWorkspaceMutationOutcome is the persisted outcome of a starter
 // workspace mutation.
 type starterWorkspaceMutationOutcome struct {
@@ -1408,6 +1767,7 @@ type starterWorkspaceEntryDocument struct {
 	CurrentObjectID model.StarterWorkspaceObjectID  `json:"current_object_id,omitempty"`
 	CreatedAt       time.Time                       `json:"created_at"`
 	UpdatedAt       time.Time                       `json:"updated_at"`
+	UpdatedByUserID model.UserID                    `json:"updated_by_user_id"`
 	ArchivedAt      model.OptionalTime              `json:"archived_at"`
 }
 
@@ -1439,6 +1799,7 @@ func newStarterWorkspaceMutationOutcome(value *store.ExamStarterWorkspaceMutatio
 			CurrentObjectID: entry.CurrentObjectID,
 			CreatedAt:       entry.CreatedAt,
 			UpdatedAt:       entry.UpdatedAt,
+			UpdatedByUserID: entry.UpdatedByUserID,
 			ArchivedAt:      entry.ArchivedAt,
 		}
 	}
@@ -1476,6 +1837,7 @@ func (o starterWorkspaceMutationOutcome) result() *store.ExamStarterWorkspaceMut
 			CurrentObjectID: entry.CurrentObjectID,
 			CreatedAt:       entry.CreatedAt,
 			UpdatedAt:       entry.UpdatedAt,
+			UpdatedByUserID: entry.UpdatedByUserID,
 			ArchivedAt:      entry.ArchivedAt,
 		}
 	}

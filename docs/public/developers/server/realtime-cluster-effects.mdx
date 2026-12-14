@@ -83,7 +83,8 @@ The fan-out rules live beside the events they publish:
 - `PublishSittingBoardChanged`, in the same file, emits one Exam-and-Sitting
   selector for authorized managers.
 - `publishArchivedExamSittings` in `server/app/exam/effects.go` pages through
-  the Sittings of an archived Exam and invalidates both views.
+  the Sittings of an Exam that was archived or unarchived, and invalidates both
+  views.
 
 Each Exam area calls these from its own `effects.go`, after the use case
 commits.

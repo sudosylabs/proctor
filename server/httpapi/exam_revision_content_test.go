@@ -81,4 +81,12 @@ func TestExamRevisionContentHTTPReadsTheFrozenRevision(t *testing.T) {
 	starter := get("/starter-workspace/files/" + file.EntryID.String() + "/content")
 	require.Equal(t, http.StatusOK, starter.Code, "body = %s", starter.Body.String())
 	require.Equal(t, "package main", starter.Body.String())
+
+	resourceArchive := get("/resources/archive")
+	require.Equal(t, http.StatusOK, resourceArchive.Code, "body = %s", resourceArchive.Body.String())
+	require.Equal(t, map[string]string{"01 Reference.txt": "reference"}, readZip(t, resourceArchive.Body.Bytes()))
+	starterArchive := get("/starter-workspace/archive")
+	require.Equal(t, http.StatusOK, starterArchive.Code, "body = %s", starterArchive.Body.String())
+	require.Equal(t, map[string]string{"main.go": "package main"}, readZip(t, starterArchive.Body.Bytes()))
+	require.Equal(t, http.StatusBadRequest, get("/starter-workspace/archive?path=main.go").Code, "a file is not a directory to archive")
 }

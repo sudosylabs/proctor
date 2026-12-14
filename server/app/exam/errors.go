@@ -22,6 +22,7 @@ var publicFailures = apperror.Concealment{
 var examStoreErrors = apperror.StoreTable{
 	Constraints: map[string]apperror.Code{
 		"exam_archived":                   "exam.archived",
+		"exam_active":                     "exam.active",
 		"exam_draft_revision":             "exam.draft.revision_conflict",
 		"exam_revision":                   "exam.revision_conflict",
 		"exam_draft_no_changes":           "exam.draft.no_changes",

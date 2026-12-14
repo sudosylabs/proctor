@@ -219,12 +219,13 @@ type ExamManagerCommandResult struct {
 	Replayed bool
 }
 
+// ExamArchive archives or unarchives an exam at At.
 type ExamArchive struct {
 	ExamID           model.ExamID
 	ActorUserID      model.UserID
 	ManagerOverride  bool
 	ExpectedRevision int64
-	ArchivedAt       time.Time
+	At               time.Time
 	AuditEventID     model.AuditEventID
 	AuditAt          time.Time
 }
@@ -381,6 +382,9 @@ type ExamAuthoringStore interface {
 	// state, and records the archive time without deleting rows. Of concurrent
 	// new commands one commits and the rest get a conflict.
 	Archive(context.Context, *ExamArchive, *CommandIdempotency) (*ExamArchiveCommandResult, error)
+	// Unarchive is Archive's reverse: it rejects an exam that is not
+	// archived, then clears the archive time.
+	Unarchive(context.Context, *ExamArchive, *CommandIdempotency) (*ExamArchiveCommandResult, error)
 	// ListManagers orders by (GrantedAt, UserID) descending.
 	ListManagers(context.Context, ExamManagerListOptions) ([]ExamManagerSummary, error)
 	// AddManager, RemoveManager and TransferOwner lock the exam and recheck its

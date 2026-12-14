@@ -9,6 +9,7 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"io"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
@@ -70,4 +71,41 @@ func (s *Service) OpenExamResource(
 		return Opened{}, apperror.New("exam.resource.unavailable").Wrap(err)
 	}
 	return Opened{Record: *record, Body: body}, nil
+}
+
+// Archive is every draft resource, read once to send as a single download.
+// Records are in position order.
+type Archive struct {
+	Records []store.ExamResourceRecord
+	content FileContent
+}
+
+// Open opens a listed resource's selected content. The archive was authorized
+// when it was read, so Open checks nothing again; file revisions are never
+// purged while a draft or revision can select them.
+func (a Archive) Open(ctx context.Context, record store.ExamResourceRecord) (io.ReadCloser, error) {
+	if record.Resource == nil || record.Rendition == nil {
+		return nil, errors.New("Exam Resource archive record has no content")
+	}
+	return a.content.OpenExamResource(ctx, record.Resource.SelectedFileRevisionID, record.Rendition.ID)
+}
+
+// ArchiveExamResources reads every draft resource for one download, with the
+// permission that reading each resource needs.
+func (s *Service) ArchiveExamResources(
+	ctx context.Context,
+	inv invocation.Invocation,
+	examID model.ExamID,
+) (_ Archive, resultErr error) {
+	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	records, err := s.ListExamResources(ctx, inv, examID)
+	if err != nil {
+		return Archive{}, err
+	}
+	for _, record := range records {
+		if record.Resource == nil || record.Rendition == nil {
+			return Archive{}, apperror.New("exam.resource.unavailable").Wrap(errors.New("Exam Resource Store listed a resource without content"))
+		}
+	}
+	return Archive{Records: records, content: s.content}, nil
 }

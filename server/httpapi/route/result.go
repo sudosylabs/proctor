@@ -75,8 +75,11 @@ type ProtocolResult struct {
 	// bytes from rangeStart of a representation of rangeTotal bytes.
 	rangeStart int64
 	rangeTotal int64
-	jsonBody   any
-	headers    http.Header
+	// streamBound is the most bytes a stream of unknown length may send; it
+	// sizes the write deadline.
+	streamBound int64
+	jsonBody    any
+	headers     http.Header
 }
 
 // Redirect answers 303 See Other to location.
@@ -89,6 +92,15 @@ func Redirect(location string) ProtocolResult {
 // closes body.
 func BinaryDownload(body io.ReadCloser, contentLength int64) ProtocolResult {
 	return ProtocolResult{kind: ProtocolBinaryDownload, status: http.StatusOK, body: body, contentLength: contentLength}
+}
+
+// StreamDownload streams body with status 200 when its length is unknown until
+// it ends, such as an archive built while it is sent. The kernel sends no
+// Content-Length, sizes the write deadline for bound bytes, and closes body. A
+// read error from body aborts the connection, so a client never takes a cut-
+// short body for a whole one.
+func StreamDownload(body io.ReadCloser, bound int64) ProtocolResult {
+	return ProtocolResult{kind: ProtocolBinaryDownload, status: http.StatusOK, body: body, contentLength: -1, streamBound: bound}
 }
 
 // PartialDownload streams length bytes of body, the bytes from start of a
@@ -299,7 +311,8 @@ func validateProtocolResult(expected ProtocolKind, result ProtocolResult) error 
 				result.rangeStart+result.contentLength > result.rangeTotal {
 				return errors.New("partial binary result is invalid")
 			}
-		} else if result.status != http.StatusOK || result.body == nil || result.contentLength < 0 {
+		} else if result.status != http.StatusOK || result.body == nil ||
+			result.contentLength < 0 && (result.contentLength != -1 || result.streamBound < 1) {
 			return errors.New("binary protocol result is invalid")
 		}
 	case ProtocolStreamingUpload:

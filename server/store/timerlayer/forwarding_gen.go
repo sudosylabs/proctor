@@ -347,6 +347,7 @@ const (
 	methodMarkRead                                 methodName = "mark_read"
 	methodMarkResourceStageReady                   methodName = "mark_resource_stage_ready"
 	methodMatchVisibility                          methodName = "match_visibility"
+	methodMoveEntries                              methodName = "move_entries"
 	methodMoveEntry                                methodName = "move_entry"
 	methodNames                                    methodName = "names"
 	methodNativeDeliveryReceipt                    methodName = "native_delivery_receipt"
@@ -463,6 +464,8 @@ const (
 	methodResolveSealTarget                        methodName = "resolve_seal_target"
 	methodResolveSecurityPreflightSitting          methodName = "resolve_security_preflight_sitting"
 	methodResolveWorkspacePath                     methodName = "resolve_workspace_path"
+	methodRestoreContent                           methodName = "restore_content"
+	methodRestoreFile                              methodName = "restore_file"
 	methodResume                                   methodName = "resume"
 	methodRetire                                   methodName = "retire"
 	methodRetry                                    methodName = "retry"
@@ -510,6 +513,7 @@ const (
 	methodTally                                    methodName = "tally"
 	methodTopologyRevision                         methodName = "topology_revision"
 	methodTransferOwner                            methodName = "transfer_owner"
+	methodUnarchive                                methodName = "unarchive"
 	methodUnlink                                   methodName = "unlink"
 	methodUpdate                                   methodName = "update"
 	methodUpdateActivity                           methodName = "update_activity"
@@ -2227,6 +2231,12 @@ func (s *timedExamAuthoringStore) Archive(arg0 context.Context, arg1 *store.Exam
 	})
 }
 
+func (s *timedExamAuthoringStore) Unarchive(arg0 context.Context, arg1 *store.ExamArchive, arg2 *store.CommandIdempotency) (*store.ExamArchiveCommandResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUnarchive), func(callCtx context.Context) (*store.ExamArchiveCommandResult, error) {
+		return s.next.Unarchive(callCtx, arg1, arg2)
+	})
+}
+
 func (s *timedExamAuthoringStore) ListManagers(arg0 context.Context, arg1 store.ExamManagerListOptions) ([]store.ExamManagerSummary, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodListManagers), func(callCtx context.Context) ([]store.ExamManagerSummary, error) {
 		return s.next.ListManagers(callCtx, arg1)
@@ -3319,6 +3329,12 @@ func (s *timedExamResourceStore) UpdateMetadata(arg0 context.Context, arg1 *stor
 	})
 }
 
+func (s *timedExamResourceStore) RestoreContent(arg0 context.Context, arg1 *store.ExamResourceContentRestore, arg2 *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodRestoreContent), func(callCtx context.Context) (*store.ExamResourceCommandResult, error) {
+		return s.next.RestoreContent(callCtx, arg1, arg2)
+	})
+}
+
 func (s *timedExamResourceStore) Reorder(arg0 context.Context, arg1 *store.ExamResourceReorder, arg2 *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodReorder), func(callCtx context.Context) (*store.ExamResourceCommandResult, error) {
 		return s.next.Reorder(callCtx, arg1, arg2)
@@ -3385,9 +3401,21 @@ func (s *timedExamStarterWorkspaceStore) MoveEntry(arg0 context.Context, arg1 *s
 	})
 }
 
+func (s *timedExamStarterWorkspaceStore) MoveEntries(arg0 context.Context, arg1 *store.ExamStarterWorkspaceMoves, arg2 *store.CommandIdempotency) (*store.ExamStarterWorkspaceMovesResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamStarterWorkspace, methodMoveEntries), func(callCtx context.Context) (*store.ExamStarterWorkspaceMovesResult, error) {
+		return s.next.MoveEntries(callCtx, arg1, arg2)
+	})
+}
+
 func (s *timedExamStarterWorkspaceStore) ReplaceFile(arg0 context.Context, arg1 *store.ExamStarterWorkspaceMutation, arg2 *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamStarterWorkspace, methodReplaceFile), func(callCtx context.Context) (*store.ExamStarterWorkspaceMutationResult, error) {
 		return s.next.ReplaceFile(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedExamStarterWorkspaceStore) RestoreFile(arg0 context.Context, arg1 *store.ExamStarterWorkspaceMutation, arg2 *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamStarterWorkspace, methodRestoreFile), func(callCtx context.Context) (*store.ExamStarterWorkspaceMutationResult, error) {
+		return s.next.RestoreFile(callCtx, arg1, arg2)
 	})
 }
 

@@ -65,6 +65,7 @@ ExamAuthoringStore.List                                    always
 ExamAuthoringStore.Count                                   always
 ExamAuthoringStore.CountExamActions                        always
 ExamAuthoringStore.Archive                                 command
+ExamAuthoringStore.Unarchive                               command
 ExamAuthoringStore.Access                                  always
 ExamAuthoringStore.Get                                     always
 ExamAuthoringStore.Resolve                                 always
@@ -129,6 +130,7 @@ ExamResourceStore.List                                     always
 ExamResourceStore.Get                                      always
 ExamResourceStore.FinalizeUpload                           command
 ExamResourceStore.UpdateMetadata                           command
+ExamResourceStore.RestoreContent                           command
 ExamResourceStore.Reorder                                  command
 ExamResourceStore.Remove                                   command
 
@@ -137,7 +139,9 @@ ExamStarterWorkspaceStore.GetFile                          always
 ExamStarterWorkspaceStore.CreateDirectory                  command
 ExamStarterWorkspaceStore.CreateFile                       command
 ExamStarterWorkspaceStore.MoveEntry                        command
+ExamStarterWorkspaceStore.MoveEntries                       command
 ExamStarterWorkspaceStore.ReplaceFile                      command
+ExamStarterWorkspaceStore.RestoreFile                      command
 ExamStarterWorkspaceStore.RemoveEntry                      command
 
 ClassStore.Get                                             always

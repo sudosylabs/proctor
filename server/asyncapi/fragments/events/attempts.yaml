@@ -847,7 +847,7 @@ components:
       title: Help request answered
       summary: A manager answered a help request.
       description: >-
-        A manager acknowledged or disregarded a help request, so every manager's notice of it clears. It does not say which manager answered. Delivered to connections that subscribe to exam.sitting.view on the exam sitting.
+        A manager acknowledged or disregarded a help request, so every manager's notice of it clears and shows who answered. Delivered to connections that subscribe to exam.sitting.view on the exam sitting.
       tags:
         - name: event
         - name: Attempts
@@ -888,6 +888,7 @@ components:
               state: acknowledged
               requested_at: '2026-08-01T09:30:00Z'
               answered_at: '2026-08-01T09:31:00Z'
+              answered_by_user_id: kpous3h9nfemqtwz47ydgjcx1i
     exam_attempt_help_answered_for_candidate:
       name: exam_attempt_help_answered
       title: Help request answered, for the candidate

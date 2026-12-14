@@ -1395,6 +1395,7 @@ components:
         - environment_profile.name_in_use
         - environment_profile.not_found
         - environment_profile.unavailable
+        - exam.active
         - exam.archived
         - exam.assistant.disabled
         - exam.assistant.profile_unusable
@@ -1509,6 +1510,7 @@ components:
         - exam.resource.limit
         - exam.resource.no_changes
         - exam.resource.not_found
+        - exam.resource.not_in_revision
         - exam.resource.order_invalid
         - exam.resource.revision_conflict
         - exam.resource.unavailable
@@ -1562,6 +1564,7 @@ components:
         - exam.starter_workspace.move_conflict
         - exam.starter_workspace.no_changes
         - exam.starter_workspace.not_found
+        - exam.starter_workspace.not_in_revision
         - exam.starter_workspace.object_conflict
         - exam.starter_workspace.parent_not_found
         - exam.starter_workspace.path_conflict

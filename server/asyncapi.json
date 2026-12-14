@@ -218,6 +218,9 @@
         "exam_student_result_released_for_candidate": {
           "$ref": "#/components/messages/exam_student_result_released_for_candidate"
         },
+        "exam_unarchived": {
+          "$ref": "#/components/messages/exam_unarchived"
+        },
         "hello": {
           "$ref": "#/components/messages/hello"
         },
@@ -2698,7 +2701,7 @@
         "title": "Focus Loss warning"
       },
       "exam_attempt_help_answered": {
-        "description": "A manager acknowledged or disregarded a help request, so every manager's notice of it clears. It does not say which manager answered. Delivered to connections that subscribe to exam.sitting.view on the exam sitting.",
+        "description": "A manager acknowledged or disregarded a help request, so every manager's notice of it clears and shows who answered. Delivered to connections that subscribe to exam.sitting.view on the exam sitting.",
         "examples": [
           {
             "name": "example",
@@ -2706,6 +2709,7 @@
               "action": "exam.sitting.view",
               "data": {
                 "answered_at": "2026-08-01T09:31:00Z",
+                "answered_by_user_id": "kpous3h9nfemqtwz47ydgjcx1i",
                 "candidate_user_id": "qtwz47ydgjcx1ia56br8kpous3",
                 "exam_attempt_id": "dgjcx1ia56br8kpous3h9nfemq",
                 "exam_id": "6br8h9nfemqtwz47ydgjcx1ia5",
@@ -4661,6 +4665,67 @@
           }
         ],
         "title": "Student Result released, for the candidate"
+      },
+      "exam_unarchived": {
+        "description": "The Exam was unarchived. Delivered to connections that subscribe to exam.view on the exam.",
+        "examples": [
+          {
+            "name": "example",
+            "payload": {
+              "action": "exam.view",
+              "data": {
+                "exam_id": "ia56br8kpous3h9nfemqtwz47y",
+                "exam_revision": 21
+              },
+              "event": "exam_unarchived",
+              "id": "9kpous3h9nfemqtwz47ydgjcx1",
+              "resource": {
+                "id": "ia56br8kpous3h9nfemqtwz47y",
+                "type": "exam"
+              },
+              "sequence": 44
+            }
+          }
+        ],
+        "name": "exam_unarchived",
+        "payload": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/event_frame"
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "exam.view",
+                  "type": "string"
+                },
+                "data": {
+                  "$ref": "#/components/schemas/exam_unarchived"
+                },
+                "event": {
+                  "const": "exam_unarchived",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "event",
+                "action",
+                "data"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "summary": "The Exam was returned to active use.",
+        "tags": [
+          {
+            "name": "event"
+          },
+          {
+            "name": "Exams"
+          }
+        ],
+        "title": "Exam unarchived"
       },
       "hello": {
         "description": "A fresh connection starts with hello at sequence 1. Keep connection_id and the last processed event sequence. Offer them as connection_id and sequence_number when reconnecting. On successful resume, process any missed events in sequence order before the new hello with resumed true. That hello uses the same connection_id and the next sequence. If resume fails, hello starts a new connection and resync_required follows.",
@@ -8280,10 +8345,14 @@
       },
       "exam_attempt_help_answered": {
         "additionalProperties": false,
-        "description": "A manager acknowledged or disregarded a help request. Sent to Sitting viewers so every manager's notice of the request clears. It does not say which manager answered.",
+        "description": "A manager acknowledged or disregarded a help request. Sent to Sitting viewers so every manager's notice of the request clears and shows who answered. The candidate's own event never names the manager.",
         "properties": {
           "answered_at": {
             "$ref": "#/components/schemas/instant"
+          },
+          "answered_by_user_id": {
+            "$ref": "#/components/schemas/id",
+            "description": "The manager who answered. The Sitting board names them."
           },
           "candidate_user_id": {
             "$ref": "#/components/schemas/id"
@@ -8326,7 +8395,8 @@
           "sequence",
           "state",
           "requested_at",
-          "answered_at"
+          "answered_at",
+          "answered_by_user_id"
         ],
         "title": "Help request answered",
         "type": "object"
@@ -9316,6 +9386,25 @@
           "changed_at"
         ],
         "title": "Student Result released, candidate copy",
+        "type": "object"
+      },
+      "exam_unarchived": {
+        "additionalProperties": false,
+        "description": "The Exam revision after it was returned to active use.",
+        "properties": {
+          "exam_id": {
+            "$ref": "#/components/schemas/id"
+          },
+          "exam_revision": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "exam_id",
+          "exam_revision"
+        ],
+        "title": "Exam unarchived",
         "type": "object"
       },
       "hello": {
@@ -10670,6 +10759,9 @@
         },
         {
           "$ref": "#/channels/websocket/messages/exam_archived"
+        },
+        {
+          "$ref": "#/channels/websocket/messages/exam_unarchived"
         },
         {
           "$ref": "#/channels/websocket/messages/exam_manager_changed"

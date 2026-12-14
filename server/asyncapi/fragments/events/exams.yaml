@@ -206,6 +206,44 @@ components:
               exam_id: ia56br8kpous3h9nfemqtwz47y
               exam_revision: 20
               archived_at: '2026-08-01T09:30:00Z'
+    exam_unarchived:
+      name: exam_unarchived
+      title: Exam unarchived
+      summary: The Exam was returned to active use.
+      description: The Exam was unarchived. Delivered to connections that subscribe to exam.view on the exam.
+      tags:
+        - name: event
+        - name: Exams
+      payload:
+        allOf:
+          - $ref: '../../../schemas/realtime/event_frame.json'
+          - type: object
+            required:
+              - event
+              - action
+              - data
+            properties:
+              event:
+                type: string
+                const: exam_unarchived
+              action:
+                type: string
+                const: exam.view
+              data:
+                $ref: '../../../schemas/realtime/exam_unarchived.json'
+      examples:
+        - name: example
+          payload:
+            id: '9kpous3h9nfemqtwz47ydgjcx1'
+            event: exam_unarchived
+            sequence: 44
+            action: exam.view
+            resource:
+              type: exam
+              id: ia56br8kpous3h9nfemqtwz47y
+            data:
+              exam_id: ia56br8kpous3h9nfemqtwz47y
+              exam_revision: 21
     exam_manager_changed:
       name: exam_manager_changed
       title: Exam Manager changed

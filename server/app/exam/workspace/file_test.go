@@ -17,6 +17,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -204,3 +205,25 @@ type fakeInvalidWorkspaceContentError struct{}
 func (fakeInvalidWorkspaceContentError) Error() string { return "invalid content" }
 
 func (fakeInvalidWorkspaceContentError) InvalidStarterWorkspaceContent() bool { return true }
+
+func TestRestoreFileAuditsAndAsksTheStoreForTheRevisionsContent(t *testing.T) {
+	t.Parallel()
+	f := newServiceFixture(t)
+	entryID, revisionID := model.NewStarterWorkspaceEntryID(), model.NewExamRevisionID()
+	result, err := f.service.RestoreExamStarterWorkspaceFile(context.Background(), f.inv, RestoreFileCommand{ExamID: f.examID,
+		EntryID: entryID, FromRevisionID: revisionID, ExpectedDraftRevision: 3, IdempotencyKey: "restore-key"})
+	require.NoError(t, err)
+	require.Equal(t, int64(4), result.DraftRevision)
+	mutation := f.persistence.mutation
+	require.NotNil(t, mutation)
+	require.Equal(t, entryID, mutation.EntryID)
+	require.Equal(t, revisionID, mutation.FromRevisionID)
+	require.Equal(t, int64(3), mutation.ExpectedDraftRevision)
+	require.True(t, mutation.ObjectID.IsZero(), "a restore uploads nothing")
+	require.True(t, mutation.AuditEventID.IsValid(), "the restore is audited")
+	require.Equal(t, idempotencyOperationRestoreFile, f.persistence.idempotency.Operation)
+
+	_, err = f.service.RestoreExamStarterWorkspaceFile(context.Background(), f.inv, RestoreFileCommand{ExamID: f.examID,
+		EntryID: entryID, ExpectedDraftRevision: 3, IdempotencyKey: "restore-key"})
+	require.True(t, apperror.Is(err, "exam.starter_workspace.invalid"), "a restore names its revision: %v", err)
+}

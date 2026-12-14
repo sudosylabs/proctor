@@ -164,6 +164,13 @@ func (f *fakeWorkspaceStore) ReplaceFile(_ context.Context, input *store.ExamSta
 	f.idempotency = command
 	return f.finish(input)
 }
+func (f *fakeWorkspaceStore) RestoreFile(_ context.Context, input *store.ExamStarterWorkspaceMutation, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
+	f.mutation, f.idempotency = input, command
+	object, _ := model.NewStagedStarterWorkspaceObject(model.NewStarterWorkspaceObjectID(), input.ExamID, input.ActorUserID, input.ChangedAt.Add(-time.Hour), input.ChangedAt)
+	_ = object.MarkCurrent(model.NewWorkspaceContentVersion(), "text/plain", 5, strings.Repeat("a", 64), input.ChangedAt.Add(-time.Hour))
+	entry, _ := model.NewStarterWorkspaceFile(input.EntryID, input.ExamID, "main.go", object.ID, input.ChangedAt)
+	return &store.ExamStarterWorkspaceMutationResult{Entry: entry, Object: object, DraftRevision: input.ExpectedDraftRevision + 1}, nil
+}
 func (f *fakeWorkspaceStore) RemoveEntry(_ context.Context, input *store.ExamStarterWorkspaceMutation, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
 	f.mutation, f.idempotency = input, command
 	entry, _ := model.NewStarterWorkspaceDirectory(input.EntryID, input.ExamID, "removed", input.ChangedAt)

@@ -463,6 +463,8 @@ const (
 	methodResolveSealTarget                        methodName = "resolve_seal_target"
 	methodResolveSecurityPreflightSitting          methodName = "resolve_security_preflight_sitting"
 	methodResolveWorkspacePath                     methodName = "resolve_workspace_path"
+	methodRestoreContent                           methodName = "restore_content"
+	methodRestoreFile                              methodName = "restore_file"
 	methodResume                                   methodName = "resume"
 	methodRetire                                   methodName = "retire"
 	methodRetry                                    methodName = "retry"
@@ -3326,6 +3328,12 @@ func (s *timedExamResourceStore) UpdateMetadata(arg0 context.Context, arg1 *stor
 	})
 }
 
+func (s *timedExamResourceStore) RestoreContent(arg0 context.Context, arg1 *store.ExamResourceContentRestore, arg2 *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodRestoreContent), func(callCtx context.Context) (*store.ExamResourceCommandResult, error) {
+		return s.next.RestoreContent(callCtx, arg1, arg2)
+	})
+}
+
 func (s *timedExamResourceStore) Reorder(arg0 context.Context, arg1 *store.ExamResourceReorder, arg2 *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodReorder), func(callCtx context.Context) (*store.ExamResourceCommandResult, error) {
 		return s.next.Reorder(callCtx, arg1, arg2)
@@ -3395,6 +3403,12 @@ func (s *timedExamStarterWorkspaceStore) MoveEntry(arg0 context.Context, arg1 *s
 func (s *timedExamStarterWorkspaceStore) ReplaceFile(arg0 context.Context, arg1 *store.ExamStarterWorkspaceMutation, arg2 *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamStarterWorkspace, methodReplaceFile), func(callCtx context.Context) (*store.ExamStarterWorkspaceMutationResult, error) {
 		return s.next.ReplaceFile(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedExamStarterWorkspaceStore) RestoreFile(arg0 context.Context, arg1 *store.ExamStarterWorkspaceMutation, arg2 *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamStarterWorkspace, methodRestoreFile), func(callCtx context.Context) (*store.ExamStarterWorkspaceMutationResult, error) {
+		return s.next.RestoreFile(callCtx, arg1, arg2)
 	})
 }
 

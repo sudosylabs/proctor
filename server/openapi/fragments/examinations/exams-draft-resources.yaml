@@ -200,6 +200,76 @@ paths:
           $ref: '#/components/responses/InternalError'
         "503":
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/exams/{exam_id}/draft/resources/{exam_resource_id}/restore:
+    parameters:
+      - $ref: '#/components/parameters/ExamID'
+      - $ref: '#/components/parameters/ExamResourceID'
+    post:
+      operationId: restoreExamDraftResourceContent
+      summary: Restore one Draft resource's file from a published revision
+      description: >-
+        Makes the Resource show the file that from_revision_id published for it, with nothing uploaded. The
+        display name, description and position stay as they are. The change is made only if expected_revision
+        still matches the Draft's current revision. A revision without this Resource fails with
+        exam.resource.not_in_revision, and one that already matches with exam.resource.no_changes. A Resource
+        removed from the Draft can't be restored.
+      tags:
+        - Examinations
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: required
+      x-proctor-error-codes:
+        - authorization.request.invalid
+        - authorization.unavailable
+        - audit.unavailable
+        - request.invalid
+        - resource.not_found
+        - exam.archived
+        - exam.draft.revision_conflict
+        - exam.resource.invalid
+        - exam.resource.conflict
+        - exam.resource.unavailable
+        - idempotency.key_required
+        - idempotency.key_invalid
+        - idempotency.conflict
+        - idempotency.in_progress
+        - exam.resource.no_changes
+        - exam.resource.not_in_revision
+        - exam.resource.limit
+        - exam.resource.revision_conflict
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+        - authentication.csrf.invalid
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/RestoreExamDraftFile'
+      responses:
+        "200":
+          $ref: '#/components/responses/ExamResourceOK'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/exams/{exam_id}/draft/resources/{exam_resource_id}:
     parameters:
       - $ref: '#/components/parameters/ExamID'
@@ -472,6 +542,16 @@ components:
           example:
             expected_revision: 4
             display_name: Formula sheet, revision 2
+    RestoreExamDraftFile:
+      required: true
+      description: The Draft revision you last saw, and the published revision to restore the file from.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RestoreExamDraftFileRequest'
+          example:
+            expected_revision: 7
+            from_revision_id: t1oekp5dqa7nwrzhcx3by9mug4
     ReorderExamResources:
       required: true
       description: The Draft revision you last saw, and every current Resource ID in the new order.
@@ -778,6 +858,21 @@ components:
           description: Every current Resource ID on the Draft, each once, in the order you want.
           items:
             $ref: '#/components/schemas/ID'
+    RestoreExamDraftFileRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expected_revision
+        - from_revision_id
+      properties:
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The Draft revision you last saw. If the Draft has changed since, the request fails with a conflict.
+        from_revision_id:
+          $ref: '#/components/schemas/ID'
+          description: The published Exam Revision whose copy of the file comes back.
     RemoveExamResourceRequest:
       type: object
       additionalProperties: false

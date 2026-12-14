@@ -49,6 +49,10 @@ type editExamResourceMetadataRequest struct {
 	DisplayName           *string `json:"display_name"`
 	DescriptionMarkdown   *string `json:"description_markdown"`
 }
+type restoreExamDraftFileRequest struct {
+	ExpectedDraftRevision int64  `json:"expected_revision"`
+	FromRevisionID        string `json:"from_revision_id"`
+}
 type reorderExamResourcesRequest struct {
 	ExpectedDraftRevision int64    `json:"expected_revision"`
 	ResourceIDs           []string `json:"resource_ids"`
@@ -150,6 +154,33 @@ func examResourceResource(app *resource.Service, resolver *people.Resolver) rout
 				"exam.resource.revision_conflict",
 			},
 			Handle: h.editMetadata,
+		},
+		route.Endpoint{
+			Method:      http.MethodPost,
+			Path:        member + "/restore",
+			Auth:        route.AuthPrincipalRequired,
+			Idempotency: route.IdempotencyRequired,
+			Errors: []string{
+				"authorization.request.invalid",
+				"authorization.unavailable",
+				"audit.unavailable",
+				"request.invalid",
+				"resource.not_found",
+				"exam.archived",
+				"exam.draft.revision_conflict",
+				"exam.resource.invalid",
+				"exam.resource.conflict",
+				"exam.resource.unavailable",
+				"idempotency.key_required",
+				"idempotency.key_invalid",
+				"idempotency.conflict",
+				"idempotency.in_progress",
+				"exam.resource.no_changes",
+				"exam.resource.not_in_revision",
+				"exam.resource.limit",
+				"exam.resource.revision_conflict",
+			},
+			Handle: h.restoreContent,
 		},
 		route.Endpoint{
 			Method:      http.MethodPut,
@@ -384,6 +415,39 @@ func (h examResourceHandlers) editMetadata(request route.Request) (route.Result,
 	}
 	return route.JSON(http.StatusOK, present(result)), nil
 }
+func (h examResourceHandlers) restoreContent(request route.Request) (route.Result, error) {
+	examID, resourceID, err := examResourceIDs(request)
+	if err != nil {
+		return route.Result{}, err
+	}
+
+	var body restoreExamDraftFileRequest
+	if err = request.DecodeJSON(&body); err != nil {
+		return route.Result{}, err
+	}
+	fromRevisionID, err := model.ParseExamRevisionID(body.FromRevisionID)
+	if err != nil {
+		return route.Result{}, route.InvalidRequest(errors.New("from_revision_id must be an ID"))
+	}
+
+	result, err := h.app.RestoreExamResourceContent(request.Context, request.Invocation(), resource.RestoreContentCommand{
+		ExamID:                examID,
+		ResourceID:            resourceID,
+		FromRevisionID:        fromRevisionID,
+		ExpectedDraftRevision: body.ExpectedDraftRevision,
+		IdempotencyKey:        request.IdempotencyKey,
+	})
+	if err != nil {
+		return route.Result{}, err
+	}
+
+	present, err := h.present(request, result)
+	if err != nil {
+		return route.Result{}, err
+	}
+	return route.JSON(http.StatusOK, present(result)), nil
+}
+
 func (h examResourceHandlers) reorder(request route.Request) (route.Result, error) {
 	examID, err := examResourceExamID(request)
 	if err != nil {

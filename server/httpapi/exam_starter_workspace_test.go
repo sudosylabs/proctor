@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/httpapi/route/routetest"
+	"github.com/sudosylabs/proctor/server/model"
 )
 
 // newStarterWorkspaceAPI serves the Starter Workspace routes over a fresh
@@ -292,4 +293,24 @@ func assertWorkspaceEntryVariantsOpenAPI(t *testing.T) {
 	list := document.Components.Schemas["ExamStarterWorkspaceListItemResponse"]
 	assert.Contains(t, mutation.Required, "draft_revision", "draft_revision requirement mutation")
 	assert.NotContains(t, list.Required, "draft_revision", "draft_revision requirement mutation")
+}
+
+func TestExamStarterWorkspaceHTTPRestoreNamesTheRevisionToTheStore(t *testing.T) {
+	t.Parallel()
+	f, api := newStarterWorkspaceAPI(t)
+	path := "/api/v1/exams/" + f.examID.String() + "/draft/starter-workspace/entries/" + f.file.Entry.ID.String() + "/restore"
+	revisionID := model.NewExamRevisionID()
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(`{"expected_revision":1,"from_revision_id":"`+revisionID.String()+`"}`))
+	request.Header.Set("Authorization", "Bearer credential")
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", "workspace-restore")
+	response := httptest.NewRecorder()
+	api.ServeHTTP(response, request)
+	require.Equal(t, http.StatusOK, response.Code, "body=%s", response.Body.String())
+	require.Len(t, f.workspaceStore.restores, 1, "the restore never reached the Starter Workspace Store")
+	restore := f.workspaceStore.restores[0]
+	require.Equal(t, f.file.Entry.ID, restore.EntryID)
+	require.Equal(t, revisionID, restore.FromRevisionID)
+	require.Equal(t, int64(1), restore.ExpectedDraftRevision)
+	require.True(t, restore.ObjectID.IsZero(), "a restore uploads nothing")
 }

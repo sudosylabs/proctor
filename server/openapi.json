@@ -2274,6 +2274,21 @@
         "description": "The administrator's confirmation that the User's identity was checked, a short reason for the reset and a reference to the Institution's record of that check.",
         "required": true
       },
+      "RestoreExamDraftFile": {
+        "content": {
+          "application/json": {
+            "example": {
+              "expected_revision": 7,
+              "from_revision_id": "t1oekp5dqa7nwrzhcx3by9mug4"
+            },
+            "schema": {
+              "$ref": "#/components/schemas/RestoreExamDraftFileRequest"
+            }
+          }
+        },
+        "description": "The Draft revision you last saw, and the published revision to restore the file from.",
+        "required": true
+      },
       "ResumeExamSitting": {
         "content": {
           "application/json": {
@@ -24296,6 +24311,7 @@
           "exam.resource.limit",
           "exam.resource.no_changes",
           "exam.resource.not_found",
+          "exam.resource.not_in_revision",
           "exam.resource.order_invalid",
           "exam.resource.revision_conflict",
           "exam.resource.unavailable",
@@ -24349,6 +24365,7 @@
           "exam.starter_workspace.move_conflict",
           "exam.starter_workspace.no_changes",
           "exam.starter_workspace.not_found",
+          "exam.starter_workspace.not_in_revision",
           "exam.starter_workspace.object_conflict",
           "exam.starter_workspace.parent_not_found",
           "exam.starter_workspace.path_conflict",
@@ -36571,6 +36588,26 @@
           "user"
         ],
         "type": "string"
+      },
+      "RestoreExamDraftFileRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "description": "The Draft revision you last saw. If the Draft has changed since, the request fails with a conflict.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "from_revision_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The published Exam Revision whose copy of the file comes back."
+          }
+        },
+        "required": [
+          "expected_revision",
+          "from_revision_id"
+        ],
+        "type": "object"
       },
       "ResultReleaseBatchResponse": {
         "additionalProperties": false,
@@ -58107,6 +58144,100 @@
         "x-proctor-idempotency": "required"
       }
     },
+    "/api/v1/exams/{exam_id}/draft/resources/{exam_resource_id}/restore": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ExamID"
+        },
+        {
+          "$ref": "#/components/parameters/ExamResourceID"
+        }
+      ],
+      "post": {
+        "description": "Makes the Resource show the file that from_revision_id published for it, with nothing uploaded. The display name, description and position stay as they are. The change is made only if expected_revision still matches the Draft's current revision. A revision without this Resource fails with exam.resource.not_in_revision, and one that already matches with exam.resource.no_changes. A Resource removed from the Draft can't be restored.",
+        "operationId": "restoreExamDraftResourceContent",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequiredIdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/RestoreExamDraftFile"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ExamResourceOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Restore one Draft resource's file from a published revision",
+        "tags": [
+          "Examinations"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "audit.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.archived",
+          "exam.draft.revision_conflict",
+          "exam.resource.invalid",
+          "exam.resource.conflict",
+          "exam.resource.unavailable",
+          "idempotency.key_required",
+          "idempotency.key_invalid",
+          "idempotency.conflict",
+          "idempotency.in_progress",
+          "exam.resource.no_changes",
+          "exam.resource.not_in_revision",
+          "exam.resource.limit",
+          "exam.resource.revision_conflict",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid"
+        ],
+        "x-proctor-idempotency": "required"
+      }
+    },
     "/api/v1/exams/{exam_id}/draft/starter-workspace": {
       "get": {
         "description": "Returns every file and directory in the Draft's Starter Workspace, sorted by path. When the Draft is published, these entries become the starting files of each candidate's Workspace. Files include their content version, size and digest. Read the content through the separate content operation.",
@@ -58435,6 +58566,101 @@
           "exam.starter_workspace.parent_not_found",
           "exam.starter_workspace.no_changes",
           "exam.starter_workspace.move_conflict",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid"
+        ],
+        "x-proctor-idempotency": "required"
+      }
+    },
+    "/api/v1/exams/{exam_id}/draft/starter-workspace/entries/{starter_workspace_entry_id}/restore": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ExamID"
+        },
+        {
+          "$ref": "#/components/parameters/StarterWorkspaceEntryID"
+        }
+      ],
+      "post": {
+        "description": "Gives the file the content from_revision_id published for it, at the file's current path, with nothing uploaded; its content_version is the revision's again. The change is made only if expected_revision still matches the Draft's current revision. A revision without this file fails with exam.starter_workspace.not_in_revision, a directory with exam.starter_workspace.entry_kind, and content that already matches with exam.starter_workspace.no_changes. A file removed from the Draft can't be restored.",
+        "operationId": "restoreExamDraftStarterWorkspaceFile",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequiredIdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/RestoreExamDraftFile"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ExamStarterWorkspaceEntryOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Restore one Starter Workspace file from a published revision",
+        "tags": [
+          "Examinations"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "audit.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.archived",
+          "exam.draft.revision_conflict",
+          "exam.starter_workspace.invalid",
+          "exam.starter_workspace.conflict",
+          "exam.starter_workspace.unavailable",
+          "idempotency.key_required",
+          "idempotency.key_invalid",
+          "idempotency.conflict",
+          "idempotency.in_progress",
+          "exam.starter_workspace.no_changes",
+          "exam.starter_workspace.not_in_revision",
+          "exam.starter_workspace.entry_kind",
+          "exam.starter_workspace.object_conflict",
+          "exam.starter_workspace.total_size_limit",
           "authentication.required",
           "authentication.token_invalid",
           "authentication.credential_ambiguous",

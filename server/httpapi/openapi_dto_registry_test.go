@@ -269,6 +269,7 @@ var openAPIDTOs = map[string]reflect.Type{
 	"DisableUserRequest":                             reflect.TypeOf(disableUserRequest{}),
 	"EditExamDraftTextRequest":                       reflect.TypeOf(editExamDraftTextRequest{}),
 	"EditExamResourceMetadataRequest":                reflect.TypeOf(editExamResourceMetadataRequest{}),
+	"RestoreExamDraftFileRequest":                    reflect.TypeOf(restoreExamDraftFileRequest{}),
 	"EffectiveExamSecurityPolicy":                    reflect.TypeOf(model.EffectiveExamSecurityPolicy{}),
 	"EmailChangeUndoInspectionResponse":              reflect.TypeOf(emailChangeUndoInspectionResponse{}),
 	"EmailChangeUndoRequest":                         reflect.TypeOf(emailChangeUndoCompletion{}),

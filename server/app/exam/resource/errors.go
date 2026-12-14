@@ -24,13 +24,14 @@ var publicFailures = apperror.Concealment{
 
 var storeErrors = apperror.StoreTable{
 	Constraints: map[string]apperror.Code{
-		"exam_archived":            "exam.archived",
-		"exam_draft_revision":      "exam.draft.revision_conflict",
-		"exam_resource_limit":      "exam.resource.limit",
-		"exam_resource_no_changes": "exam.resource.no_changes",
-		"exam_resource_order":      "exam.resource.order_invalid",
-		"exam_resource_upload":     "exam.resource.upload_invalid",
-		"exam_resource_changed":    "exam.resource.revision_conflict",
+		"exam_archived":                 "exam.archived",
+		"exam_draft_revision":           "exam.draft.revision_conflict",
+		"exam_resource_limit":           "exam.resource.limit",
+		"exam_resource_no_changes":      "exam.resource.no_changes",
+		"exam_resource_order":           "exam.resource.order_invalid",
+		"exam_resource_upload":          "exam.resource.upload_invalid",
+		"exam_resource_changed":         "exam.resource.revision_conflict",
+		"exam_resource_not_in_revision": "exam.resource.not_in_revision",
 	},
 	NotFound:     "exam.resource.not_found",
 	Conflict:     "exam.resource.conflict",

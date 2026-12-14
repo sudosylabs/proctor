@@ -605,6 +605,8 @@ codes:
     description: "The Resource update would not change the Resource."
   - code: exam.resource.not_found
     description: "The Exam Resource does not exist or is not visible to the caller."
+  - code: exam.resource.not_in_revision
+    description: "The Exam Revision has no such Resource to restore from."
   - code: exam.resource.order_invalid
     description: "The Resource order does not list exactly the current Resources."
   - code: exam.resource.revision_conflict
@@ -711,6 +713,8 @@ codes:
     description: "The Starter Workspace change would not change the Draft."
   - code: exam.starter_workspace.not_found
     description: "The Starter Workspace entry does not exist or is not visible to the caller."
+  - code: exam.starter_workspace.not_in_revision
+    description: "The Exam Revision has no such Starter Workspace file to restore from."
   - code: exam.starter_workspace.object_conflict
     description: "The uploaded Starter Workspace object is in an unexpected state."
   - code: exam.starter_workspace.parent_not_found

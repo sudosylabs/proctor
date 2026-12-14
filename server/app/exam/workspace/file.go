@@ -14,6 +14,7 @@ import (
 	"io"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -266,4 +267,58 @@ func validSHA256(value string) bool {
 func isInvalidContentError(err error) bool {
 	var invalid interface{ InvalidStarterWorkspaceContent() bool }
 	return errors.As(err, &invalid) && invalid.InvalidStarterWorkspaceContent()
+}
+
+// RestoreFileCommand copies a file's content back from a published revision.
+type RestoreFileCommand struct {
+	ExamID                model.ExamID
+	EntryID               model.StarterWorkspaceEntryID
+	FromRevisionID        model.ExamRevisionID
+	ExpectedDraftRevision int64
+	IdempotencyKey        string
+}
+
+// RestoreExamStarterWorkspaceFile points an active file back at the content
+// a published revision froze for it, at the file's current path. Nothing is
+// uploaded: the revision's object becomes current again. It is fenced by
+// ExpectedDraftRevision.
+func (s *Service) RestoreExamStarterWorkspaceFile(
+	ctx context.Context,
+	inv invocation.Invocation,
+	command RestoreFileCommand,
+) (_ Result, resultErr error) {
+	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	if err := validateMutationBase(command.ExamID, command.EntryID, command.ExpectedDraftRevision); err != nil {
+		return Result{}, err
+	}
+	if !command.EntryID.IsValid() || !command.FromRevisionID.IsValid() {
+		return Result{}, apperror.Invalid("exam.starter_workspace.invalid", "command")
+	}
+
+	commandIdempotency, err := idempotency.Require(inv, idempotencyOperationRestoreFile, command.IdempotencyKey, struct {
+		ExamID                string `json:"exam_id"`
+		ExpectedDraftRevision int64  `json:"expected_draft_revision"`
+		EntryID               string `json:"entry_id"`
+		FromRevisionID        string `json:"from_revision_id"`
+	}{command.ExamID.String(), command.ExpectedDraftRevision, command.EntryID.String(), command.FromRevisionID.String()})
+	if err != nil {
+		return Result{}, err
+	}
+
+	authorization, err := s.authorizeExam(ctx, inv, command.ExamID, true)
+	if err != nil {
+		return Result{}, err
+	}
+
+	mutation := &store.ExamStarterWorkspaceMutation{
+		ExamID:                command.ExamID,
+		ActorUserID:           inv.Principal().UserID,
+		ManagerOverride:       authorization.override,
+		ExpectedDraftRevision: command.ExpectedDraftRevision,
+		ChangedAt:             model.TimeUTC(s.now()),
+		EntryID:               command.EntryID,
+		FromRevisionID:        command.FromRevisionID,
+	}
+	// Clients see a restore as new content, like a replacement.
+	return s.runMutation(ctx, inv, authorization, "file_restore", ChangeFileReplaced, mutation, commandIdempotency, s.workspaces.RestoreFile)
 }

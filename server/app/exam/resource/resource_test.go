@@ -121,6 +121,7 @@ type storeFake struct {
 	reorderErr       error
 	reorderResult    *store.ExamResourceCommandResult
 	metadataUpdate   *store.ExamResourceMetadataUpdate
+	restore          *store.ExamResourceContentRestore
 	updateResult     *store.ExamResourceCommandResult
 	reserveCalls     int
 	finalizeCalls    int
@@ -163,6 +164,11 @@ func (s *storeFake) FinalizeUpload(_ context.Context, in *store.ExamResourceUplo
 func (s *storeFake) UpdateMetadata(_ context.Context, input *store.ExamResourceMetadataUpdate, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
 	s.updateCalls++
 	s.metadataUpdate, s.idempotency = input, command
+	return s.updateResult, s.updateErr
+}
+func (s *storeFake) RestoreContent(_ context.Context, input *store.ExamResourceContentRestore, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
+	s.updateCalls++
+	s.restore, s.idempotency = input, command
 	return s.updateResult, s.updateErr
 }
 func (s *storeFake) Reorder(_ context.Context, _ *store.ExamResourceReorder, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {

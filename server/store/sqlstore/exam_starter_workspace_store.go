@@ -216,6 +216,17 @@ func (s SQLExamStarterWorkspaceStore) ReplaceFile(
 	return s.runMutation(ctx, "replace Starter Workspace file", input, command, replaceStarterWorkspaceFile)
 }
 
+func (s SQLExamStarterWorkspaceStore) RestoreFile(
+	ctx context.Context,
+	input *store.ExamStarterWorkspaceMutation,
+	command *store.CommandIdempotency,
+) (*store.ExamStarterWorkspaceMutationResult, error) {
+	if input == nil || !input.FromRevisionID.IsValid() {
+		return nil, store.NewErrInvalidInput("exam_starter_workspace", "from_revision_id", nil)
+	}
+	return s.runMutation(ctx, "restore Starter Workspace file", input, command, restoreStarterWorkspaceFile)
+}
+
 func (s SQLExamStarterWorkspaceStore) RemoveEntry(
 	ctx context.Context,
 	input *store.ExamStarterWorkspaceMutation,
@@ -750,6 +761,126 @@ func replaceStarterWorkspaceFile(
 	item.Entry.UpdatedAt = at
 	item.Entry.UpdatedByUserID = input.ActorUserID
 	return completeStarterWorkspaceMutation(ctx, tx, input, &item.Entry, object, "file_replaced", item.Object.ID)
+}
+
+// restoreStarterWorkspaceFile makes the object a revision froze for the entry
+// current again. The revision row is read FOR SHARE, so it can't be purged
+// mid-restore, and while it pins the object, cleanup can't have claimed it.
+func restoreStarterWorkspaceFile(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	input *store.ExamStarterWorkspaceMutation,
+) (*store.ExamStarterWorkspaceMutationResult, error) {
+	if _, err := lockStarterWorkspaceDraft(
+		ctx,
+		tx,
+		input.ExamID,
+		input.ActorUserID,
+		input.ManagerOverride,
+		input.ExpectedDraftRevision,
+	); err != nil {
+		return nil, err
+	}
+
+	item, err := getStarterWorkspaceItemForUpdate(ctx, tx, input.ExamID, input.EntryID)
+	if err != nil {
+		return nil, err
+	}
+	if item.Entry.Kind != model.StarterWorkspaceEntryFile || item.Object == nil {
+		return nil, store.NewErrConflict("exam_starter_workspace_entry", "workspace_entry_kind", nil)
+	}
+
+	var frozen struct {
+		Kind     string         `db:"kind"`
+		ObjectID sql.NullString `db:"object_id"`
+	}
+	if err = tx.Get(ctx, &frozen, `SELECT kind, object_id
+		FROM exam_revision_starter_workspace_entries
+		WHERE exam_id = ?
+			AND exam_revision_id = ?
+			AND entry_id = ?
+		FOR SHARE`,
+		input.ExamID.String(), input.FromRevisionID.String(), input.EntryID.String(),
+	); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, store.NewErrConflict("exam_starter_workspace_entry", "workspace_not_in_revision", nil)
+		}
+		return nil, fmt.Errorf("read the revision's Starter Workspace entry: %w", err)
+	}
+	if model.StarterWorkspaceEntryKind(frozen.Kind) != model.StarterWorkspaceEntryFile || !frozen.ObjectID.Valid {
+		return nil, store.NewErrConflict("exam_starter_workspace_entry", "workspace_entry_kind", nil)
+	}
+	if frozen.ObjectID.String == item.Object.ID.String() {
+		return nil, store.NewErrConflict("exam_starter_workspace_entry", "workspace_no_changes", nil)
+	}
+
+	var row starterWorkspaceObjectRow
+	if err = tx.Get(ctx, &row, `SELECT id, exam_id, created_by_user_id, created_at, updated_at, expires_at, state,
+			content_version, media_type, size_bytes, sha256, reclaim_after, claim_token, claimed_at
+		FROM exam_starter_workspace_objects
+		WHERE exam_id = ?
+			AND id = ?
+		FOR UPDATE`,
+		input.ExamID.String(), frozen.ObjectID.String,
+	); err != nil {
+		return nil, translateError("exam_starter_workspace_object", frozen.ObjectID.String, err)
+	}
+	if row.State != string(model.StarterWorkspaceObjectCurrent) && row.State != string(model.StarterWorkspaceObjectReclaimable) {
+		return nil, store.NewErrConflict("exam_starter_workspace_object", "workspace_object_state", nil)
+	}
+	if err = ensureStarterWorkspaceCapacity(ctx, tx, input.ExamID, 0, row.SizeBytes.Int64-item.Object.SizeBytes, row.SizeBytes.Int64); err != nil {
+		return nil, err
+	}
+
+	at := input.ChangedAt
+	if err = tx.Get(ctx, &row, `UPDATE exam_starter_workspace_objects
+		SET state = 'current', updated_at = GREATEST(updated_at, ?), reclaim_after = NULL,
+			retired_by_audit_event_id = NULL
+		WHERE id = ?
+		RETURNING id, exam_id, created_by_user_id, created_at, updated_at, expires_at, state,
+			content_version, media_type, size_bytes, sha256, reclaim_after, claim_token, claimed_at`,
+		at, frozen.ObjectID.String,
+	); err != nil {
+		return nil, fmt.Errorf("restore Starter Workspace object: %w", err)
+	}
+	object, err := row.model()
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err = tx.Exec(
+		ctx,
+		`UPDATE exam_starter_workspace_objects
+		SET state = 'reclaimable', updated_at = ?, reclaim_after = ?
+		WHERE id = ?
+			AND state = 'current'`,
+		at,
+		at.Add(model.StarterWorkspaceReclaimSafetyWindow),
+		item.Object.ID.String(),
+	); err != nil {
+		return nil, fmt.Errorf("retire prior Starter Workspace object: %w", err)
+	}
+
+	if _, err = tx.Exec(
+		ctx,
+		`UPDATE exam_starter_workspace_entries
+		SET current_object_id = ?, updated_at = ?, updated_by_user_id = ?
+		WHERE exam_id = ?
+			AND id = ?
+			AND archived_at IS NULL`,
+		object.ID.String(),
+		at,
+		input.ActorUserID.String(),
+		input.ExamID.String(),
+		input.EntryID.String(),
+	); err != nil {
+		return nil, translateStarterWorkspaceWriteError("restore Starter Workspace file", err)
+	}
+
+	item.Entry.CurrentObjectID = object.ID
+	item.Entry.UpdatedAt = at
+	item.Entry.UpdatedByUserID = input.ActorUserID
+	return completeStarterWorkspaceMutation(ctx, tx, input, &item.Entry, object, "file_restored", item.Object.ID)
 }
 
 func removeStarterWorkspaceEntry(

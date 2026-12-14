@@ -914,6 +914,133 @@ func (s SQLExamResourceStore) UpdateMetadata(
 	return &store.ExamResourceCommandResult{Value: result.Value, Replayed: result.Replayed}, nil
 }
 
+// RestoreContent selects again the file revision a published revision froze
+// for the resource. The revision row is read FOR SHARE so it can't be purged
+// mid-restore; resource file revisions are never purged while available.
+func (s SQLExamResourceStore) RestoreContent(
+	ctx context.Context,
+	input *store.ExamResourceContentRestore,
+	command *store.CommandIdempotency,
+) (*store.ExamResourceCommandResult, error) {
+	if input == nil ||
+		command == nil ||
+		!input.ExamID.IsValid() ||
+		!input.ActorUserID.IsValid() ||
+		!input.ResourceID.IsValid() ||
+		!input.FromRevisionID.IsValid() ||
+		input.ExpectedDraftRevision < 1 ||
+		input.ChangedAt.IsZero() ||
+		!input.AuditEventID.IsValid() ||
+		input.AuditAt.IsZero() {
+		return nil, store.NewErrInvalidInput("exam_resource", "content_restore", nil)
+	}
+
+	result, err := runIdempotentMutation(ctx, s.SQLStore, "exam resource content restore", idempotentMutation[*store.ExamResourceRecord]{
+		command:      command,
+		auditEventID: input.AuditEventID,
+		execute: func(ctx context.Context, tx *sqlxTxWrapper) (*store.ExamResourceRecord, error) {
+			if err := lockExamResourceDraft(
+				ctx,
+				tx,
+				input.ExamID,
+				input.ActorUserID,
+				input.ManagerOverride,
+				input.ExpectedDraftRevision,
+			); err != nil {
+				return nil, err
+			}
+
+			current, err := getExamResourceRecord(ctx, tx, input.ExamID, input.ResourceID)
+			if err != nil {
+				return nil, err
+			}
+
+			var frozen struct {
+				FileEntryID    string `db:"file_entry_id"`
+				FileRevisionID string `db:"file_revision_id"`
+				SizeBytes      int64  `db:"size_bytes"`
+			}
+			if err = tx.Get(ctx, &frozen, `SELECT file_entry_id, file_revision_id, size_bytes
+				FROM exam_revision_resources
+				WHERE exam_id = ?
+					AND exam_revision_id = ?
+					AND resource_id = ?
+				FOR SHARE`,
+				input.ExamID.String(), input.FromRevisionID.String(), input.ResourceID.String(),
+			); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return nil, store.NewErrConflict("exam_resource", "exam_resource_not_in_revision", nil)
+				}
+				return nil, fmt.Errorf("read the revision's exam resource: %w", err)
+			}
+			if frozen.FileEntryID != current.Resource.FileEntryID.String() {
+				return nil, store.NewErrConflict("exam_resource", "exam_resource_changed", nil)
+			}
+			if frozen.FileRevisionID == current.Resource.SelectedFileRevisionID.String() {
+				return nil, store.NewErrConflict("exam_resource", "exam_resource_no_changes", nil)
+			}
+
+			capacity, err := currentExamCapacityPolicy(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
+			if frozen.SizeBytes > capacity.ResourceMaximumBytes {
+				return nil, store.NewErrConflict("exam_resource", "exam_resource_limit", nil)
+			}
+
+			updated, err := tx.Exec(
+				ctx,
+				`UPDATE exam_resources
+				SET selected_file_revision_id = ?, updated_at = GREATEST(updated_at, ?), updated_by_user_id = ?
+				WHERE exam_id = ?
+					AND id = ?
+					AND archived_at IS NULL`,
+				frozen.FileRevisionID,
+				input.ChangedAt,
+				input.ActorUserID.String(),
+				input.ExamID.String(),
+				input.ResourceID.String(),
+			)
+			if err != nil {
+				return nil, err
+			}
+			if err = requireExamResourceAffected(updated, 1, "exam_resource_changed"); err != nil {
+				return nil, err
+			}
+			if err = advanceExamResourceDraft(ctx, tx, input.ExamID, input.ActorUserID, input.ExpectedDraftRevision, input.ChangedAt); err != nil {
+				return nil, err
+			}
+
+			data, err := model.EncodeAuditData(map[string]any{
+				"exam_id":                   input.ExamID.String(),
+				"exam_resource_id":          input.ResourceID.String(),
+				"from_revision_id":          input.FromRevisionID.String(),
+				"draft_revision":            input.ExpectedDraftRevision + 1,
+				"file_revision_id":          frozen.FileRevisionID,
+				"previous_file_revision_id": current.Resource.SelectedFileRevisionID.String(),
+			})
+			if err != nil {
+				return nil, err
+			}
+			if _, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", data, input.AuditAt); err != nil {
+				return nil, err
+			}
+
+			return getExamResourceRecord(ctx, tx, input.ExamID, input.ResourceID)
+		},
+		encode: encodeExamResourceOutcome,
+		decode: decodeExamResourceOutcome,
+		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value *store.ExamResourceRecord, original string) error {
+			return completeExamResourceReplay(ctx, tx, input.AuditEventID, input.AuditAt, value, original)
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &store.ExamResourceCommandResult{Value: result.Value, Replayed: result.Replayed}, nil
+}
+
 func (s SQLExamResourceStore) Reorder(
 	ctx context.Context,
 	input *store.ExamResourceReorder,

@@ -207,6 +207,78 @@ paths:
           $ref: '#/components/responses/InternalError'
         "503":
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/exams/{exam_id}/draft/starter-workspace/entries/{starter_workspace_entry_id}/restore:
+    parameters:
+      - $ref: '#/components/parameters/ExamID'
+      - $ref: '#/components/parameters/StarterWorkspaceEntryID'
+    post:
+      operationId: restoreExamDraftStarterWorkspaceFile
+      summary: Restore one Starter Workspace file from a published revision
+      description: >-
+        Gives the file the content from_revision_id published for it, at the file's current path, with nothing
+        uploaded; its content_version is the revision's again. The change is made only if expected_revision
+        still matches the Draft's current revision. A revision without this file fails with
+        exam.starter_workspace.not_in_revision, a directory with exam.starter_workspace.entry_kind, and content
+        that already matches with exam.starter_workspace.no_changes. A file removed from the Draft can't be
+        restored.
+      tags:
+        - Examinations
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: required
+      x-proctor-error-codes:
+        - authorization.request.invalid
+        - authorization.unavailable
+        - audit.unavailable
+        - request.invalid
+        - resource.not_found
+        - exam.archived
+        - exam.draft.revision_conflict
+        - exam.starter_workspace.invalid
+        - exam.starter_workspace.conflict
+        - exam.starter_workspace.unavailable
+        - idempotency.key_required
+        - idempotency.key_invalid
+        - idempotency.conflict
+        - idempotency.in_progress
+        - exam.starter_workspace.no_changes
+        - exam.starter_workspace.not_in_revision
+        - exam.starter_workspace.entry_kind
+        - exam.starter_workspace.object_conflict
+        - exam.starter_workspace.total_size_limit
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+        - authentication.csrf.invalid
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/RestoreExamDraftFile'
+      responses:
+        "200":
+          $ref: '#/components/responses/ExamStarterWorkspaceEntryOK'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/exams/{exam_id}/draft/starter-workspace/entries/{starter_workspace_entry_id}:
     parameters:
       - $ref: '#/components/parameters/ExamID'

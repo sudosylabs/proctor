@@ -61,6 +61,21 @@ Each change to a file is checked against its current Workspace Content
 Version, which is an opaque value. It exists only to stop two changes from
 overwriting each other. It doesn't identify a file or a revision.
 
+## Restore a file from a published Revision
+
+You can give a Resource, or a file in the Starter Workspace, the content a
+published Revision has for it. Nothing is uploaded again: the Draft points at
+the content that Revision kept. A Resource keeps its name, description and
+position, and a file keeps its current path.
+
+Proctor refuses a restore, and changes nothing, when:
+
+- the Revision doesn't have that Resource or file;
+- the entry is a folder;
+- the content already matches.
+
+You can't restore something you removed from the Draft.
+
 ## How content is protected
 
 While a file uploads, Proctor streams it into a new storage object in the VFS

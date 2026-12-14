@@ -44,6 +44,9 @@ type ExamStarterWorkspaceMutation struct {
 	MediaType              string
 	SizeBytes              int64
 	SHA256                 string
+	// FromRevisionID names the published revision a restore copies the
+	// file's content from.
+	FromRevisionID model.ExamRevisionID
 }
 
 type ExamStarterWorkspaceMutationResult struct {
@@ -63,7 +66,10 @@ type ExamStarterWorkspaceMutationResult struct {
 // only after the safety window, and a replay changes no cleanup state.
 // RemoveEntry rejects a non-empty directory unless Recursive is set; a
 // recursive removal archives the whole subtree and advances the revision once.
-// Retained outcomes and published or admitted content keep objects from
+// RestoreFile points an active file back at the object a published revision
+// froze for it, so that object is current again and the replaced one becomes
+// reclaimable; it refuses an entry the revision lacks or holds as a
+// directory. Retained outcomes and published or admitted content keep objects from
 // cleanup.
 type ExamStarterWorkspaceStore interface {
 	List(context.Context, model.ExamID) ([]ExamStarterWorkspaceItem, error)
@@ -73,6 +79,7 @@ type ExamStarterWorkspaceStore interface {
 	CreateFile(context.Context, *ExamStarterWorkspaceMutation, *CommandIdempotency) (*ExamStarterWorkspaceMutationResult, error)
 	MoveEntry(context.Context, *ExamStarterWorkspaceMutation, *CommandIdempotency) (*ExamStarterWorkspaceMutationResult, error)
 	ReplaceFile(context.Context, *ExamStarterWorkspaceMutation, *CommandIdempotency) (*ExamStarterWorkspaceMutationResult, error)
+	RestoreFile(context.Context, *ExamStarterWorkspaceMutation, *CommandIdempotency) (*ExamStarterWorkspaceMutationResult, error)
 	RemoveEntry(context.Context, *ExamStarterWorkspaceMutation, *CommandIdempotency) (*ExamStarterWorkspaceMutationResult, error)
 	MarkObjectReclaimable(context.Context, *StarterWorkspaceObjectReclaim) error
 	ClaimObjectsForCleanup(context.Context, *StarterWorkspaceCleanupClaim) ([]model.StarterWorkspaceObject, error)

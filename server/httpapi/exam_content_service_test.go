@@ -121,6 +121,7 @@ type examResourceLedger struct {
 	reservations    []*store.ExamResourceUploadReservation
 	finalizations   []*store.ExamResourceUploadFinalization
 	metadataUpdates []*store.ExamResourceMetadataUpdate
+	restores        []*store.ExamResourceContentRestore
 	removals        []*store.ExamResourceRemoval
 	commands        []*store.CommandIdempotency
 }
@@ -200,6 +201,23 @@ func (s *examResourceLedger) UpdateMetadata(_ context.Context, input *store.Exam
 		return nil, store.NewErrInvalidInput("exam_resource", "metadata", nil)
 	}
 	s.records[i].Resource, s.records[i].DraftRevision = &examResource, revision
+	record := s.records[i]
+	return &store.ExamResourceCommandResult{Value: &record, DraftRevision: revision}, nil
+}
+
+// RestoreContent records the restore; the content it selects is the Store's
+// business, so the record is otherwise unchanged.
+func (s *examResourceLedger) RestoreContent(_ context.Context, input *store.ExamResourceContentRestore, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
+	s.restores, s.commands = append(s.restores, input), append(s.commands, command)
+	i, err := s.index(input.ExamID, input.ResourceID)
+	if err != nil {
+		return nil, err
+	}
+	revision, err := draftChange(s.exams, input.ExamID, input.ActorUserID, input.ManagerOverride, input.ExpectedDraftRevision)
+	if err != nil {
+		return nil, err
+	}
+	s.records[i].DraftRevision = revision
 	record := s.records[i]
 	return &store.ExamResourceCommandResult{Value: &record, DraftRevision: revision}, nil
 }
@@ -287,6 +305,7 @@ type starterWorkspaceLedger struct {
 	files        []*store.ExamStarterWorkspaceMutation
 	moves        []*store.ExamStarterWorkspaceMutation
 	replacements []*store.ExamStarterWorkspaceMutation
+	restores     []*store.ExamStarterWorkspaceMutation
 	removals     []*store.ExamStarterWorkspaceMutation
 	commands     []*store.CommandIdempotency
 }
@@ -394,6 +413,19 @@ func (s *starterWorkspaceLedger) MoveEntry(_ context.Context, mutation *store.Ex
 		return nil, err
 	}
 	s.items[i].Entry.Path = mutation.Path
+	return s.result(s.items[i], revision), nil
+}
+
+func (s *starterWorkspaceLedger) RestoreFile(_ context.Context, mutation *store.ExamStarterWorkspaceMutation, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
+	s.restores, s.commands = append(s.restores, mutation), append(s.commands, command)
+	i, err := s.index(mutation.ExamID, mutation.EntryID)
+	if err != nil {
+		return nil, err
+	}
+	revision, err := draftChange(s.exams, mutation.ExamID, mutation.ActorUserID, mutation.ManagerOverride, mutation.ExpectedDraftRevision)
+	if err != nil {
+		return nil, err
+	}
 	return s.result(s.items[i], revision), nil
 }
 

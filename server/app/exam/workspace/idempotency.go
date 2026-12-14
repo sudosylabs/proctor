@@ -20,6 +20,7 @@ const (
 	idempotencyOperationMoveEntry       = "exam.starter_workspace.entry.move"
 	idempotencyOperationReplaceFile     = "exam.starter_workspace.file.replace"
 	idempotencyOperationRemoveEntry     = "exam.starter_workspace.entry.remove"
+	idempotencyOperationRestoreFile     = "exam.starter_workspace.file.restore"
 )
 
 func prepareWorkspaceIdempotency(

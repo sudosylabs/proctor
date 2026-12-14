@@ -276,3 +276,36 @@ func assertProtectedExamCacheControl(t *testing.T, responseName, want string) {
 	require.NoError(t, json.Unmarshal(readOpenAPIDocumentBytes(t), &document))
 	assert.Equal(t, want, document.Components.Responses[responseName].Headers["Cache-Control"].Schema.Const, "%s Cache-Control", responseName)
 }
+
+func TestExamResourceHTTPRestoreNamesTheRevisionToTheStore(t *testing.T) {
+	t.Parallel()
+	f, api := newExamResourceAPI(t)
+	path := "/api/v1/exams/" + f.examID.String() + "/draft/resources/" + f.resource.Resource.ID.String() + "/restore"
+	revisionID := model.NewExamRevisionID()
+	send := func(body, key string) *httptest.ResponseRecorder {
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))
+		request.Header.Set("Authorization", "Bearer credential")
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Idempotency-Key", key)
+		response := httptest.NewRecorder()
+		api.ServeHTTP(response, request)
+		return response
+	}
+	response := send(`{"expected_revision":1,"from_revision_id":"`+revisionID.String()+`"}`, "resource-restore")
+	require.Equal(t, http.StatusOK, response.Code, "body=%s", response.Body.String())
+	require.Len(t, f.resourceStore.restores, 1, "the restore never reached the Exam Resource Store")
+	restore := f.resourceStore.restores[0]
+	require.Equal(t, f.resource.Resource.ID, restore.ResourceID)
+	require.Equal(t, revisionID, restore.FromRevisionID)
+	require.Equal(t, int64(1), restore.ExpectedDraftRevision)
+
+	for name, body := range map[string]string{
+		"missing revision": `{"expected_revision":2}`,
+		"malformed id":     `{"expected_revision":2,"from_revision_id":"nope"}`,
+		"unknown field":    `{"expected_revision":2,"from_revision_id":"` + revisionID.String() + `","path":"x"}`,
+	} {
+		rejected := send(body, "resource-restore-"+strings.ReplaceAll(name, " ", "-"))
+		require.Equal(t, http.StatusBadRequest, rejected.Code, "%s: body=%s", name, rejected.Body.String())
+	}
+	require.Len(t, f.resourceStore.restores, 1, "a malformed restore reached the Exam Resource Store")
+}

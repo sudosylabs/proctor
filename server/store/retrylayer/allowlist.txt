@@ -130,6 +130,7 @@ ExamResourceStore.List                                     always
 ExamResourceStore.Get                                      always
 ExamResourceStore.FinalizeUpload                           command
 ExamResourceStore.UpdateMetadata                           command
+ExamResourceStore.RestoreContent                           command
 ExamResourceStore.Reorder                                  command
 ExamResourceStore.Remove                                   command
 
@@ -139,6 +140,7 @@ ExamStarterWorkspaceStore.CreateDirectory                  command
 ExamStarterWorkspaceStore.CreateFile                       command
 ExamStarterWorkspaceStore.MoveEntry                        command
 ExamStarterWorkspaceStore.ReplaceFile                      command
+ExamStarterWorkspaceStore.RestoreFile                      command
 ExamStarterWorkspaceStore.RemoveEntry                      command
 
 ClassStore.Get                                             always

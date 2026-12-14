@@ -188,6 +188,34 @@ func examStarterWorkspaceResource(app *workspace.Service, resolver *people.Resol
 			Handle: h.moveEntry,
 		},
 		route.Endpoint{
+			Method:      http.MethodPost,
+			Path:        entry + "/restore",
+			Auth:        route.AuthPrincipalRequired,
+			Idempotency: route.IdempotencyRequired,
+			Errors: []string{
+				"authorization.request.invalid",
+				"authorization.unavailable",
+				"audit.unavailable",
+				"request.invalid",
+				"resource.not_found",
+				"exam.archived",
+				"exam.draft.revision_conflict",
+				"exam.starter_workspace.invalid",
+				"exam.starter_workspace.conflict",
+				"exam.starter_workspace.unavailable",
+				"idempotency.key_required",
+				"idempotency.key_invalid",
+				"idempotency.conflict",
+				"idempotency.in_progress",
+				"exam.starter_workspace.no_changes",
+				"exam.starter_workspace.not_in_revision",
+				"exam.starter_workspace.entry_kind",
+				"exam.starter_workspace.object_conflict",
+				"exam.starter_workspace.total_size_limit",
+			},
+			Handle: h.restoreFile,
+		},
+		route.Endpoint{
 			Method:       http.MethodPut,
 			Path:         fileContent,
 			Auth:         route.AuthPrincipalRequired,
@@ -382,6 +410,39 @@ func (h examStarterWorkspaceHandlers) moveEntry(request route.Request) (route.Re
 		EntryID:               entryID,
 		ExpectedDraftRevision: body.ExpectedDraftRevision,
 		Path:                  body.Path,
+		IdempotencyKey:        request.IdempotencyKey,
+	})
+	if err != nil {
+		return route.Result{}, err
+	}
+
+	response, err := h.result(request, result)
+	if err != nil {
+		return route.Result{}, err
+	}
+	return route.JSON(http.StatusOK, response), nil
+}
+
+func (h examStarterWorkspaceHandlers) restoreFile(request route.Request) (route.Result, error) {
+	examID, entryID, err := examStarterWorkspaceIDs(request)
+	if err != nil {
+		return route.Result{}, err
+	}
+
+	var body restoreExamDraftFileRequest
+	if err = request.DecodeJSON(&body); err != nil {
+		return route.Result{}, err
+	}
+	fromRevisionID, err := model.ParseExamRevisionID(body.FromRevisionID)
+	if err != nil {
+		return route.Result{}, route.InvalidRequest(errors.New("from_revision_id must be an ID"))
+	}
+
+	result, err := h.app.RestoreExamStarterWorkspaceFile(request.Context, request.Invocation(), workspace.RestoreFileCommand{
+		ExamID:                examID,
+		EntryID:               entryID,
+		FromRevisionID:        fromRevisionID,
+		ExpectedDraftRevision: body.ExpectedDraftRevision,
 		IdempotencyKey:        request.IdempotencyKey,
 	})
 	if err != nil {

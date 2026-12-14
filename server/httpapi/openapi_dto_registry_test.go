@@ -35,6 +35,7 @@ var openAPIDTOs = map[string]reflect.Type{
 	"AssistantTurnStartedResponse":                   reflect.TypeOf(assistantTurnStartedResponse{}),
 	"DecideAssistantApprovalRequest":                 reflect.TypeOf(decideAssistantApprovalRequest{}),
 	"AssistantTranscriptExportResponse":              reflect.TypeOf(assistantTranscriptExportResponse{}),
+	"SubmissionAssistantTranscriptExportResponse":    reflect.TypeOf(submissionAssistantTranscriptExportResponse{}),
 	"AssistantTranscriptResponse":                    reflect.TypeOf(assistantTranscriptResponse{}),
 	"AssistantRecord":                                reflect.TypeOf(assistantRecordResponse{}),
 	"AssistantTurn":                                  reflect.TypeOf(model.AssistantTurn{}),

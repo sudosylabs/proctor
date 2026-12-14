@@ -33,6 +33,7 @@ func (s *sealedTranscript) ListForAttempt(_ context.Context, query store.Assista
 	s.queries = append(s.queries, query)
 	page := &store.AssistantTranscriptPage{Inventory: model.NewAssistantInventory()}
 	page.Inventory.SessionInputs = s.inputs
+	page.Inventory.Records = int64(len(s.records))
 	for _, record := range s.records {
 		if record.Sequence <= query.AfterSequence {
 			continue
@@ -89,4 +90,35 @@ func TestAssistantTranscriptRequiresCurrentReviewAuthorityAndPagesWholeForTheSum
 	require.Len(t, page.Records, 1)
 	require.Equal(t, "session_ended", page.Records[0].Call.Phase)
 	require.Equal(t, "sealed", page.Records[0].Call.Outcome)
+}
+
+func TestAssistantTranscriptExportAlsoNeedsTheRecordsExportPermission(t *testing.T) {
+	at := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
+	transcript := func() *sealedTranscript {
+		sealed := &sealedTranscript{}
+		for index := range 250 {
+			sealed.records = append(sealed.records, model.AssistantRecord{Sequence: int64(index + 1), CreatedAt: at,
+				Call: &model.AssistantCall{ConversationID: model.NewAssistantConversationID(), TurnID: model.NewAssistantTurnID(),
+					CallID: model.NewAssistantCallID(), Tool: "read_file", Phase: "requested", Arguments: json.RawMessage(`{}`)}})
+		}
+		return sealed
+	}
+
+	reviewer := newReviewFixture(t)
+	reviewer.service.transcripts = transcript()
+	_, err := reviewer.service.ExportAssistantTranscript(t.Context(), reviewer.inv, reviewer.submissionID)
+	require.Error(t, err, "review access alone must not take the transcript out of Proctor")
+	require.Empty(t, reviewer.service.transcripts.(*sealedTranscript).queries, "the transcript was read before the export was authorized")
+
+	exporter := newReviewFixtureWith(t, model.ActionSubmissionView, model.ActionExamRecordsExport)
+	sealed := transcript()
+	exporter.service.transcripts = sealed
+	exported, err := exporter.service.ExportAssistantTranscript(t.Context(), exporter.inv, exporter.submissionID)
+	require.NoError(t, err)
+	require.Len(t, exported.Records, 250, "the export is the whole transcript")
+	require.EqualValues(t, 250, exported.Inventory.Records)
+	require.Equal(t, []string{"success"}, exporter.decisions(model.ActionExamRecordsExport), "the export decision is audited")
+	for _, query := range sealed.queries {
+		require.Equal(t, exporter.submissionID, query.ReviewSubmissionID)
+	}
 }

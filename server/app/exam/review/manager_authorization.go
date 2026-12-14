@@ -108,6 +108,23 @@ func (a SittingManagerAuthorizer) AuthorizeSubmissionRelease(
 	return management, nil
 }
 
+// AuthorizeSubmissionRecordsExport authorizes taking a submission's records
+// out of Proctor. Callers also authorize the view they export.
+func (a SittingManagerAuthorizer) AuthorizeSubmissionRecordsExport(
+	ctx context.Context,
+	inv invocation.Invocation,
+	submissionID model.SubmissionID,
+) error {
+	authorization, err := a.resolve(ctx, submissionID)
+	if err != nil {
+		return err
+	}
+	if authorization.CandidateUserID == inv.Principal().UserID {
+		return a.denySelf(ctx, inv, authorization, model.ActionExamRecordsExport)
+	}
+	return a.Sittings.AuthorizeSubmissionRecordsExport(ctx, inv, authorization.ExamID, submissionID)
+}
+
 func (a SittingManagerAuthorizer) resolve(
 	ctx context.Context,
 	submissionID model.SubmissionID,

@@ -132,6 +132,25 @@ func (s *Service) AuthorizeSubmissionView(
 	return err
 }
 
+// AuthorizeSubmissionRecordsExport checks the caller may take one
+// submission's records out of Proctor.
+func (s *Service) AuthorizeSubmissionRecordsExport(
+	ctx context.Context,
+	inv invocation.Invocation,
+	examID model.ExamID,
+	submissionID model.SubmissionID,
+) error {
+	_, err := s.authorizeSubmission(
+		ctx,
+		inv,
+		examID,
+		submissionID,
+		model.ActionExamRecordsExport,
+		model.ActionExamRecordsExportOverride,
+	)
+	return err
+}
+
 // AuthorizeSubmissionReview checks the caller may record decisions on and
 // finalize one submission, and reports whether an override was used.
 func (s *Service) AuthorizeSubmissionReview(

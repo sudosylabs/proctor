@@ -61,6 +61,67 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/submissions/{submission_id}/assistant-transcript/export:
+    parameters:
+      - $ref: '#/components/parameters/SubmissionID'
+    get:
+      operationId: exportSubmissionAssistantTranscript
+      summary: Download the assistant transcript sealed with a Submission
+      tags:
+        - Integrity review
+      description: >-
+        Returns the whole sealed transcript as one JSON file to download, in the candidate export's shape. It
+        needs the transcript's integrity-view authorization and also exam.records.export on the Submission,
+        because the file leaves Proctor; the export is audited. A manager can't export their own Submission.
+        Private, no-store.
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.request.invalid
+        - authorization.unavailable
+        - request.invalid
+        - resource.not_found
+        - exam.integrity_review.invalid
+        - exam.integrity_review.unavailable
+        - exam.sitting.invalid
+        - exam.sitting.unavailable
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The Submission's complete sealed transcript
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Content-Disposition:
+              description: Instructs the client to download the JSON document.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionAssistantTranscriptExportResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/submissions/{submission_id}/assistant-usage:
     parameters:
       - $ref: '#/components/parameters/SubmissionID'
@@ -139,6 +200,23 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
 components:
   schemas:
+    SubmissionAssistantTranscriptExportResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - submission_id
+        - records
+        - inventory
+      properties:
+        submission_id:
+          $ref: '#/components/schemas/ID'
+        records:
+          type: array
+          maxItems: 20000
+          items:
+            $ref: '#/components/schemas/AssistantRecord'
+        inventory:
+          $ref: '#/components/schemas/AssistantInventory'
     AssistantUsageSummary:
       type: object
       additionalProperties: false

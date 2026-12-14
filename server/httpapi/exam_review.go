@@ -421,6 +421,22 @@ func examIntegrityReviewResource(app *review.Service, resolver *people.Resolver)
 		},
 		route.Endpoint{
 			Method: http.MethodGet,
+			Path:   "/submissions/{submission_id}/assistant-transcript/export",
+			Auth:   route.AuthPrincipalRequired,
+			Errors: []string{
+				"authorization.request.invalid",
+				"authorization.unavailable",
+				"request.invalid",
+				"resource.not_found",
+				"exam.integrity_review.invalid",
+				"exam.integrity_review.unavailable",
+				"exam.sitting.invalid",
+				"exam.sitting.unavailable",
+			},
+			Handle: h.exportAssistantTranscript,
+		},
+		route.Endpoint{
+			Method: http.MethodGet,
 			Path:   "/submissions/{submission_id}/assistant-usage",
 			Auth:   route.AuthPrincipalRequired,
 			Errors: []string{
@@ -1317,6 +1333,34 @@ func (h examIntegrityReviewHandlers) listAssistantTranscript(request route.Reque
 		return route.Result{}, err
 	}
 	return route.JSON(http.StatusOK, response).WithHeaders(noStoreHeaders()), nil
+}
+
+// submissionAssistantTranscriptExportResponse is the whole transcript a
+// manager downloads, in the candidate export's shape.
+type submissionAssistantTranscriptExportResponse struct {
+	SubmissionID string                    `json:"submission_id"`
+	Records      []assistantRecordResponse `json:"records"`
+	Inventory    model.AssistantInventory  `json:"inventory"`
+}
+
+func (h examIntegrityReviewHandlers) exportAssistantTranscript(request route.Request) (route.Result, error) {
+	submissionID, err := reviewSubmissionID(request)
+	if err != nil {
+		return route.Result{}, err
+	}
+	transcript, err := h.app.ExportAssistantTranscript(request.Context, request.Invocation(), submissionID)
+	if err != nil {
+		return route.Result{}, err
+	}
+	page, err := assistantTranscriptResponseFrom(transcript, model.AssistantTranscriptMaximumRecords)
+	if err != nil {
+		return route.Result{}, err
+	}
+	headers := privateNoStoreHeaders()
+	headers.Set("Content-Disposition", `attachment; filename="assistant-transcript-`+submissionID.String()+`.json"`)
+	return route.JSON(http.StatusOK, submissionAssistantTranscriptExportResponse{
+		SubmissionID: submissionID.String(), Records: page.Items, Inventory: page.Inventory,
+	}).WithHeaders(headers), nil
 }
 
 // assistantUsage describes how the candidate used the assistant. It is a

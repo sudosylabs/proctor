@@ -41492,6 +41492,30 @@
         ],
         "type": "object"
       },
+      "SubmissionAssistantTranscriptExportResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "inventory": {
+            "$ref": "#/components/schemas/AssistantInventory"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/AssistantRecord"
+            },
+            "maxItems": 20000,
+            "type": "array"
+          },
+          "submission_id": {
+            "$ref": "#/components/schemas/ID"
+          }
+        },
+        "required": [
+          "submission_id",
+          "records",
+          "inventory"
+        ],
+        "type": "object"
+      },
       "SubmissionListCounts": {
         "additionalProperties": false,
         "description": "Exact counts within this Sitting, excluding your own Submission and independent of the filters.",
@@ -72767,6 +72791,93 @@
           }
         ],
         "summary": "Read the assistant transcript sealed with a Submission",
+        "tags": [
+          "Integrity review"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.integrity_review.invalid",
+          "exam.integrity_review.unavailable",
+          "exam.sitting.invalid",
+          "exam.sitting.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "idempotency.not_supported"
+        ],
+        "x-proctor-idempotency": "none"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/SubmissionID"
+        }
+      ]
+    },
+    "/api/v1/submissions/{submission_id}/assistant-transcript/export": {
+      "get": {
+        "description": "Returns the whole sealed transcript as one JSON file to download, in the candidate export's shape. It needs the transcript's integrity-view authorization and also exam.records.export on the Submission, because the file leaves Proctor; the export is audited. A manager can't export their own Submission. Private, no-store.",
+        "operationId": "exportSubmissionAssistantTranscript",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmissionAssistantTranscriptExportResponse"
+                }
+              }
+            },
+            "description": "The Submission's complete sealed transcript",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Content-Disposition": {
+                "description": "Instructs the client to download the JSON document.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Download the assistant transcript sealed with a Submission",
         "tags": [
           "Integrity review"
         ],

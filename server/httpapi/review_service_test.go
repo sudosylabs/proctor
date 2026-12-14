@@ -44,7 +44,30 @@ type reviewFixture struct {
 	discrepancy *model.IntegrityDiscrepancy
 
 	reviewStore *reviewLedger
+	transcripts *reviewTranscriptLedger
 	service     *review.Service
+}
+
+// reviewTranscriptLedger is a sealed one-record transcript, recording which
+// submission each read named.
+type reviewTranscriptLedger struct {
+	store.AssistantTranscriptStore
+	queries []store.AssistantTranscriptQuery
+}
+
+func (l *reviewTranscriptLedger) ListForAttempt(_ context.Context, query store.AssistantTranscriptQuery) (*store.AssistantTranscriptPage, error) {
+	l.queries = append(l.queries, query)
+	record := model.AssistantRecord{Sequence: 1, CreatedAt: reviewFixtureTime, Turn: &model.AssistantTurn{
+		ConversationID: model.NewAssistantConversationID(), TurnID: model.NewAssistantTurnID(), Role: "candidate", Text: "How do I start?", Final: true}}
+	inventory, err := model.NewAssistantInventory().Append(record)
+	if err != nil {
+		return nil, err
+	}
+	page := &store.AssistantTranscriptPage{Inventory: inventory}
+	if query.AfterSequence == 0 {
+		page.Records = []model.AssistantRecord{record}
+	}
+	return page, nil
 }
 
 // reviewActions are sittingActions plus the Submission review and release
@@ -96,9 +119,11 @@ func newReviewFixture(t *testing.T, actions ...model.Action) *reviewFixture {
 	require.NoError(t, err)
 	f.reviewStore = &reviewLedger{f: f, evidencePage: store.ExamIntegrityEvidencePage{Items: []model.IntegrityEvidence{*f.evidence}},
 		attemptEvidence: &store.AttemptEvidencePage{Items: []model.AttemptEvidence{}}}
+	f.transcripts = &reviewTranscriptLedger{}
 
 	f.service, err = review.New(review.Dependencies{
 		Persistence:  f.reviewStore,
+		Transcripts:  f.transcripts,
 		Environments: &reviewPreviewLedger{review: f.reviewStore},
 		Authorizer:   review.SittingManagerAuthorizer{Reviews: f.reviewStore, Sittings: f.sittingService, Audit: f.access.Auditor},
 		Auditor:      f.access.Auditor, Publisher: f.publisher,

@@ -7406,7 +7406,7 @@
               "id": "t1oekp5dqa7nwrzhcx3by9mug4",
               "number": 2,
               "policy_digest": "823412d1eacb67956220e532959f0104603057c88704863ca38e7cd188fda812",
-              "policy_schema_version": 2,
+              "policy_schema_version": 3,
               "publication_kind": "standard",
               "published_at": "2026-08-01T16:45:00Z",
               "published_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf",
@@ -7448,7 +7448,7 @@
                   "id": "t1oekp5dqa7nwrzhcx3by9mug4",
                   "number": 2,
                   "policy_digest": "823412d1eacb67956220e532959f0104603057c88704863ca38e7cd188fda812",
-                  "policy_schema_version": 2,
+                  "policy_schema_version": 3,
                   "publication_kind": "standard",
                   "published_at": "2026-08-01T16:45:00Z",
                   "published_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf",
@@ -7491,7 +7491,7 @@
               "id": "t1oekp5dqa7nwrzhcx3by9mug4",
               "number": 2,
               "policy_digest": "823412d1eacb67956220e532959f0104603057c88704863ca38e7cd188fda812",
-              "policy_schema_version": 2,
+              "policy_schema_version": 3,
               "publication_kind": "standard",
               "published_at": "2026-08-01T16:45:00Z",
               "published_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf",
@@ -26732,8 +26732,8 @@
             "description": "The SHA-256 digest of the Revision's integrity policy, as lowercase hex. Two Revisions with the same policy have the same digest."
           },
           "policy_schema_version": {
-            "const": 2,
-            "description": "The version of the policy format the Revision was saved in. Always 2 today.",
+            "const": 3,
+            "description": "The version of the policy format the Revision was saved in. Always 3 today.",
             "type": "integer"
           },
           "publication_kind": {

@@ -232,7 +232,7 @@ components:
             number: 2
             source_draft_revision: 8
             title: Algorithms — final examination
-            policy_schema_version: 2
+            policy_schema_version: 3
             policy_digest: 823412d1eacb67956220e532959f0104603057c88704863ca38e7cd188fda812
             capacity:
               resource_maximum_count: 10
@@ -264,7 +264,7 @@ components:
             number: 2
             source_draft_revision: 8
             title: Algorithms — final examination
-            policy_schema_version: 2
+            policy_schema_version: 3
             policy_digest: 823412d1eacb67956220e532959f0104603057c88704863ca38e7cd188fda812
             capacity:
               resource_maximum_count: 10
@@ -297,7 +297,7 @@ components:
                 number: 2
                 source_draft_revision: 8
                 title: Algorithms — final examination
-                policy_schema_version: 2
+                policy_schema_version: 3
                 policy_digest: 823412d1eacb67956220e532959f0104603057c88704863ca38e7cd188fda812
                 capacity:
                   resource_maximum_count: 10
@@ -376,8 +376,8 @@ components:
           description: The Exam title at publication.
         policy_schema_version:
           type: integer
-          const: 2
-          description: The version of the policy format the Revision was saved in. Always 2 today.
+          const: 3
+          description: The version of the policy format the Revision was saved in. Always 3 today.
         policy_digest:
           $ref: "#/components/schemas/SHA256"
           description: >-

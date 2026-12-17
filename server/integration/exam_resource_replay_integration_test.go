@@ -18,10 +18,13 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/sudosylabs/proctor/packages/vfs"
 )
 
 type resourceReceipt struct {
@@ -132,6 +135,10 @@ func TestResourceReplacementRetryAfterRemovalReturnsTheOriginalReceipt(t *testin
 	require.Equal(t, http.StatusConflict, conflicting.Code, conflicting.Body.String())
 	require.Contains(t, conflicting.Body.String(), "idempotency.conflict")
 	require.Equal(t, revisions, f.fileRevisions(t), "the conflicting request stored its bytes")
+	audits = f.audits(t)
+	refused := audits[len(audits)-1]
+	require.Equal(t, draftEditAudit{Status: "fail", ErrorCode: "idempotency.conflict", Operation: "replace_content"}, refused,
+		"the refused request is audited like any other refused change")
 
 	// A new command against the removed resource still finds nothing.
 	fresh := f.upload(t, http.MethodPut, content, "replace-3", 5, "", "fifth")
@@ -178,6 +185,9 @@ func TestResourceCreateRetryReturnsTheOriginalReceiptWithoutUploadingAgain(t *te
 func TestTheSameResourceCreateSubmittedTogetherCommitsOnce(t *testing.T) {
 	t.Parallel()
 	f := newDraftEditing(t)
+	// All four have stored their bytes before any finalizes, so the three
+	// that lose find the winner's outcome only when they finalize.
+	f.uploads.meet(4)
 	responses := make([]*httptest.ResponseRecorder, 4)
 	var group sync.WaitGroup
 	for i := range responses {
@@ -196,4 +206,20 @@ func TestTheSameResourceCreateSubmittedTogetherCommitsOnce(t *testing.T) {
 	require.Equal(t, 1, resources)
 	require.Equal(t, int64(2), f.draft(t).Revision)
 	require.Equal(t, []int64{2}, f.hints(t))
+	require.Equal(t, int32(3), f.uploads.replayed.Load(), "the uploads did not finalize together")
+	require.Equal(t, 1, f.storedResourceFiles(t), "the bytes of the uploads that lost were kept")
+}
+
+// storedResourceFiles counts the stored bytes of resource uploads.
+func (f *draftEditing) storedResourceFiles(t *testing.T) int {
+	t.Helper()
+	page, err := f.files.List(context.Background(), vfs.ListOptions{Limit: 1000})
+	require.NoError(t, err)
+	count := 0
+	for _, entry := range page.Entries {
+		if strings.HasSuffix(entry.Path, ".resource") {
+			count++
+		}
+	}
+	return count
 }

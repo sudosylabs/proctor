@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/packages/vfs/memory"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/cluster"
@@ -47,6 +48,7 @@ type draftEditing struct {
 	persistence *sqlstore.SQLStore
 	replies     *losingDraftEditReplies
 	uploads     *losingUploadReplies
+	files       *memory.FS
 	cluster     *userSettingsRecordingCluster
 	institution model.InstitutionID
 	admin       model.UserID
@@ -83,10 +85,19 @@ func (s *losingDraftEditReplies) EditDraft(ctx context.Context, edit *store.Exam
 }
 
 // losingUploadReplies commits a resource upload and then, when lose is set,
-// reports a broken connection instead of the receipt.
+// reports a broken connection instead of the receipt. After meet(n), the next
+// n uploads finalize together, once all of them have stored their bytes.
 type losingUploadReplies struct {
 	store.ExamResourceStore
-	lose atomic.Bool
+	lose     atomic.Bool
+	together int32
+	arrived  atomic.Int32
+	all      chan struct{}
+	replayed atomic.Int32
+}
+
+func (s *losingUploadReplies) meet(n int32) {
+	s.together, s.all = n, make(chan struct{})
 }
 
 func (s *losingUploadReplies) FinalizeUpload(
@@ -94,7 +105,19 @@ func (s *losingUploadReplies) FinalizeUpload(
 	input *store.ExamResourceUploadFinalization,
 	command *store.CommandIdempotency,
 ) (*store.ExamResourceReceipt, error) {
+	if s.all != nil {
+		if s.arrived.Add(1) == s.together {
+			close(s.all)
+		}
+		select {
+		case <-s.all:
+		case <-time.After(10 * time.Second):
+		}
+	}
 	receipt, err := s.ExamResourceStore.FinalizeUpload(ctx, input, command)
+	if err == nil && receipt.Replayed {
+		s.replayed.Add(1)
+	}
 	if err == nil && s.lose.Load() {
 		return nil, errors.New("connection lost after commit")
 	}
@@ -137,7 +160,7 @@ func newDraftEditing(t *testing.T) *draftEditing {
 	require.NoError(t, err)
 
 	fixture := &draftEditing{
-		handler: helper.Handler(), persistence: persistence, replies: replies, uploads: uploads, cluster: recorder,
+		handler: helper.Handler(), persistence: persistence, replies: replies, uploads: uploads, files: helper.VFS, cluster: recorder,
 		institution: bootstrap.Institution.ID, admin: bootstrap.Administrator.ID, teacher: teacher.ID,
 		token: loginIntegrationUser(t, helper.Handler(), teacher.Username, draftEditingPassword, model.SessionClientCLI, "draft-teacher-cli").Tokens.AccessToken,
 	}

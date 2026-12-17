@@ -258,9 +258,10 @@ func (s *Service) ReplaceExamResourceContent(
 	)
 }
 
-// replayUpload returns the receipt of an upload already committed under this
-// key, with replayed set; with nothing committed it returns neither a receipt
-// nor an error. It runs before anything is reserved or stored, so a retry
+// replayUpload answers a submission whose key already has an outcome: with
+// the committed receipt, or with the refusal when the key was used for another
+// request. Its bool reports that it answered; with nothing committed under the
+// key it answers nothing, and the upload goes ahead. It runs before anything is reserved or stored, so a retry
 // whose reply was lost depends neither on the resource as it is now (another
 // editor may have removed it since) nor on storing the bytes again. The caller
 // has already authorized this submission to change the exam's resources.
@@ -273,20 +274,22 @@ func (s *Service) replayUpload(
 	commandIdempotency *store.CommandIdempotency,
 	operation string,
 ) (store.ExamResourceReceipt, bool, error) {
-	committed, err := s.resources.Committed(ctx, commandIdempotency)
-	if err != nil {
-		return store.ExamResourceReceipt{}, false, storeErrors.Translate(err)
-	}
-	if !committed {
+	committed, lookupErr := s.resources.Committed(ctx, commandIdempotency)
+	if lookupErr == nil && !committed {
 		return store.ExamResourceReceipt{}, false, nil
 	}
+	// A replay, and a refusal such as a key reused for another request, is
+	// audited like the command itself.
 	change, err := s.beginChange(ctx, inv, authorization, examID, expected, operation, map[string]any{})
 	if err != nil {
 		return store.ExamResourceReceipt{}, false, err
 	}
-	receipt, err := s.resources.Replay(ctx, change, commandIdempotency)
+	var receipt *store.ExamResourceReceipt
+	if err = lookupErr; err == nil {
+		receipt, err = s.resources.Replay(ctx, change, commandIdempotency)
+	}
 	result, err := s.finishChange(ctx, change, receipt, err)
-	return result, err == nil, err
+	return result, true, err
 }
 
 func (s *Service) finalizeUpload(

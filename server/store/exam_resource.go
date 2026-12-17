@@ -104,8 +104,10 @@ type ExamResourceReceipt struct {
 // Committed and Replay let an upload find its committed outcome before it
 // reserves or stores anything, so a retry depends neither on the resource as
 // it is now (it may have been removed since) nor on storing the bytes again.
-// Committed waits for a submission of the same command still in flight and
-// refuses a key reused for a different request. Replay returns the committed
+// Committed waits for a submission of the same command that is committing,
+// and refuses a key reused for a different request. A submission still
+// uploading holds nothing, so two submitted together both upload; the second
+// to finalize finds the first's outcome there and replays it. Replay returns the committed
 // receipt and completes this submission's audit as its replay; with nothing
 // committed under the key it is a conflict.
 type ExamResourceStore interface {

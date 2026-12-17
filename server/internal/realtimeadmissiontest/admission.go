@@ -56,6 +56,8 @@ type Options struct {
 	// disabled stores the principal's User as disabled, so every
 	// revalidation refuses the principal.
 	Disabled bool
+	// SessionUnreadable makes every read of the principal's Session fail.
+	SessionUnreadable bool
 	// withoutClassView withholds class.view, so a Class subscription is
 	// denied.
 	WithoutClassView bool
@@ -74,7 +76,7 @@ func New(t testing.TB, options Options) *World {
 		Principal: principal,
 		sessions: &admissionSessions{session: &model.Session{ID: principal.SessionID, UserID: principal.UserID,
 			DesktopRegistrationID: principal.DesktopRegistrationID, DPoPKeyThumbprint: principal.DPoPKeyThumbprint,
-			ExpiresAt: admissionFarFuture, IdleExpiresAt: admissionFarFuture}},
+			ExpiresAt: admissionFarFuture, IdleExpiresAt: admissionFarFuture}, failing: options.SessionUnreadable},
 		users:   &admissionUsers{user: &model.User{ID: principal.UserID}},
 		classes: &admissionClasses{unitID: unitID, periodID: model.NewAcademicPeriodID(), missing: map[model.ClassID]bool{}, failing: map[model.ClassID]bool{}},
 	}
@@ -188,6 +190,7 @@ var admissionFarFuture = time.Date(2100, time.January, 1, 0, 0, 0, 0, time.UTC)
 type admissionSessions struct {
 	store.SessionStore
 	session *model.Session
+	failing bool
 
 	mu    sync.Mutex
 	reads []SessionRead
@@ -202,6 +205,9 @@ func (s *admissionSessions) Get(_ context.Context, id model.SessionID) (*model.S
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reads = append(s.reads, SessionRead{ID: id, At: time.Now()})
+	if s.failing {
+		return nil, errors.New("session store unavailable")
+	}
 	if id != s.session.ID {
 		return nil, store.NewErrNotFound("session", id.String())
 	}

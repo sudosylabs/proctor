@@ -149,13 +149,13 @@ func (s *replayState) authorized(ctx context.Context, admission *app.RealtimeAdm
 			continue
 		}
 		if _, ok := checked[binding]; !ok {
-			if !binding.Recheck(ctx) {
+			if binding.Recheck(ctx) != nil {
 				return false
 			}
 			checked[binding] = struct{}{}
 		}
 	}
-	return subscriptionsAuthorized(ctx, admission, inv, s.requiredSubscriptions())
+	return recheckSubscriptions(ctx, admission, inv, s.requiredSubscriptions()) == nil
 }
 
 // connectionSnapshot is immutable once a stopped connection hands it to the

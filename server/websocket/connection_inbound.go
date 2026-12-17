@@ -121,22 +121,39 @@ func (c *Conn) sessionPump(ctx context.Context) {
 			return
 		case <-ticker.C:
 			checkCtx, cancel := context.WithTimeout(ctx, sessionCheck)
-			if appErr := c.admission.ValidateWebSocketPrincipal(checkCtx, c.principal); appErr != nil {
-				cancel()
-				c.close(CloseSessionRevoked, localizedCloseReason(c.localizer, c.locale, websocketCloseMessages["session_revoked"]), false)
-				return
-			}
-			authorized := c.subscriptionsStillAuthorized(checkCtx)
+			ended := c.recheck(checkCtx)
 			cancel()
-			if !authorized {
-				c.close(CloseAuthorizationChanged, localizedCloseReason(c.localizer, c.locale, websocketCloseMessages["authorization_changed"]), false)
+			if ended {
 				return
 			}
 		}
 	}
 }
 
-func (c *Conn) subscriptionsStillAuthorized(ctx context.Context) bool {
+// recheck closes a connection whose session or authority has ended. When they
+// cannot be judged the connection closes too, because it may not go on without
+// them, but as a server failure that the client can resume from.
+func (c *Conn) recheck(ctx context.Context) (ended bool) {
+	err := c.admission.ValidateWebSocketPrincipal(ctx, c.principal)
+	if err != nil && !apperror.IsServerFailure(err) {
+		c.close(CloseSessionRevoked, localizedCloseReason(c.localizer, c.locale, websocketCloseMessages["session_revoked"]), false)
+		return true
+	}
+	if err == nil {
+		err = c.recheckSubscriptions(ctx)
+	}
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, ErrAuthorityEnded):
+		c.close(CloseAuthorizationChanged, localizedCloseReason(c.localizer, c.locale, websocketCloseMessages["authorization_changed"]), false)
+	default:
+		c.close(CloseServer, localizedCloseReason(c.localizer, c.locale, websocketCloseMessages["connection_closed"]), true)
+	}
+	return true
+}
+
+func (c *Conn) recheckSubscriptions(ctx context.Context) error {
 	c.mu.Lock()
 	subs := cloneSubscriptions(c.subscriptions)
 	binding := c.binding
@@ -147,21 +164,30 @@ func (c *Conn) subscriptionsStillAuthorized(ctx context.Context) bool {
 	}
 	c.mu.Unlock()
 
-	if binding != nil && !binding.Recheck(ctx) {
-		return false
-	}
-	return subscriptionsAuthorized(ctx, c.admission, invocation.New(c.principal, c.metadata), subs)
-}
-
-func subscriptionsAuthorized(ctx context.Context, admission *app.RealtimeAdmission, inv invocation.Invocation, subs map[string]Subscription) bool {
-	ctx, cancel := context.WithTimeout(ctx, sessionCheck)
-	defer cancel()
-	for _, sub := range subs {
-		if err := admission.AuthorizeWebSocketSubscription(ctx, inv, sub.Action, sub.Resource.model()); err != nil {
-			return false
+	if binding != nil {
+		if err := binding.Recheck(ctx); err != nil {
+			return err
 		}
 	}
-	return true
+	return recheckSubscriptions(ctx, c.admission, invocation.New(c.principal, c.metadata), subs)
+}
+
+// recheckSubscriptions returns ErrAuthorityEnded when a subscription would be
+// refused now, and another error when one could not be judged.
+func recheckSubscriptions(ctx context.Context, admission *app.RealtimeAdmission, inv invocation.Invocation, subs map[string]Subscription) error {
+	ctx, cancel := context.WithTimeout(ctx, sessionCheck)
+	defer cancel()
+	var undecided error
+	for _, sub := range subs {
+		err := admission.AuthorizeWebSocketSubscription(ctx, inv, sub.Action, sub.Resource.model())
+		if err != nil && !apperror.IsServerFailure(err) {
+			return ErrAuthorityEnded
+		}
+		if undecided == nil {
+			undecided = err
+		}
+	}
+	return undecided
 }
 
 func (c *Conn) handleRequest(ctx context.Context, request *Request) {

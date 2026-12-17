@@ -67,6 +67,18 @@ func TestErrorMatchingHelpers(t *testing.T) {
 	require.False(t, ok, "As() matched a non-application error")
 }
 
+func TestServerFailuresAreNotRefusals(t *testing.T) {
+	t.Parallel()
+	for _, code := range []apperror.Code{"authentication.internal", "exam.unavailable", "authentication.rate_limit_unavailable", "admission.busy"} {
+		require.True(t, apperror.IsServerFailure(errors.Join(apperror.New(code))), code)
+	}
+	for _, code := range []apperror.Code{"authentication.token_invalid", "authorization.denied", "resource.not_found", "exam.archived"} {
+		require.False(t, apperror.IsServerFailure(apperror.New(code).Wrap(errors.New("cause"))), code)
+	}
+	require.True(t, apperror.IsServerFailure(errors.New("no code")))
+	require.False(t, apperror.IsServerFailure(nil))
+}
+
 func TestErrorHasNoHTTPOrTransportMetadata(t *testing.T) {
 	t.Parallel()
 

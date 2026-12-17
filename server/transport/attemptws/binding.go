@@ -11,6 +11,7 @@ import (
 	"context"
 	"sync/atomic"
 
+	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/logging"
@@ -58,14 +59,20 @@ func (b *examAttemptBinding) Pinned() []websocket.Subscription {
 		Resource: websocket.Resource{Type: model.ResourceExamSitting, ID: b.sittingID.String()}}}
 }
 
-func (b *examAttemptBinding) Recheck(ctx context.Context) bool {
+func (b *examAttemptBinding) Recheck(ctx context.Context) error {
 	// A disconnected socket can never transfer candidate authority to a replay.
 	if b.closed.Load() {
-		return false
+		return websocket.ErrAuthorityEnded
 	}
 	current, err := b.attempts.RecheckCandidateConnection(ctx, b.access)
-	return err == nil && current.ParticipationID == b.participationID &&
-		current.Generation == b.generation && current.SittingID == b.sittingID
+	if apperror.IsServerFailure(err) {
+		return err
+	}
+	if err != nil || current.ParticipationID != b.participationID ||
+		current.Generation != b.generation || current.SittingID != b.sittingID {
+		return websocket.ErrAuthorityEnded
+	}
+	return nil
 }
 
 func (b *examAttemptBinding) Close(ctx context.Context) {

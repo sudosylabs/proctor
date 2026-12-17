@@ -146,6 +146,22 @@ func As(err error) (*Error, bool) {
 	return nil, false
 }
 
+// IsServerFailure reports whether err means that the server could not do or
+// decide something, rather than that it refused. A code says so in its
+// condition, the last segment, which the HTTP error catalog lists; an error
+// without a code was never a refusal.
+func IsServerFailure(err error) bool {
+	if err == nil {
+		return false
+	}
+	got, ok := As(err)
+	if !ok {
+		return true
+	}
+	code := string(got.code)
+	return strings.HasSuffix(code, "unavailable") || strings.HasSuffix(code, "internal") || strings.HasSuffix(code, "busy")
+}
+
 // CodeOf returns the first *Error's code in err's chain, or fallback.
 func CodeOf(err error, fallback Code) string {
 	if got, ok := As(err); ok {

@@ -467,3 +467,60 @@ func TestPeriodicValidationClosesUnauthorizedSubscription(t *testing.T) {
 		require.Equal(t, CloseAuthorizationChanged, frames[0].code)
 	})
 }
+
+// A check that could not be made says nothing about the session or what it may
+// see, so the client is told of a server failure, after which it resumes,
+// rather than to sign in again.
+func TestPeriodicValidationFailureClosesAResumableConnection(t *testing.T) {
+	t.Parallel()
+	for name, arrange := range map[string]func(*realtimeadmissiontest.Options, *Conn, *realtimeadmissiontest.World){
+		"session": func(options *realtimeadmissiontest.Options, _ *Conn, _ *realtimeadmissiontest.World) {
+			options.SessionUnreadable = true
+		},
+		"subscription": func(_ *realtimeadmissiontest.Options, runtime *Conn, world *realtimeadmissiontest.World) {
+			if runtime != nil {
+				sub := validInboundSubscription()
+				sub.Resource.ID = world.UnreadableClass().String()
+				runtime.subscriptions[sub.Key()] = sub
+			}
+		},
+		"binding": func(_ *realtimeadmissiontest.Options, runtime *Conn, _ *realtimeadmissiontest.World) {
+			if runtime != nil {
+				runtime.Bind("one", &testBinding{key: "example", recheck: func(context.Context) error { return errors.New("unavailable") }})
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				var options realtimeadmissiontest.Options
+				arrange(&options, nil, nil)
+				world := realtimeadmissiontest.New(t, options)
+				runtime, peer := newInboundRuntime(t, world)
+				arrange(&options, runtime, world)
+				runtime.replayable = true
+				peer.listen()
+				go runtime.sessionPump(t.Context())
+				time.Sleep(sessionCheck)
+				synctest.Wait()
+				require.Equal(t, []peerClose{{code: CloseServer, reason: "connection closed"}}, peer.closeFrames())
+				runtime.mu.Lock()
+				defer runtime.mu.Unlock()
+				require.True(t, runtime.replayable)
+			})
+		})
+	}
+}
+
+// One subscription known to be refused outweighs another that cannot be judged.
+func TestPeriodicValidationPrefersARefusalToAFailure(t *testing.T) {
+	t.Parallel()
+	world := realtimeadmissiontest.New(t, realtimeadmissiontest.Options{})
+	runtime, _ := newInboundRuntime(t, world)
+	for _, id := range []model.ClassID{world.UnreadableClass(), world.MissingClass()} {
+		sub := validInboundSubscription()
+		sub.Resource.ID = id.String()
+		runtime.subscriptions[sub.Key()] = sub
+	}
+	require.ErrorIs(t, runtime.recheckSubscriptions(t.Context()), ErrAuthorityEnded)
+}

@@ -78,7 +78,7 @@ var ErrAccessEnded = errors.New("environment access ended")
 // says nothing about whether the candidate still has it.
 func (a *Access) recheck(ctx context.Context, inv invocation.Invocation, access CandidateAccess) error {
 	_, err := a.verify(ctx, inv, access)
-	if err != nil && !apperror.Is(err, "exam.attempt.unavailable") {
+	if err != nil && !apperror.IsServerFailure(err) {
 		return ErrAccessEnded
 	}
 	return err

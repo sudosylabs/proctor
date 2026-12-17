@@ -235,10 +235,13 @@ message reached an inbox. A worker retries recording an accepted message
 without sending it again. A later worker that finds an unfinished send
 records acceptance as uncertain and leaves any resend to an operator.
 
-Before each attempt, run the relevance check for that template family. An
-expired recovery credential, or a Sitting fact that has since been replaced,
-is suppressed rather than delivered late. Historical security notices and
-receipts may still be relevant.
+A delivery that is no longer wanted is suppressed rather than sent late, and
+the Store decides it where the fact lives. Starting a delivery checks, under
+the Store's locks, that a credential or invitation is still current, that a
+Sitting notice still matches its Sitting and that a retention notice still
+applies. Every other notice, such as a security notice or a receipt, records a fact and
+stays worth sending until its deadline. A new template that can go stale needs
+its own Store fence.
 
 ## Write templates and localization
 
@@ -266,7 +269,7 @@ For mail, also test:
 - locale fallback and escaping
 - encryption, key availability and rotation
 - suppression when mail is disabled
-- relevance checks, and retry with a stable Message-ID
+- suppression of stale notices, and retry with a stable Message-ID
 - bounded fan-out and removing duplicate recipients
 - behavior from the application through to SMTP, using the isolated capture
   service

@@ -8,7 +8,6 @@
 package mail
 
 import (
-	"context"
 	"encoding/base64"
 	"testing"
 	"time"
@@ -44,9 +43,6 @@ func TestSubmissionReceiptMailPreparerCreatesBoundedReceipt(t *testing.T) {
 	require.Contains(t, opened.Text, "Exam: "+details.ExamTitle, "the receipt names the Exam")
 	require.Contains(t, opened.Text, "Receipt code: "+details.ReceiptCode.Display(), "the receipt shows its code")
 	require.Contains(t, opened.Text, "Submitted: Friday 21 August 2026, 09:30:00 UTC", "the receipt shows when it was sealed")
-	relevance, relevanceErr := evaluateDeliveryRelevance(context.Background(), prepared.Delivery)
-	require.NoError(t, relevanceErr, "receipt relevance")
-	require.Equal(t, deliveryRelevant, relevance, "receipt relevance")
 
 	for name, code := range map[string]model.SubmissionReceiptCode{"missing": "", "display form": model.SubmissionReceiptCode(details.ReceiptCode.Display())} {
 		invalid := details

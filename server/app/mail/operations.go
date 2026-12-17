@@ -507,10 +507,6 @@ func (s *Operations) mutate(
 
 	now := model.TimeUTC(s.deps.Now())
 	if retry {
-		relevance, relevanceErr := evaluateDeliveryRelevance(ctx, delivery)
-		if relevanceErr != nil || relevance != deliveryRelevant {
-			return DeliveryView{}, apperror.New("mail.conflict").Wrap(relevanceErr)
-		}
 		if _, transitionErr := delivery.OperatorRetry(now); transitionErr != nil {
 			return DeliveryView{}, apperror.New("mail.conflict").Wrap(transitionErr)
 		}

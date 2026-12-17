@@ -8,7 +8,6 @@
 package mail
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -39,9 +38,6 @@ func TestResultReleaseMailPreparerContainsOnlyAvailabilityFacts(t *testing.T) {
 	opened := openedMail(t, prepared.Delivery)
 	require.Contains(t, opened.Text, "Exam: "+details.ExamTitle, "the notice names the Exam")
 	require.Contains(t, opened.Text, "Released: Friday 21 August 2026, 14:00 UTC", "the notice shows when the result was released")
-	relevance, relevanceErr := evaluateDeliveryRelevance(context.Background(), prepared.Delivery)
-	require.NoError(t, relevanceErr, "release relevance")
-	require.Equal(t, deliveryRelevant, relevance, "release relevance")
 }
 
 func TestResultReleaseMailPreparerSuppressesInactiveCandidate(t *testing.T) {

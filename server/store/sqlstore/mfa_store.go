@@ -285,73 +285,28 @@ func replaceMFARecoveryCodes(
 // unconsumed recovery-code hash. A replayed time step or unknown code yields a
 // not-found error.
 func (s SQLMFAStore) ConsumeSecondFactor(ctx context.Context, input *store.MFASecondFactorConsumption) error {
-	userID := input.UserID
-	timeStep := input.TimeStep
-	recoveryCodeHash := input.RecoveryCodeHash
-	now := input.Now
-	if !userID.IsValid() ||
-		now.IsZero() ||
-		((timeStep <= 0) == (recoveryCodeHash == "")) ||
-		(recoveryCodeHash != "" && !model.IsValidTokenHash(recoveryCodeHash)) {
+	if input == nil ||
+		!input.UserID.IsValid() ||
+		!input.CredentialID.IsValid() ||
+		input.VerifiedAt.IsZero() ||
+		((input.TimeStep <= 0) == (input.RecoveryCodeHash == "")) ||
+		(input.RecoveryCodeHash != "" && !model.IsValidTokenHash(input.RecoveryCodeHash)) {
 		return store.NewErrInvalidInput("mfa_credential", "consume", nil)
 	}
 
 	_, err := runSQLTransaction(ctx, s.GetMaster().Begin, "MFA consumption", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
-		at := model.TimeUTC(now)
-		if err := lockMFAUser(ctx, tx, userID.String()); err != nil {
+		if err := lockMFAUser(ctx, tx, input.UserID.String()); err != nil {
 			return struct{}{}, err
 		}
-
-		if timeStep > 0 {
-			result, err := tx.Exec(
-				ctx,
-				`
-			UPDATE mfa_credentials
-			   SET updated_at = GREATEST(updated_at, ?),
-			       last_used_time_step = ?
-			 WHERE user_id = ? AND archived_at IS NULL AND state = 'active'
-			   AND last_used_time_step < ?`,
-				at,
-				timeStep,
-				userID,
-				timeStep,
-			)
-			if err != nil {
-				return struct{}{}, fmt.Errorf("consume MFA time step: %w", err)
-			}
-			if err := requireAffected(result, "mfa_credential", userID.String()); err != nil {
-				return struct{}{}, err
-			}
-		} else {
-			var credentialID string
-			if err := tx.Get(ctx, &credentialID, `
-			SELECT id FROM mfa_credentials
-			 WHERE user_id = ? AND archived_at IS NULL AND state = 'active'
-			 FOR UPDATE`, userID); err != nil {
-				return struct{}{}, translateError("mfa_credential", userID.String(), err)
-			}
-
-			result, err := tx.Exec(
-				ctx,
-				`
-			UPDATE mfa_recovery_codes
-			   SET updated_at = GREATEST(updated_at, ?), consumed_at = GREATEST(created_at, ?)
-			 WHERE user_id = ? AND code_hash = ?
-			   AND archived_at IS NULL AND consumed_at IS NULL`,
-				at,
-				at,
-				userID,
-				recoveryCodeHash,
-			)
-			if err != nil {
-				return struct{}{}, fmt.Errorf("consume MFA recovery code: %w", err)
-			}
-			if err := requireAffected(result, "mfa_recovery_code", ""); err != nil {
-				return struct{}{}, err
-			}
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return struct{}{}, err
 		}
-
-		return struct{}{}, nil
+		at = model.TimeUTC(at)
+		if input.VerifiedAt.After(at.Add(time.Minute)) || input.VerifiedAt.Before(at.Add(-time.Minute)) {
+			return struct{}{}, store.NewErrConflict("mfa_credential", "verification_expired", nil)
+		}
+		return struct{}{}, consumeExactMFAFactor(ctx, tx, input.UserID, input.CredentialID, input.TimeStep, input.RecoveryCodeHash, at)
 	})
 	return err
 }

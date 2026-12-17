@@ -369,7 +369,7 @@ func (s *mfaApplicationStoreFake) SavePending(ctx context.Context, input *store.
 }
 
 func (s *mfaApplicationStoreFake) Challenge(ctx context.Context, input *store.MFAChallenge) (*store.SessionReauthenticationResult, error) {
-	if err := s.ConsumeSecondFactor(ctx, &store.MFASecondFactorConsumption{UserID: input.Principal.UserID, TimeStep: input.TimeStep, RecoveryCodeHash: input.RecoveryCodeHash, Now: input.VerifiedAt}); err != nil {
+	if err := s.ConsumeSecondFactor(ctx, &store.MFASecondFactorConsumption{UserID: input.Principal.UserID, CredentialID: input.CredentialID, TimeStep: input.TimeStep, RecoveryCodeHash: input.RecoveryCodeHash, VerifiedAt: input.VerifiedAt}); err != nil {
 		return nil, err
 	}
 	s.upgrade(input.VerifiedAt)

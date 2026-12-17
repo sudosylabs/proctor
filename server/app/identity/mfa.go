@@ -76,11 +76,16 @@ func (s *mfaMechanics) consumeSecondFactor(
 
 	if err := mfaPersistence.ConsumeSecondFactor(ctx, &store.MFASecondFactorConsumption{
 		UserID:           model.UserID(userID),
+		CredentialID:     proof.credentialID,
 		TimeStep:         proof.step,
 		RecoveryCodeHash: proof.recoveryHash,
-		Now:              now,
+		VerifiedAt:       now,
 	}); err != nil {
-		if store.IsNotFound(err) {
+		// A factor already used, a credential replaced since it was read, or
+		// a verification too far from the database clock all read as a
+		// wrong code.
+		var conflict *store.ErrConflict
+		if store.IsNotFound(err) || (errors.As(err, &conflict) && conflict.Constraint == "verification_expired") {
 			return mfaInvalidCodeError()
 		}
 		return mfaStoreErrors.Translate(err)

@@ -336,7 +336,7 @@ func consumeExactMFAFactor(
 	result, err := tx.Exec(
 		ctx,
 		`UPDATE mfa_recovery_codes
-		SET updated_at = GREATEST(updated_at, ?), consumed_at = ?
+		SET updated_at = GREATEST(updated_at, ?), consumed_at = GREATEST(created_at, ?)
 		WHERE user_id = ?
 			AND code_hash = ?
 			AND archived_at IS NULL

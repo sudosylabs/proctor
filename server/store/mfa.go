@@ -104,12 +104,16 @@ type MFAStore interface {
 	Disable(context.Context, *MFADisablement) error
 }
 
-// MFASecondFactorConsumption is the input to MFAStore.ConsumeSecondFactor.
+// MFASecondFactorConsumption is the input to MFAStore.ConsumeSecondFactor:
+// the factor a sign-in verified against CredentialID at VerifiedAt. The Store
+// consumes it only while that credential is still the user's active one and
+// VerifiedAt is within a minute of the database clock, as a challenge does.
 type MFASecondFactorConsumption struct {
 	UserID           model.UserID
+	CredentialID     model.MFACredentialID
 	TimeStep         int64
 	RecoveryCodeHash string
-	Now              time.Time
+	VerifiedAt       time.Time
 }
 
 // MFARecoveryCodeSummary describes a user's unarchived recovery codes. Issued

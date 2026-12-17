@@ -126,8 +126,11 @@ func TestMFAAssistedResetAtomicRetirementAndRestrictedReenrollment(t *testing.T)
 	require.True(t, store.IsNotFound(err), "retired access resolved")
 	_, err = s.PersonalAccessToken().Resolve(ctx, patHash, model.NowUTC(), time.Minute)
 	require.True(t, store.IsNotFound(err), "retired PAT resolved")
-	err = s.MFA().ConsumeSecondFactor(ctx, &store.MFASecondFactorConsumption{UserID: f.target.ID, TimeStep: 0, RecoveryCodeHash: oldCode, Now: model.NowUTC()})
-	require.True(t, store.IsNotFound(err), "old recovery code survived")
+	var usableOldCodes int
+	err = s.GetMaster().Get(ctx, &usableOldCodes, `SELECT COUNT(*) FROM mfa_recovery_codes
+		WHERE user_id=? AND code_hash=? AND archived_at IS NULL AND consumed_at IS NULL`, f.target.ID.String(), oldCode)
+	require.NoError(t, err)
+	require.Zero(t, usableOldCodes, "old recovery code survived")
 	var pendingTokens int
 	err = s.GetMaster().Get(ctx, &pendingTokens, `SELECT COUNT(*) FROM user_tokens WHERE user_id=? AND archived_at IS NULL AND consumed_at IS NULL`, f.target.ID.String())
 	require.NoError(t, err, "pending primary recovery grants")

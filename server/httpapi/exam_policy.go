@@ -17,11 +17,11 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-// decodeWholeObject decodes a JSON object that must carry every one of the
-// members. Go decodes a missing or null member as its zero value, which for a
-// policy reads as turned off, so a policy someone forgot to send would disable
-// the one they have.
-func decodeWholeObject(data []byte, target any, members ...string) error {
+// decodeWholeObject decodes a JSON object in which no member may be null and
+// the required ones may not be left out. Go decodes a missing or null member as
+// its zero value, which for a policy reads as turned off, so a policy someone
+// forgot to send would disable the one they have.
+func decodeWholeObject(data []byte, target any, required ...string) error {
 	if err := route.DecodeJSONObject(data, target); err != nil {
 		return err
 	}
@@ -29,11 +29,32 @@ func decodeWholeObject(data []byte, target any, members ...string) error {
 	if err := json.Unmarshal(data, &present); err != nil {
 		return err
 	}
-	for _, name := range members {
-		if value, ok := present[name]; !ok || bytes.Equal(value, []byte("null")) {
-			return fmt.Errorf("%s is required and must not be null", name)
+	for name, value := range present {
+		if bytes.Equal(value, []byte("null")) {
+			return fmt.Errorf("%s must not be null", name)
 		}
 	}
+	for _, name := range required {
+		if _, ok := present[name]; !ok {
+			return fmt.Errorf("%s is required", name)
+		}
+	}
+	return nil
+}
+
+// optionalID is an identifier a request may leave out. It is empty only when
+// the request did: an empty or malformed one is refused, not read as absent.
+type optionalID string
+
+func (id *optionalID) UnmarshalJSON(data []byte) error {
+	var text string
+	if err := json.Unmarshal(data, &text); err != nil {
+		return err
+	}
+	if !model.IsValidOpaqueID(text) {
+		return errors.New("identifier is malformed")
+	}
+	*id = optionalID(text)
 	return nil
 }
 
@@ -81,40 +102,10 @@ func (d *browserPolicyDocument) UnmarshalJSON(encoded []byte) error {
 func (d *browserPolicyRuleDocument) UnmarshalJSON(encoded []byte) error {
 	type wire browserPolicyRuleDocument
 	var decoded wire
-	if err := route.DecodeJSONObject(encoded, &decoded); err != nil {
+	if err := decodeWholeObject(encoded, &decoded, "rule_id", "origin", "path_prefix", "host_match",
+		"allow_redirects", "blocked_navigation_outcome", "institution_http_exception"); err != nil {
 		return err
 	}
-
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(encoded, &members); err != nil {
-		return err
-	}
-
-	for _, name := range []string{
-		"rule_id",
-		"origin",
-		"path_prefix",
-		"host_match",
-		"allow_redirects",
-		"blocked_navigation_outcome",
-		"institution_http_exception",
-	} {
-		if members[name] == nil || bytes.Equal(bytes.TrimSpace(members[name]), []byte("null")) {
-			return errors.New("browser policy rule fields are required")
-		}
-	}
-
-	expected := 7
-	if label, present := members["label"]; present {
-		if bytes.Equal(bytes.TrimSpace(label), []byte("null")) {
-			return errors.New("browser policy rule label must be a string when present")
-		}
-		expected++
-	}
-	if len(members) != expected {
-		return errors.New("browser policy rule contains an unknown field")
-	}
-
 	*d = browserPolicyRuleDocument(decoded)
 	return nil
 }
@@ -169,7 +160,7 @@ func browserPolicyDocumentFromModel(policy model.BrowserPolicy) browserPolicyDoc
 // returned. A policy that names no profile leaves profile_id out.
 type examExecutionPolicyDocument struct {
 	Enabled     bool                      `json:"enabled"`
-	ProfileID   string                    `json:"profile_id,omitempty"`
+	ProfileID   optionalID                `json:"profile_id,omitempty"`
 	RecordInput bool                      `json:"record_input"`
 	Terminals   int                       `json:"terminals"`
 	Preview     examPreviewPolicyDocument `json:"preview"`

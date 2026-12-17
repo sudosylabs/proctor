@@ -727,21 +727,65 @@ func TestDraftEditSeesAuthorityExpireWhileItWaited(t *testing.T) {
 		for waitsFor, lock := range map[string]string{
 			"exam":   `SELECT id FROM exams WHERE id IN (SELECT exam_id FROM exam_managers WHERE user_id = $1) FOR UPDATE`,
 			"record": `SELECT id FROM ` + table + ` WHERE ` + test.where + ` FOR UPDATE`,
+			// The last thing the edit waits for, once its authority is locked.
+			"profile": `SELECT id FROM environment_profiles WHERE $1 <> '' FOR UPDATE`,
 		} {
 			t.Run(table+"/behind the "+waitsFor, func(t *testing.T) {
 				t.Parallel()
 				f := newDraftEditing(t)
+				execution := f.executionEdit(t)
 				database := f.persistence.GetMaster().DB()
 				database.MustExec(`UPDATE `+table+` SET `+test.ends+` = clock_timestamp() + interval '3 seconds' WHERE `+test.where, f.teacher.String())
 				response := f.behind(t, func(tx *sqlx.Tx) { tx.MustExec(lock, f.teacher.String()) }, func() {
 					database.MustExec(`SELECT pg_sleep(GREATEST(0, extract(epoch FROM max(`+test.ends+`) - clock_timestamp()) + 0.05)) FROM `+table+` WHERE `+test.where, f.teacher.String())
-				}, draftTextEdit(`"title":"Compilers"`))
+				}, execution)
 				assertProblemCode(t, response, test.want)
-				title, _ := f.storedDraft(t)
-				require.Equal(t, "Systems Programming", title)
+				_, revision := f.storedDraft(t)
+				require.EqualValues(t, 1, revision)
 			})
 		}
 	}
+}
+
+// executionEdit turns execution on, so it waits for the exam, for the author's
+// authority and for the profile it names, in that order.
+func (f *draftEditing) executionEdit(t *testing.T) draftEdit {
+	t.Helper()
+	for _, edit := range draftEdits(t, f) {
+		if edit.part == "execution" {
+			return edit
+		}
+	}
+	t.Fatal("no execution edit")
+	return draftEdit{}
+}
+
+// The wait itself costs the author nothing while their authority lasts.
+func TestDraftEditSurvivesAWaitForItsProfile(t *testing.T) {
+	t.Parallel()
+	f := newDraftEditing(t)
+	execution := f.executionEdit(t)
+	readDraftEditReceipt(t, f.whileUncommitted(t, func(tx *sqlx.Tx) {
+		tx.MustExec(`SELECT id FROM environment_profiles FOR UPDATE`)
+	}, execution))
+}
+
+// A disabled policy may leave the profile out. Naming one badly is an error,
+// not another way of leaving it out.
+func TestDraftEditTellsAnAbsentProfileFromAMalformedOne(t *testing.T) {
+	t.Parallel()
+	f := newDraftEditing(t)
+	edit := f.executionEdit(t)
+	disabled := func(profile string) draftEdit {
+		edit.changed = `{"expected_revision":REVISION,"execution":{"enabled":false,` + profile + `"record_input":false,"terminals":0,"preview":{"enabled":false,"ports":[]}}}`
+		return edit
+	}
+	for _, profile := range []string{`"profile_id":null,`, `"profile_id":"",`, `"profile_id":"not-an-id",`} {
+		response := f.edit(t, disabled(profile), model.NewID(), 1)
+		require.Equal(t, http.StatusBadRequest, response.Code, "%s: %s", profile, response.Body.String())
+	}
+	receipt := readDraftEditReceipt(t, f.edit(t, disabled(""), model.NewID(), 1))
+	require.False(t, receipt.Changed)
 }
 
 // A role over the whole institution does not reach into an archived unit.

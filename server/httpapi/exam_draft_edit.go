@@ -180,16 +180,9 @@ func (h examHandlers) configureDraftExecution(request route.Request) (route.Resu
 	if err := request.DecodeJSON(&body); err != nil {
 		return route.Result{}, err
 	}
-	var profile model.EnvironmentProfileID
-	if body.Execution.ProfileID != "" {
-		var err error
-		if profile, err = model.ParseEnvironmentProfileID(body.Execution.ProfileID); err != nil {
-			return route.Result{}, route.InvalidRequest(err)
-		}
-	}
 	return h.editDraft(request, body.ExpectedDraftRevision, model.ExecutionPolicy{
 		Enabled:     body.Execution.Enabled,
-		Profile:     profile,
+		Profile:     model.EnvironmentProfileID(body.Execution.ProfileID),
 		RecordInput: body.Execution.RecordInput,
 		Terminals:   body.Execution.Terminals,
 		Preview:     model.PreviewPolicy(body.Execution.Preview),

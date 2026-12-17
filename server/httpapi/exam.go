@@ -689,7 +689,7 @@ func examPolicyResponseFromModel(policy model.ExamPolicySet) examPolicyResponse 
 		},
 		Execution: examExecutionPolicyDocument{
 			Enabled:     policy.Execution.Enabled,
-			ProfileID:   policy.Execution.Profile.String(),
+			ProfileID:   optionalID(policy.Execution.Profile),
 			RecordInput: policy.Execution.RecordInput,
 			Terminals:   policy.Execution.Terminals,
 			Preview:     examPreviewPolicyDocument(policy.Execution.Preview.Clone()),

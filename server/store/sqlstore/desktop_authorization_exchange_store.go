@@ -128,7 +128,7 @@ func exchangeDesktopAuthorizationCode(
 	if err != nil {
 		return nil, err
 	}
-	if err = insertDesktopExchangeSession(ctx, tx, input, candidate, credentials, now); err != nil {
+	if err = insertIssuedSession(ctx, tx, candidate, credentials, input.MaximumActive); err != nil {
 		return nil, err
 	}
 	if err = completeDesktopExchange(ctx, tx, input, transaction, now); err != nil {
@@ -391,60 +391,6 @@ func prepareDesktopExchangeSession(
 	}
 
 	return &candidate, credentials, nil
-}
-
-// insertDesktopExchangeSession enforces the per-user session limit, inserts the session and credentials and records the login.
-func insertDesktopExchangeSession(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	input *store.DesktopAuthorizationExchange,
-	candidate *model.Session,
-	credentials []*model.SessionCredential,
-	now time.Time,
-) error {
-	var active int
-	if err := tx.Get(ctx, &active, `SELECT COUNT(*)
-		FROM sessions
-		WHERE user_id = ?
-			AND archived_at IS NULL
-			AND revoked_at IS NULL
-			AND idle_expires_at > ?::timestamptz
-			AND expires_at > ?::timestamptz`, candidate.UserID.String(), now, now); err != nil {
-		return fmt.Errorf("count desktop sessions: %w", err)
-	}
-
-	if active >= input.MaximumActive {
-		return store.NewErrConflict("session", "sessions_maximum_per_user", nil)
-	}
-	if err := insertSession(ctx, tx, candidate); err != nil {
-		return err
-	}
-
-	for _, credential := range credentials {
-		if err := insertSessionCredential(ctx, tx, credential); err != nil {
-			return err
-		}
-	}
-
-	userUpdate, err := tx.Exec(ctx, `UPDATE users
-		SET updated_at = GREATEST(updated_at, ?),
-			last_login_at = GREATEST(last_login_at, created_at, ?),
-			last_activity_at = GREATEST(last_activity_at, created_at, ?)
-		WHERE id = ?
-			AND archived_at IS NULL
-			AND disabled_at IS NULL`, now, now, now, candidate.UserID.String())
-	if err != nil {
-		return fmt.Errorf("update desktop user login time: %w", err)
-	}
-
-	if affected, affectedErr := userUpdate.RowsAffected(); affectedErr != nil || affected != 1 {
-		if affectedErr != nil {
-			return fmt.Errorf("read desktop user login update: %w", affectedErr)
-		}
-		return store.NewErrNotFound("user", candidate.UserID.String())
-	}
-
-	return nil
 }
 
 func completeDesktopExchange(

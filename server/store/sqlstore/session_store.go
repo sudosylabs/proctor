@@ -215,7 +215,10 @@ func requireSessionIssuance(ctx context.Context, tx *sqlxTxWrapper, input *store
 	return requireExactExternalIdentity(ctx, tx, candidate.UserID, candidate.AuthenticationProviderID, candidate.ExternalIdentityID)
 }
 
-// insertIssuedSession enforces the per-user session limit, inserts the session and credentials and records the login.
+// insertIssuedSession enforces the per-user session limit at the session's
+// creation instant, inserts the session and its credentials and records the
+// login. Every way of issuing a session goes through it, after taking the
+// user's session lock.
 func insertIssuedSession(
 	ctx context.Context,
 	tx *sqlxTxWrapper,

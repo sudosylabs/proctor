@@ -145,10 +145,11 @@ func (s *Store) applyReload(candidate Config) (ReloadResult, error) {
 	return result, nil
 }
 
-// A list or map is replaced as one field. Its entry descriptions describe
-// changes within that value for preview and audit.
-var liveFields = sync.OnceValue(func() [][]int {
-	var indices [][]int
+// liveFields indexes each category's live fields. A list or map is
+// replaced as one field. Its entry descriptions describe changes within
+// that value for preview and audit.
+var liveFields = sync.OnceValue(func() map[Category][][]int {
+	indices := map[Category][][]int{}
 	for _, category := range DescribeSettings() {
 		for _, field := range category.Fields {
 			if field.Apply != SettingsLive || strings.ContainsAny(field.Path, "[*") {
@@ -161,19 +162,52 @@ var liveFields = sync.OnceValue(func() [][]int {
 				index = append(index, member.Index...)
 				typ = member.Type
 			}
-			indices = append(indices, index)
+			indices[category.Category] = append(indices[category.Category], index)
 		}
 	}
 	return indices
 })
 
+// reloadable is the running configuration with the candidate's live
+// fields. The candidate was validated whole, but its live fields can depend
+// on its restart fields, which keep their running values until a restart:
+// metrics can take over the address the server leaves. When the whole mix
+// is invalid, live changes apply category by category for as long as one
+// still fits; a category whose change does not fit keeps its running values
+// and waits for the restart with what it depends on. Without this, the
+// invalid mix would fail every reload, and every later live change of any
+// category would wait for the restart too.
 func reloadable(running, candidate Config) Config {
+	categories := Categories()
+	if effective := withLive(running, candidate, categories...); effective.Validate() == nil {
+		return effective
+	}
 	effective := running.Clone()
-	to, from := reflect.ValueOf(&effective).Elem(), reflect.ValueOf(candidate.Clone())
-	for _, index := range liveFields() {
-		to.FieldByIndex(index).Set(from.FieldByIndex(index))
+	for applied := true; applied; {
+		applied = false
+		for index := 0; index < len(categories); {
+			if next := withLive(effective, candidate, categories[index]); next.Validate() == nil {
+				effective, applied = next, true
+				categories = slices.Delete(categories, index, index+1)
+				continue
+			}
+			index++
+		}
 	}
 	return effective
+}
+
+// withLive copies the candidate's live fields of categories into a copy of
+// base.
+func withLive(base, candidate Config, categories ...Category) Config {
+	result := base.Clone()
+	to, from := reflect.ValueOf(&result).Elem(), reflect.ValueOf(candidate.Clone())
+	for _, category := range categories {
+		for _, index := range liveFields()[category] {
+			to.FieldByIndex(index).Set(from.FieldByIndex(index))
+		}
+	}
+	return result
 }
 
 // ApplyError identifies the category whose listener rejected a revision.

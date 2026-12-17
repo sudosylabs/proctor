@@ -314,6 +314,40 @@ func TestReloadKeepsRestartRequiredSettingsAndNamesThem(t *testing.T) {
 	require.Equal(t, int32(0), notifications.Load(), "listeners notified of a change that was not applied")
 }
 
+// A save validated as a whole can be invalid as the reload applies it:
+// restart fields keep their running values while live fields change. The
+// live change that conflicts waits for the restart with the rest, and every
+// other live change still applies.
+func TestReloadDefersALiveChangeThatOnlyFitsTheRestartChanges(t *testing.T) {
+	t.Parallel()
+
+	backing := NewMemoryStore(nil)
+	store, err := NewStore(context.Background(), backing)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	running := store.Get()
+
+	// The server moves off its address and metrics take it over.
+	swapped := running.Clone()
+	swapped.Metrics.Enabled = true
+	swapped.Metrics.ListenAddress = running.Server.ListenAddress
+	swapped.Server.ListenAddress = "127.0.0.1:9000"
+	require.NoError(t, swapped.Validate(), "the save is valid as a whole")
+	result, err := store.ApplyReload(swapped)
+	require.NoError(t, err)
+	require.Contains(t, result.RestartRequired, "Server.ListenAddress")
+	require.Contains(t, result.RestartRequired, "Metrics.ListenAddress")
+	require.Equal(t, running.Metrics, store.Get().Metrics, "metrics wait for the server to leave the address")
+
+	// A later live change of another category applies.
+	later := swapped.Clone()
+	later.Log.Targets[0].Level = "debug"
+	_, err = store.ApplyReload(later)
+	require.NoError(t, err)
+	require.Equal(t, "debug", store.Get().Log.Targets[0].Level)
+	require.Equal(t, running.Metrics, store.Get().Metrics)
+}
+
 func TestReloadRollsBackAppliedListenersWhenOneFails(t *testing.T) {
 	t.Parallel()
 

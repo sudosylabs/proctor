@@ -124,12 +124,6 @@ type examPolicyResponse struct {
 	Help           examHelpPolicyDocument       `json:"help"`
 }
 
-// examHelpPolicyDocument is the help policy, as requested and as returned.
-type examHelpPolicyDocument struct {
-	Enabled  bool `json:"enabled"`
-	Requests int  `json:"requests"`
-}
-
 type examConnectionPolicyResponse struct {
 	Outcome string `json:"outcome"`
 }
@@ -698,7 +692,7 @@ func examPolicyResponseFromModel(policy model.ExamPolicySet) examPolicyResponse 
 			ProfileID:   policy.Execution.Profile.String(),
 			RecordInput: policy.Execution.RecordInput,
 			Terminals:   policy.Execution.Terminals,
-			Preview:     policy.Execution.Preview.Clone(),
+			Preview:     examPreviewPolicyDocument(policy.Execution.Preview.Clone()),
 		},
 		Help: examHelpPolicyDocument{Enabled: policy.Help.Enabled, Requests: policy.Help.Requests},
 	}

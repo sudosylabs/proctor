@@ -8,8 +8,6 @@
 package httpapi
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -81,6 +79,9 @@ func (h examHandlers) editDraft(request route.Request, expectedRevision int64, c
 	}), nil
 }
 
+// editExamDraftTextRequest names only what it changes: a member that is left
+// out or null keeps its current text. Every policy request below is the whole
+// new policy instead, and one that leaves anything out is refused.
 type editExamDraftTextRequest struct {
 	ExpectedDraftRevision int64                  `json:"expected_revision"`
 	Title                 route.Optional[string] `json:"title"`
@@ -110,20 +111,8 @@ type configureExamDraftFocusLossRequest struct {
 
 func (r *configureExamDraftFocusLossRequest) UnmarshalJSON(data []byte) error {
 	type wire configureExamDraftFocusLossRequest
-	var decoded wire
-	if err := route.DecodeJSONObject(data, &decoded); err != nil {
-		return err
-	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(data, &members); err != nil {
-		return err
-	}
-	enabled, ok := members["enabled"]
-	if !ok || bytes.Equal(bytes.TrimSpace(enabled), []byte("null")) {
-		return errors.New("enabled must be provided and non-null")
-	}
-	*r = configureExamDraftFocusLossRequest(decoded)
-	return nil
+	return decodeWholeObject(data, (*wire)(r), "expected_revision", "enabled", "minimum_duration_milliseconds",
+		"incident_count", "window_milliseconds", "outcome")
 }
 
 func (h examHandlers) configureDraftFocusLoss(request route.Request) (route.Result, error) {
@@ -163,28 +152,9 @@ type configureExamDraftHelpRequest struct {
 	Help                  examHelpPolicyDocument `json:"help"`
 }
 
-// UnmarshalJSON requires every member, so a missing help or field never
-// reads as a disabled policy.
 func (r *configureExamDraftHelpRequest) UnmarshalJSON(data []byte) error {
 	type wire configureExamDraftHelpRequest
-	var decoded wire
-	if err := route.DecodeJSONObject(data, &decoded); err != nil {
-		return err
-	}
-	var members struct {
-		Help *struct {
-			Enabled  *bool `json:"enabled"`
-			Requests *int  `json:"requests"`
-		} `json:"help"`
-	}
-	if err := json.Unmarshal(data, &members); err != nil {
-		return err
-	}
-	if members.Help == nil || members.Help.Enabled == nil || members.Help.Requests == nil {
-		return errors.New("help.enabled and help.requests must be provided and non-null")
-	}
-	*r = configureExamDraftHelpRequest(decoded)
-	return nil
+	return decodeWholeObject(data, (*wire)(r), "expected_revision", "help")
 }
 
 func (h examHandlers) configureDraftHelp(request route.Request) (route.Result, error) {
@@ -198,6 +168,11 @@ func (h examHandlers) configureDraftHelp(request route.Request) (route.Result, e
 type configureExamDraftExecutionRequest struct {
 	ExpectedDraftRevision int64                       `json:"expected_revision"`
 	Execution             examExecutionPolicyDocument `json:"execution"`
+}
+
+func (r *configureExamDraftExecutionRequest) UnmarshalJSON(data []byte) error {
+	type wire configureExamDraftExecutionRequest
+	return decodeWholeObject(data, (*wire)(r), "expected_revision", "execution")
 }
 
 func (h examHandlers) configureDraftExecution(request route.Request) (route.Result, error) {
@@ -217,7 +192,7 @@ func (h examHandlers) configureDraftExecution(request route.Request) (route.Resu
 		Profile:     profile,
 		RecordInput: body.Execution.RecordInput,
 		Terminals:   body.Execution.Terminals,
-		Preview:     body.Execution.Preview,
+		Preview:     model.PreviewPolicy(body.Execution.Preview),
 	})
 }
 
@@ -225,6 +200,11 @@ func (h examHandlers) configureDraftExecution(request route.Request) (route.Resu
 type configureExamDraftAssistantRequest struct {
 	ExpectedDraftRevision int64                 `json:"expected_revision"`
 	Assistant             model.AssistantPolicy `json:"assistant"`
+}
+
+func (r *configureExamDraftAssistantRequest) UnmarshalJSON(data []byte) error {
+	type wire configureExamDraftAssistantRequest
+	return decodeWholeObject(data, (*wire)(r), "expected_revision", "assistant")
 }
 
 func (h examHandlers) configureDraftAssistant(request route.Request) (route.Result, error) {
@@ -241,26 +221,8 @@ type configureExamDraftNativePolicyRequest struct {
 }
 
 func (r *configureExamDraftNativePolicyRequest) UnmarshalJSON(data []byte) error {
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(data, &members); err != nil {
-		return err
-	}
-	if len(members) != 2 {
-		return errors.New("native policy request requires exactly expected_revision and native")
-	}
-	for _, name := range []string{"expected_revision", "native"} {
-		value, exists := members[name]
-		if !exists || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			return errors.New("native policy request member is missing or null")
-		}
-	}
 	type wire configureExamDraftNativePolicyRequest
-	var decoded wire
-	if err := route.DecodeJSONObject(data, &decoded); err != nil {
-		return err
-	}
-	*r = configureExamDraftNativePolicyRequest(decoded)
-	return nil
+	return decodeWholeObject(data, (*wire)(r), "expected_revision", "native")
 }
 
 func (h examHandlers) configureDraftNativePolicy(request route.Request) (route.Result, error) {
@@ -274,6 +236,11 @@ func (h examHandlers) configureDraftNativePolicy(request route.Request) (route.R
 type configureExamDraftBrowserPolicyRequest struct {
 	ExpectedDraftRevision int64                 `json:"expected_revision"`
 	BrowserPolicy         browserPolicyDocument `json:"browser_policy"`
+}
+
+func (r *configureExamDraftBrowserPolicyRequest) UnmarshalJSON(data []byte) error {
+	type wire configureExamDraftBrowserPolicyRequest
+	return decodeWholeObject(data, (*wire)(r), "expected_revision", "browser_policy")
 }
 
 func (h examHandlers) configureDraftBrowserPolicy(request route.Request) (route.Result, error) {

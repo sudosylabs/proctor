@@ -15,8 +15,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,6 +26,7 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/identity"
@@ -524,6 +527,13 @@ func TestTheSameDraftEditSubmittedTogetherCommitsOnce(t *testing.T) {
 // not committed, waits until the edit is blocked by it, then commits it.
 func (f *draftEditing) whileUncommitted(t *testing.T, write func(*sqlx.Tx), edit draftEdit) *httptest.ResponseRecorder {
 	t.Helper()
+	return f.behind(t, write, func() {}, edit)
+}
+
+// behind is whileUncommitted that also does something between the edit being
+// blocked and the commit that lets it go on.
+func (f *draftEditing) behind(t *testing.T, write func(*sqlx.Tx), meanwhile func(), edit draftEdit) *httptest.ResponseRecorder {
+	t.Helper()
 	database := f.persistence.GetMaster().DB()
 	tx, err := database.Beginx()
 	require.NoError(t, err)
@@ -540,6 +550,7 @@ func (f *draftEditing) whileUncommitted(t *testing.T, write func(*sqlx.Tx), edit
 			WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid)))`, holder)
 		return blockedErr == nil && blocked
 	}, 10*time.Second, 5*time.Millisecond, "the edit did not wait for the other transaction")
+	meanwhile()
 	require.NoError(t, tx.Commit())
 	return <-answered
 }
@@ -589,4 +600,96 @@ func TestDraftEditSeesAManagerRemovedWhileItWaited(t *testing.T) {
 	require.NoError(t, f.persistence.GetMaster().Get(context.Background(), &title, `SELECT title FROM exam_drafts WHERE exam_id = ?`, f.examID))
 	require.Equal(t, "Systems Programming", title)
 	require.Empty(t, f.hints(t))
+}
+
+// disablingEdits turn off the policies draftEdits turned on. Assistant and
+// native policies have strict decoders of their own.
+func disablingEdits(edits []draftEdit) []draftEdit {
+	disabled := map[string]string{
+		"focus_loss":     `"enabled":false,"minimum_duration_milliseconds":1000,"incident_count":1,"window_milliseconds":60000,"outcome":"flag"`,
+		"help":           `"help":{"enabled":false,"requests":0}`,
+		"execution":      `"execution":{"enabled":false,"record_input":false,"terminals":0,"preview":{"enabled":false,"ports":[]}}`,
+		"browser_policy": `"browser_policy":{"enabled":false}`,
+	}
+	var result []draftEdit
+	for _, edit := range edits {
+		if body, ok := disabled[edit.part]; ok {
+			edit.name, edit.changed = "disabled "+edit.name, `{"expected_revision":REVISION,`+body+`}`
+			result = append(result, edit)
+		}
+	}
+	return result
+}
+
+// A policy is replaced whole. A request that leaves part of it out, or says
+// null, is a mistake and must not be read as the missing part being off.
+func TestDraftEditRefusesAnIncompleteRequest(t *testing.T) {
+	t.Parallel()
+	f := newDraftEditing(t)
+	edits := draftEdits(t, f)
+	for _, edit := range edits {
+		readDraftEditReceipt(t, f.edit(t, edit, "enable-"+edit.part, f.draft(t).Revision))
+	}
+	before := f.draft(t)
+
+	tried := 0
+	for _, edit := range append(edits, disablingEdits(edits)...) {
+		for path, body := range incompleteBodies(t, edit.body(before.Revision)) {
+			// Text edits name only what they change.
+			if edit.part == "text" && !strings.HasPrefix(path, "expected_revision") {
+				continue
+			}
+			tried++
+			response := f.send(t, edit.method, "/api/v1/exams/"+f.examID+edit.path, fmt.Sprintf("incomplete-%d", tried), body)
+			assert.Equal(t, http.StatusBadRequest, response.Code, "%s without %s: %s", edit.name, path, response.Body.String())
+		}
+	}
+	require.Greater(t, tried, 100)
+	require.Equal(t, before, f.draft(t))
+
+	// The same policies can still be turned off by saying so.
+	for _, edit := range disablingEdits(edits) {
+		revision := f.draft(t).Revision
+		readDraftEditReceipt(t, f.edit(t, edit, "disable-"+edit.part, revision))
+		after := f.draft(t)
+		require.Equal(t, revision+1, after.Revision, edit.name)
+		require.NotEqual(t, before.parts()[edit.part], after.parts()[edit.part], edit.name)
+	}
+}
+
+// incompleteBodies is the request with each member, at any depth, missing in
+// turn and null in turn.
+func incompleteBodies(t *testing.T, body string) map[string]string {
+	t.Helper()
+	bodies := map[string]string{}
+	var document any
+	decoder := json.NewDecoder(strings.NewReader(body))
+	decoder.UseNumber()
+	require.NoError(t, decoder.Decode(&document))
+	record := func(path string) {
+		encoded, err := json.Marshal(document)
+		require.NoError(t, err)
+		bodies[path] = string(encoded)
+	}
+	var walk func(node any, path string)
+	walk = func(node any, path string) {
+		switch node := node.(type) {
+		case map[string]any:
+			for _, name := range slices.Collect(maps.Keys(node)) {
+				value, at := node[name], strings.TrimPrefix(path+"."+name, ".")
+				delete(node, name)
+				record(at)
+				node[name] = nil
+				record(at + " (null)")
+				node[name] = value
+				walk(value, at)
+			}
+		case []any:
+			for i, value := range node {
+				walk(value, fmt.Sprintf("%s[%d]", path, i))
+			}
+		}
+	}
+	walk(document, "")
+	return bodies
 }

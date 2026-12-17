@@ -11,10 +11,31 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
 )
+
+// decodeWholeObject decodes a JSON object that must carry every one of the
+// members. Go decodes a missing or null member as its zero value, which for a
+// policy reads as turned off, so a policy someone forgot to send would disable
+// the one they have.
+func decodeWholeObject(data []byte, target any, members ...string) error {
+	if err := route.DecodeJSONObject(data, target); err != nil {
+		return err
+	}
+	var present map[string]json.RawMessage
+	if err := json.Unmarshal(data, &present); err != nil {
+		return err
+	}
+	for _, name := range members {
+		if value, ok := present[name]; !ok || bytes.Equal(value, []byte("null")) {
+			return fmt.Errorf("%s is required and must not be null", name)
+		}
+	}
+	return nil
+}
 
 type browserPolicyDocument struct {
 	Enabled     bool                        `json:"enabled"`
@@ -39,17 +60,13 @@ func (d *browserPolicyDocument) UnmarshalJSON(encoded []byte) error {
 	}
 	type wire browserPolicyDocument
 	var decoded wire
-	if err := route.DecodeJSONObject(encoded, &decoded); err != nil {
+	if err := decodeWholeObject(encoded, &decoded, "enabled"); err != nil {
 		return err
 	}
 	var members map[string]json.RawMessage
 	if err := json.Unmarshal(encoded, &members); err != nil {
 		return err
 	}
-	if members["enabled"] == nil || bytes.Equal(bytes.TrimSpace(members["enabled"]), []byte("null")) {
-		return errors.New("browser policy enabled is required")
-	}
-
 	if decoded.Enabled {
 		if len(members) != 3 || members["start_rule_id"] == nil || members["rules"] == nil || decoded.Rules == nil {
 			return errors.New("enabled browser policy requires exactly start_rule_id and rules")
@@ -149,11 +166,37 @@ func browserPolicyDocumentFromModel(policy model.BrowserPolicy) browserPolicyDoc
 }
 
 // examExecutionPolicyDocument is the execution policy, as requested and as
-// returned.
+// returned. A policy that names no profile leaves profile_id out.
 type examExecutionPolicyDocument struct {
-	Enabled     bool                `json:"enabled"`
-	ProfileID   string              `json:"profile_id,omitempty"`
-	RecordInput bool                `json:"record_input"`
-	Terminals   int                 `json:"terminals"`
-	Preview     model.PreviewPolicy `json:"preview"`
+	Enabled     bool                      `json:"enabled"`
+	ProfileID   string                    `json:"profile_id,omitempty"`
+	RecordInput bool                      `json:"record_input"`
+	Terminals   int                       `json:"terminals"`
+	Preview     examPreviewPolicyDocument `json:"preview"`
+}
+
+func (d *examExecutionPolicyDocument) UnmarshalJSON(data []byte) error {
+	type wire examExecutionPolicyDocument
+	return decodeWholeObject(data, (*wire)(d), "enabled", "record_input", "terminals", "preview")
+}
+
+type examPreviewPolicyDocument struct {
+	Enabled bool              `json:"enabled"`
+	Ports   []model.PortRange `json:"ports"`
+}
+
+func (d *examPreviewPolicyDocument) UnmarshalJSON(data []byte) error {
+	type wire examPreviewPolicyDocument
+	return decodeWholeObject(data, (*wire)(d), "enabled", "ports")
+}
+
+// examHelpPolicyDocument is the help policy, as requested and as returned.
+type examHelpPolicyDocument struct {
+	Enabled  bool `json:"enabled"`
+	Requests int  `json:"requests"`
+}
+
+func (d *examHelpPolicyDocument) UnmarshalJSON(data []byte) error {
+	type wire examHelpPolicyDocument
+	return decodeWholeObject(data, (*wire)(d), "enabled", "requests")
 }

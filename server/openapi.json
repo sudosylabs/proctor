@@ -7108,38 +7108,6 @@
           }
         }
       },
-      "ExamResourceCreated": {
-        "content": {
-          "application/json": {
-            "example": {
-              "content_revision_id": "d7nq1aowmt3gcz5hxkbr9ypes8",
-              "description_markdown": "Reference formulas for this examination.",
-              "display_name": "Formula sheet",
-              "draft_revision": 4,
-              "id": "m5fb8wq3yxtnkzar1cdjo7ghe4",
-              "media_type": "application/pdf",
-              "position": 1,
-              "sha256": "9c5182f8be1b054637e64ab824df849735c721f43fb168720cb42688bd0e5b38",
-              "size": 2048,
-              "updated_at": "2026-08-01T11:30:00Z",
-              "updated_by": {
-                "display_name": "Owen Hughes",
-                "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
-              },
-              "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
-            },
-            "schema": {
-              "$ref": "#/components/schemas/ExamResourceResponse"
-            }
-          }
-        },
-        "description": "The new Resource.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/NoStore"
-          }
-        }
-      },
       "ExamResourceListOK": {
         "content": {
           "application/json": {
@@ -7193,38 +7161,6 @@
           }
         }
       },
-      "ExamResourceOK": {
-        "content": {
-          "application/json": {
-            "example": {
-              "content_revision_id": "ra9cw4kgdn1tmz7xbqp3yheu5o",
-              "description_markdown": "Reference formulas for this examination.",
-              "display_name": "Formula sheet, revision 2",
-              "draft_revision": 5,
-              "id": "m5fb8wq3yxtnkzar1cdjo7ghe4",
-              "media_type": "application/pdf",
-              "position": 0,
-              "sha256": "882cee600c38b827dd74beae6df9fe27d6457650053774f67301f9f7c7b57c68",
-              "size": 3072,
-              "updated_at": "2026-08-03T14:20:00Z",
-              "updated_by": {
-                "display_name": "Owen Hughes",
-                "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
-              },
-              "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
-            },
-            "schema": {
-              "$ref": "#/components/schemas/ExamResourceResponse"
-            }
-          }
-        },
-        "description": "The Resource after the change.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/NoStore"
-          }
-        }
-      },
       "ExamResourceProtectedContent": {
         "content": {
           "*/*": {
@@ -7258,8 +7194,42 @@
           }
         }
       },
-      "ExamResourceRemoved": {
-        "description": "The Resource was removed. There is no response body.",
+      "ExamResourceReceiptCreated": {
+        "content": {
+          "application/json": {
+            "example": {
+              "changed": true,
+              "exam_id": "ybndrfg8ejkmcpqxot1uwisza3",
+              "resource_id": "m5fb8wq3yxtnkzar1cdjo7ghe4",
+              "revision": 4
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ExamResourceReceiptResponse"
+            }
+          }
+        },
+        "description": "The Resource was added to the Draft.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        }
+      },
+      "ExamResourceReceiptOK": {
+        "content": {
+          "application/json": {
+            "example": {
+              "changed": true,
+              "exam_id": "ybndrfg8ejkmcpqxot1uwisza3",
+              "resource_id": "m5fb8wq3yxtnkzar1cdjo7ghe4",
+              "revision": 5
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ExamResourceReceiptResponse"
+            }
+          }
+        },
+        "description": "The change was accepted, whether or not it changed the Draft.",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/NoStore"
@@ -26425,6 +26395,36 @@
           "application/json"
         ],
         "type": "string"
+      },
+      "ExamResourceReceiptResponse": {
+        "additionalProperties": false,
+        "description": "What an accepted change did to the Draft's Resources. It describes no Resource content: list or get the Resources to see them as they are now. Retrying the request with the same idempotency key returns the first answer, even if the Draft has changed again since.",
+        "properties": {
+          "changed": {
+            "description": "False if the Draft already said what you sent. The Draft then keeps its revision, and no one is told that it changed.",
+            "type": "boolean"
+          },
+          "exam_id": {
+            "description": "The Exam whose Draft changed.",
+            "type": "string"
+          },
+          "resource_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The Resource the change was about. A new Resource's ID is its ID from now on. Left out for a new order, which is about all of them."
+          },
+          "revision": {
+            "description": "The Draft revision this change left. Send it as expected_revision with your next change. If someone has changed the Draft since, that change fails with a conflict.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "exam_id",
+          "revision",
+          "changed"
+        ],
+        "type": "object"
       },
       "ExamResourceResponse": {
         "additionalProperties": false,
@@ -57771,7 +57771,7 @@
         },
         "responses": {
           "201": {
-            "$ref": "#/components/responses/ExamResourceCreated"
+            "$ref": "#/components/responses/ExamResourceReceiptCreated"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -57937,7 +57937,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/ExamResourceListOK"
+            "$ref": "#/components/responses/ExamResourceReceiptOK"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -58019,8 +58019,8 @@
           "$ref": "#/components/requestBodies/RemoveExamResource"
         },
         "responses": {
-          "204": {
-            "$ref": "#/components/responses/ExamResourceRemoved"
+          "200": {
+            "$ref": "#/components/responses/ExamResourceReceiptOK"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -58109,7 +58109,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/ExamResourceOK"
+            "$ref": "#/components/responses/ExamResourceReceiptOK"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -58290,7 +58290,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/ExamResourceOK"
+            "$ref": "#/components/responses/ExamResourceReceiptOK"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -58391,7 +58391,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/ExamResourceOK"
+            "$ref": "#/components/responses/ExamResourceReceiptOK"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"

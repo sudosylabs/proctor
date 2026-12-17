@@ -32,7 +32,7 @@ func TestExamDraftRestoreStore(t *testing.T, ss store.Store) {
 	resource := reserveExamResource(t, ctx, ss, examID, creator.ID, model.NewExamResourceID(), "Reference", 0, 1, at.Add(time.Second), model.ExamResourceMediaText, nil)
 	added, err := ss.ExamResource().FinalizeUpload(ctx, resource.finalization, examCommand(creator.ID, "exam.resource.add", "restore-resource", "restore-resource-command"))
 	require.NoError(t, err)
-	resourceID, original := added.Value.Resource.ID, added.Value.Resource.SelectedFileRevisionID
+	resourceID, original := added.ResourceID, examResourceAfter(t, ctx, ss, examID, added).Resource.SelectedFileRevisionID
 	directoryID := model.NewStarterWorkspaceEntryID()
 	_, err = ss.ExamStarterWorkspace().CreateDirectory(ctx, starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 2, directoryID, "cmd"),
 		examCommand(creator.ID, "exam.starter_workspace.directory.create", "restore-directory", "restore-directory-command"))
@@ -68,7 +68,7 @@ func TestExamDraftRestoreStore(t *testing.T, ss store.Store) {
 	// Another manager restores the resource: the draft selects the frozen
 	// file revision again and names them.
 	editor := saveUser(t, ctx, ss)
-	restoreResource := func(expected int64, key string) (*store.ExamResourceCommandResult, error) {
+	restoreResource := func(expected int64, key string) (*store.ExamResourceReceipt, error) {
 		return ss.ExamResource().RestoreContent(ctx, &store.ExamResourceContentRestore{
 			ExamDraftContentChange: examDraftContentChange(t, ctx, ss, examID, editor.ID, expected, model.ActionExamManageOverride),
 			ResourceID:             resourceID, FromRevisionID: revisionID},
@@ -76,13 +76,14 @@ func TestExamDraftRestoreStore(t *testing.T, ss store.Store) {
 	}
 	restoredResource, err := restoreResource(8, "restore-resource-content")
 	require.NoError(t, err)
-	require.Equal(t, original, restoredResource.Value.Resource.SelectedFileRevisionID)
-	require.Equal(t, editor.ID, restoredResource.Value.Resource.UpdatedByUserID)
-	require.Equal(t, int64(9), restoredResource.Value.DraftRevision)
+	require.Equal(t, store.ExamResourceReceipt{ResourceID: resourceID, DraftRevision: 9, Changed: true}, *restoredResource)
+	restoredRecord := examResourceAfter(t, ctx, ss, examID, restoredResource)
+	require.Equal(t, original, restoredRecord.Resource.SelectedFileRevisionID)
+	require.Equal(t, editor.ID, restoredRecord.Resource.UpdatedByUserID)
 	unchangedResource, err := restoreResource(9, "restore-resource-again")
 	require.NoError(t, err)
 	require.False(t, unchangedResource.Changed, "restoring what the draft already holds changes nothing")
-	require.Equal(t, int64(9), unchangedResource.Value.DraftRevision)
+	require.Equal(t, int64(9), unchangedResource.DraftRevision)
 
 	// The starter file comes back as the frozen object, current again, and the
 	// replaced object waits for cleanup.

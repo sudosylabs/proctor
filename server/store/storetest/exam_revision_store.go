@@ -60,6 +60,7 @@ func testExamRevisionStore(t *testing.T, ss store.Store, probe *ExamRevisionRete
 	resource := reserveExamResource(t, ctx, ss, examID, creator.ID, model.NewExamResourceID(), "Reference", 0, 1, at.Add(time.Second), model.ExamResourceMediaText, nil)
 	resourceResult, err := ss.ExamResource().FinalizeUpload(ctx, resource.finalization, examCommand(creator.ID, "exam.resource.add", "revision-resource", "revision-resource-command"))
 	require.NoError(t, err)
+	resourceRecord := examResourceAfter(t, ctx, ss, examID, resourceResult)
 	directoryID := model.NewStarterWorkspaceEntryID()
 	directory := starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 2, directoryID, "cmd")
 	_, err = ss.ExamStarterWorkspace().CreateDirectory(ctx, directory, examCommand(creator.ID, "exam.starter_workspace.directory.create", "revision-directory", "revision-directory-command"))
@@ -68,8 +69,8 @@ func testExamRevisionStore(t *testing.T, ss store.Store, probe *ExamRevisionRete
 	file := reserveStarterWorkspaceObject(t, ctx, ss, examID, creator.ID, unit.ID, 3, fileID, "cmd/main.go", at.Add(3*time.Second), 12)
 	fileResult, err := ss.ExamStarterWorkspace().CreateFile(ctx, file, examCommand(creator.ID, "exam.starter_workspace.file.create", "revision-file", "revision-file-command"))
 	require.NoError(t, err)
-	retentionFixture := ExamRevisionRetentionFixture{OldResourceRevisionID: resourceResult.Value.Resource.SelectedFileRevisionID,
-		OldResourceRenditionID: resourceResult.Value.Rendition.ID, OldWorkspaceObjectID: fileResult.Object.ID,
+	retentionFixture := ExamRevisionRetentionFixture{OldResourceRevisionID: resourceRecord.Resource.SelectedFileRevisionID,
+		OldResourceRenditionID: resourceRecord.Rendition.ID, OldWorkspaceObjectID: fileResult.Object.ID,
 		ExamID: examID, ActorUserID: creator.ID, Past: at}
 	if probe != nil && probe.StageOriginal != nil {
 		probe.StageOriginal(t, ctx, ss, retentionFixture)
@@ -124,7 +125,7 @@ func testExamRevisionStore(t *testing.T, ss store.Store, probe *ExamRevisionRete
 	firstSnapshot, err := ss.ExamRevision().GetSnapshot(ctx, examID, first.Revision.ID)
 	require.NoError(t, err)
 	require.Len(t, firstSnapshot.Resources, 1)
-	require.Equal(t, resourceResult.Value.Resource.SelectedFileRevisionID, firstSnapshot.Resources[0].FileRevisionID)
+	require.Equal(t, resourceRecord.Resource.SelectedFileRevisionID, firstSnapshot.Resources[0].FileRevisionID)
 	require.Len(t, firstSnapshot.StarterWorkspace, 2)
 	require.Equal(t, fileResult.Object.ID, firstSnapshot.StarterWorkspace[1].ObjectID)
 	require.Equal(t, model.DefaultExamCapacityPolicy(), firstSnapshot.Capacity)
@@ -164,9 +165,10 @@ func testExamRevisionStore(t *testing.T, ss store.Store, probe *ExamRevisionRete
 	institution.ExamCapacity = alteredCapacity
 	_, err = UpdateInstitution(ctx, ss, institution)
 	require.NoError(t, err)
-	replacement := reserveExamResource(t, ctx, ss, examID, creator.ID, resourceResult.Value.Resource.ID, "Reference", 0, 5, at.Add(7*time.Second), model.ExamResourceMediaText, resourceResult.Value)
+	replacement := reserveExamResource(t, ctx, ss, examID, creator.ID, resourceRecord.Resource.ID, "Reference", 0, 5, at.Add(7*time.Second), model.ExamResourceMediaText, resourceRecord)
 	replacedResource, err := ss.ExamResource().FinalizeUpload(ctx, replacement.finalization, examCommand(creator.ID, "exam.resource.replace", "revision-resource-replace", "revision-resource-replace-command"))
 	require.NoError(t, err)
+	replacedRecord := examResourceAfter(t, ctx, ss, examID, replacedResource)
 	workspaceReplacement := reserveStarterWorkspaceObject(t, ctx, ss, examID, creator.ID, unit.ID, 6, fileID, "", at.Add(8*time.Second), 14)
 	workspaceReplacement.ExpectedContentVersion = fileResult.Object.ContentVersion
 	replacedWorkspace, err := ss.ExamStarterWorkspace().ReplaceFile(ctx, workspaceReplacement, examCommand(creator.ID, "exam.starter_workspace.file.replace", "revision-workspace-replace", "revision-workspace-replace-command"))
@@ -179,12 +181,12 @@ func testExamRevisionStore(t *testing.T, ss store.Store, probe *ExamRevisionRete
 	require.Equal(t, int64(2), second.Revision.Number)
 	require.Equal(t, first.Revision.ID, second.Revision.BaseRevisionID)
 	require.Equal(t, alteredCapacity, secondSnapshot.Capacity)
-	require.Equal(t, replacedResource.Value.Resource.SelectedFileRevisionID, secondSnapshot.Resources[0].FileRevisionID)
+	require.Equal(t, replacedRecord.Resource.SelectedFileRevisionID, secondSnapshot.Resources[0].FileRevisionID)
 	require.Equal(t, replacedWorkspace.Object.ID, secondSnapshot.StarterWorkspace[1].ObjectID)
 	retained, err := ss.ExamRevision().GetSnapshot(ctx, examID, first.Revision.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.DefaultExamCapacityPolicy(), retained.Capacity)
-	require.Equal(t, resourceResult.Value.Resource.SelectedFileRevisionID, retained.Resources[0].FileRevisionID)
+	require.Equal(t, resourceRecord.Resource.SelectedFileRevisionID, retained.Resources[0].FileRevisionID)
 	require.Equal(t, fileResult.Object.ID, retained.StarterWorkspace[1].ObjectID)
 	summary, err := ss.ExamRevision().GetSummary(ctx, examID, first.Revision.ID)
 	require.NoError(t, err)
@@ -203,9 +205,10 @@ func testExamRevisionStore(t *testing.T, ss store.Store, probe *ExamRevisionRete
 
 	// The exam/draft lock serializes two fresh commands against the same fence:
 	// exactly one publishes and the loser observes the advanced draft.
-	thirdReplacement := reserveExamResource(t, ctx, ss, examID, creator.ID, resourceResult.Value.Resource.ID, "Reference", 0, 8, at.Add(10*time.Second), model.ExamResourceMediaText, replacedResource.Value)
+	thirdReplacement := reserveExamResource(t, ctx, ss, examID, creator.ID, resourceRecord.Resource.ID, "Reference", 0, 8, at.Add(10*time.Second), model.ExamResourceMediaText, replacedRecord)
 	thirdResource, err := ss.ExamResource().FinalizeUpload(ctx, thirdReplacement.finalization, examCommand(creator.ID, "exam.resource.replace", "revision-race-replace", "revision-race-replace-command"))
 	require.NoError(t, err)
+	thirdRecord := examResourceAfter(t, ctx, ss, examID, thirdResource)
 	inputs := []*store.ExamRevisionPublication{
 		examRevisionPublication(t, ctx, ss, examID, creator.ID, unit.ID, 9),
 		examRevisionPublication(t, ctx, ss, examID, creator.ID, unit.ID, 9),
@@ -244,10 +247,10 @@ func testExamRevisionStore(t *testing.T, ss store.Store, probe *ExamRevisionRete
 	raceTitle := "Revision race title"
 	_, err = editExamDraft(t, ctx, ss, examID, creator.ID, 10, model.ExamDraftText{Title: &raceTitle}, "revision-race-title")
 	require.NoError(t, err)
-	fourthReplacement := reserveExamResource(t, ctx, ss, examID, creator.ID, resourceResult.Value.Resource.ID, "Reference", 0, 11, at.Add(14*time.Second), model.ExamResourceMediaText, thirdResource.Value)
+	fourthReplacement := reserveExamResource(t, ctx, ss, examID, creator.ID, resourceRecord.Resource.ID, "Reference", 0, 11, at.Add(14*time.Second), model.ExamResourceMediaText, thirdRecord)
 	resourceRacePublication := examRevisionPublication(t, ctx, ss, examID, creator.ID, unit.ID, 11)
 	var resourceRaceRevision *store.ExamRevisionPublicationResult
-	var resourceRaceResource *store.ExamResourceCommandResult
+	var resourceRaceResource *store.ExamResourceReceipt
 	var publicationErr, resourceErr error
 	wait.Add(2)
 	go func() {
@@ -263,7 +266,7 @@ func testExamRevisionStore(t *testing.T, ss store.Store, probe *ExamRevisionRete
 	if resourceRaceRevision != nil {
 		snapshot, snapshotErr := ss.ExamRevision().GetSnapshot(ctx, examID, resourceRaceRevision.Revision.ID)
 		require.NoError(t, snapshotErr)
-		require.Equal(t, thirdResource.Value.Resource.SelectedFileRevisionID, snapshot.Resources[0].FileRevisionID, "resource race produced mixed snapshot=%#v mutation", snapshot)
+		require.Equal(t, thirdRecord.Resource.SelectedFileRevisionID, snapshot.Resources[0].FileRevisionID, "resource race produced mixed snapshot=%#v mutation", snapshot)
 		require.Nil(t, resourceRaceResource, "resource race produced mixed snapshot=%#v mutation", snapshot)
 	}
 

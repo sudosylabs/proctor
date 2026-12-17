@@ -51,24 +51,25 @@ func (s *Service) beginChange(
 	}, nil
 }
 
-// finishChange presents what the Store did with a change to one resource, and
-// tells other editors when the draft moved.
+// finishChange returns the receipt of a change to the exam's resources, and
+// tells other editors when the draft moved. A replay tells no one: the
+// submission it repeats already did.
 func (s *Service) finishChange(
 	ctx context.Context,
 	change store.ExamDraftContentChange,
-	result *store.ExamResourceCommandResult,
+	receipt *store.ExamResourceReceipt,
 	err error,
-) (store.ExamResourceRecord, error) {
+) (store.ExamResourceReceipt, error) {
 	if err != nil {
-		return store.ExamResourceRecord{}, s.failAudit(ctx, change.AuditEventID, err)
+		return store.ExamResourceReceipt{}, s.failAudit(ctx, change.AuditEventID, err)
 	}
-	if result == nil || result.Value == nil {
-		return store.ExamResourceRecord{}, apperror.New("exam.resource.unavailable").Wrap(errors.New("exam store returned no resource"))
+	if receipt == nil {
+		return store.ExamResourceReceipt{}, apperror.New("exam.resource.unavailable").Wrap(errors.New("exam store returned no receipt"))
 	}
-	if result.Changed && !result.Replayed {
-		s.publishDraftUpdated(ctx, change.ExamID, result.Value.DraftRevision)
+	if receipt.Changed && !receipt.Replayed {
+		s.publishDraftUpdated(ctx, change.ExamID, receipt.DraftRevision)
 	}
-	return *result.Value, nil
+	return *receipt, nil
 }
 
 // publishDraftUpdated announces a committed change. The change stands if the

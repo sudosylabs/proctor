@@ -48,7 +48,7 @@ func TestMetadataPatchPreservesOmittedFieldsAndAllowsExplicitEmptyDescription(t 
 			f := newFixture(t)
 			record := testRecord(f.examID, model.NewExamResourceID(), model.NewFileEntryID(), model.NewFileRevisionID(), 1)
 			record.Resource.DescriptionMarkdown = "Existing"
-			f.persistence.updateResult = &store.ExamResourceCommandResult{Value: &record}
+			f.persistence.updateResult = &store.ExamResourceReceipt{ResourceID: record.Resource.ID, DraftRevision: 1}
 			_, err := f.service.EditExamResourceMetadata(context.Background(), f.inv, EditMetadataCommand{ExamID: f.examID, ResourceID: record.Resource.ID, ExpectedDraftRevision: 1, DisplayName: test.displayName, DescriptionMarkdown: test.description, IdempotencyKey: "test-key"})
 			require.NoError(t, err)
 			require.NotNil(t, f.persistence.metadataUpdate)
@@ -78,7 +78,7 @@ func TestRestoreContentAuditsAndAsksTheStoreForTheRevisionsFile(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	record := testRecord(f.examID, model.NewExamResourceID(), model.NewFileEntryID(), model.NewFileRevisionID(), 1)
-	f.persistence.updateResult = &store.ExamResourceCommandResult{Value: &record}
+	f.persistence.updateResult = &store.ExamResourceReceipt{ResourceID: record.Resource.ID, DraftRevision: 1}
 	revisionID := model.NewExamRevisionID()
 	_, err := f.service.RestoreExamResourceContent(context.Background(), f.inv, RestoreContentCommand{ExamID: f.examID,
 		ResourceID: record.Resource.ID, FromRevisionID: revisionID, ExpectedDraftRevision: 2, IdempotencyKey: "restore-key"})

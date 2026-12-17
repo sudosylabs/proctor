@@ -35,20 +35,20 @@ func TestAnUnchangedSubmissionSucceedsAndAnnouncesNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	record := testRecord(f.examID, model.NewExamResourceID(), model.NewFileEntryID(), model.NewFileRevisionID(), 1)
-	f.persistence.updateResult = &store.ExamResourceCommandResult{Value: &record}
-	f.persistence.reorderResult = &store.ExamResourceOrderResult{Items: []store.ExamResourceRecord{record}, DraftRevision: 1}
+	f.persistence.updateResult = &store.ExamResourceReceipt{ResourceID: record.Resource.ID, DraftRevision: 1}
+	f.persistence.reorderResult = &store.ExamResourceReceipt{DraftRevision: 1}
 
 	edited, err := f.service.EditExamResourceMetadata(context.Background(), f.inv, EditMetadataCommand{
 		ExamID: f.examID, ResourceID: record.Resource.ID, ExpectedDraftRevision: 1,
 		DisplayName: examResourceString(record.Resource.DisplayName), IdempotencyKey: "metadata-key",
 	})
 	require.NoError(t, err)
-	require.Equal(t, record, edited)
-	items, err := f.service.ReorderExamResources(context.Background(), f.inv, ReorderCommand{
+	require.Equal(t, store.ExamResourceReceipt{ResourceID: record.Resource.ID, DraftRevision: 1}, edited)
+	ordered, err := f.service.ReorderExamResources(context.Background(), f.inv, ReorderCommand{
 		ExamID: f.examID, ExpectedDraftRevision: 1, ResourceIDs: []model.ExamResourceID{record.Resource.ID}, IdempotencyKey: "order-key",
 	})
 	require.NoError(t, err)
-	require.Equal(t, []store.ExamResourceRecord{record}, items)
+	require.Equal(t, store.ExamResourceReceipt{DraftRevision: 1}, ordered)
 
 	require.Len(t, f.control.Audits.Attempts(), 2)
 	require.Empty(t, f.publisher.Calls())
@@ -127,14 +127,14 @@ type storeFake struct {
 	reorderCalls     int
 	updateErr        error
 	reorderErr       error
-	reorderResult    *store.ExamResourceOrderResult
+	reorderResult    *store.ExamResourceReceipt
 	metadataUpdate   *store.ExamResourceMetadataUpdate
 	restore          *store.ExamResourceContentRestore
-	updateResult     *store.ExamResourceCommandResult
+	updateResult     *store.ExamResourceReceipt
 	reserveCalls     int
 	finalizeCalls    int
 	replayAfterFirst bool
-	committed        *store.ExamResourceRecord
+	committed        *store.ExamResourceReceipt
 	idempotency      *store.CommandIdempotency
 }
 
@@ -156,30 +156,32 @@ func (s *storeFake) ReserveUpload(_ context.Context, in *store.ExamResourceUploa
 	s.reservation = in
 	return &store.FileUpload{Entry: in.Entry, Revision: in.Revision, Lease: in.Lease}, nil
 }
-func (s *storeFake) FinalizeUpload(_ context.Context, in *store.ExamResourceUploadFinalization, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
+func (s *storeFake) FinalizeUpload(_ context.Context, in *store.ExamResourceUploadFinalization, command *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
 	s.f.order = append(s.f.order, "finalize")
 	s.finalizeCalls++
 	s.finalization, s.idempotency = in, command
 	if s.replayAfterFirst && s.committed != nil {
-		return &store.ExamResourceCommandResult{Value: s.committed, Changed: true, Replayed: true}, nil
+		replay := *s.committed
+		replay.Replayed = true
+		return &replay, nil
 	}
-	record := store.ExamResourceRecord{Resource: in.Resource, Rendition: in.Rendition, DraftRevision: in.ExpectedDraftRevision + 1}
+	receipt := store.ExamResourceReceipt{ResourceID: in.Resource.ID, DraftRevision: in.ExpectedDraftRevision + 1, Changed: true, Replayed: s.replayed}
 	if s.replayAfterFirst {
-		s.committed = &record
+		s.committed = &receipt
 	}
-	return &store.ExamResourceCommandResult{Value: &record, Changed: true, Replayed: s.replayed}, nil
+	return &receipt, nil
 }
-func (s *storeFake) UpdateMetadata(_ context.Context, input *store.ExamResourceMetadataUpdate, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
+func (s *storeFake) UpdateMetadata(_ context.Context, input *store.ExamResourceMetadataUpdate, command *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
 	s.updateCalls++
 	s.metadataUpdate, s.idempotency = input, command
 	return s.updateResult, s.updateErr
 }
-func (s *storeFake) RestoreContent(_ context.Context, input *store.ExamResourceContentRestore, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
+func (s *storeFake) RestoreContent(_ context.Context, input *store.ExamResourceContentRestore, command *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
 	s.updateCalls++
 	s.restore, s.idempotency = input, command
 	return s.updateResult, s.updateErr
 }
-func (s *storeFake) Reorder(_ context.Context, _ *store.ExamResourceReorder, command *store.CommandIdempotency) (*store.ExamResourceOrderResult, error) {
+func (s *storeFake) Reorder(_ context.Context, _ *store.ExamResourceReorder, command *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
 	s.reorderCalls++
 	s.idempotency = command
 	return s.reorderResult, s.reorderErr
@@ -216,10 +218,9 @@ func (a *accessFake) Get(context.Context, model.ExamID, model.UserID) (*store.Ex
 	draft.Revision = a.draftRevision
 	return &store.ExamAuthoringSnapshot{Exam: exam, Draft: draft, ActorIsManager: true}, nil
 }
-func (s *storeFake) Remove(_ context.Context, input *store.ExamResourceRemoval, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
+func (s *storeFake) Remove(_ context.Context, input *store.ExamResourceRemoval, command *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
 	s.idempotency = command
-	record := testRecord(input.ExamID, input.ResourceID, model.NewFileEntryID(), model.NewFileRevisionID(), input.ExpectedDraftRevision+1)
-	return &store.ExamResourceCommandResult{Value: &record, Changed: true}, nil
+	return &store.ExamResourceReceipt{ResourceID: input.ResourceID, DraftRevision: input.ExpectedDraftRevision + 1, Changed: true}, nil
 }
 
 type membershipFake struct {

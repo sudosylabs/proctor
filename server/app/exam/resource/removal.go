@@ -29,10 +29,10 @@ func (s *Service) RemoveExamResource(
 	ctx context.Context,
 	inv invocation.Invocation,
 	c RemoveCommand,
-) (_ store.ExamResourceRecord, resultErr error) {
+) (_ store.ExamResourceReceipt, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	if !c.ExamID.IsValid() || !c.ResourceID.IsValid() || c.ExpectedDraftRevision < 1 {
-		return store.ExamResourceRecord{}, apperror.Invalid("exam.resource.invalid", "identity")
+		return store.ExamResourceReceipt{}, apperror.Invalid("exam.resource.invalid", "identity")
 	}
 
 	commandIdempotency, err := prepareResourceIdempotency(
@@ -50,18 +50,18 @@ func (s *Service) RemoveExamResource(
 		nil,
 	)
 	if err != nil {
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
 
 	authorization, err := s.authorizeExam(ctx, inv, c.ExamID, true)
 	if err != nil {
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
 
 	change, err := s.beginChange(ctx, inv, authorization, c.ExamID, c.ExpectedDraftRevision, "remove_resource",
 		map[string]any{"exam_resource_id": c.ResourceID.String()})
 	if err != nil {
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
 	result, err := s.resources.Remove(ctx, &store.ExamResourceRemoval{ExamDraftContentChange: change, ResourceID: c.ResourceID}, commandIdempotency)
 	return s.finishChange(ctx, change, result, err)

@@ -43,13 +43,13 @@ func TestReorderPublishesCommittedRevisionAndReportsTransientFailure(t *testing.
 	second := testRecord(f.examID, model.NewExamResourceID(), model.NewFileEntryID(), model.NewFileRevisionID(), 1)
 	second.Resource.Position = 1
 	f.persistence.items = []store.ExamResourceRecord{first, second}
-	f.persistence.reorderResult = &store.ExamResourceOrderResult{Items: []store.ExamResourceRecord{second, first}, DraftRevision: 7, Changed: true}
+	f.persistence.reorderResult = &store.ExamResourceReceipt{DraftRevision: 7, Changed: true}
 	unavailable := errors.New("realtime unavailable")
 	f.publisher.Fail = func(realtimetest.Call) error { return unavailable }
 
-	items, err := f.service.ReorderExamResources(context.Background(), f.inv, ReorderCommand{ExamID: f.examID, ExpectedDraftRevision: 1, ResourceIDs: []model.ExamResourceID{second.Resource.ID, first.Resource.ID}, IdempotencyKey: "test-key"})
+	receipt, err := f.service.ReorderExamResources(context.Background(), f.inv, ReorderCommand{ExamID: f.examID, ExpectedDraftRevision: 1, ResourceIDs: []model.ExamResourceID{second.Resource.ID, first.Resource.ID}, IdempotencyKey: "test-key"})
 	require.NoError(t, err)
-	require.Len(t, items, 2)
+	require.Equal(t, store.ExamResourceReceipt{DraftRevision: 7, Changed: true}, receipt)
 	// Contract: the reorder publishes the Draft update at the committed
 	// revision, then reports the failed publication under its operation.
 	require.Equal(t, []realtimetest.Call{

@@ -315,6 +315,7 @@ var openAPIDTOs = map[string]reflect.Type{
 	"ExamResourceContentReplacementMetadata":         reflect.TypeOf(examResourceContentReplacementMetadata{}),
 	"ExamResourceListResponse":                       reflect.TypeOf(route.List[examResourceResponse]{}),
 	"ExamResourceResponse":                           reflect.TypeOf(examResourceResponse{}),
+	"ExamResourceReceiptResponse":                    reflect.TypeOf(examResourceReceiptResponse{}),
 	"ExamResourceUploadMetadata":                     reflect.TypeOf(examResourceUploadMetadata{}),
 	"ExamDraftEditResponse":                          reflect.TypeOf(examDraftEditResponse{}),
 	"ExamResponse":                                   reflect.TypeOf(examResponse{}),

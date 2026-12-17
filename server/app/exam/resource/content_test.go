@@ -27,10 +27,11 @@ func TestCreateStagesVerifiedBytesBeforeAuditAndAtomicVisibility(t *testing.T) {
 	f.memberships.items = []*model.AcademicUnitMember{{AcademicUnitID: f.unitID, UserID: f.userID}}
 	got, err := f.service.CreateExamResource(context.Background(), f.inv, CreateCommand{ExamID: f.examID, ExpectedDraftRevision: 1, DisplayName: "  Reference  ", DescriptionMarkdown: "Read **carefully**.", MediaType: model.ExamResourceMediaMarkdown, Body: strings.NewReader("# Notes"), Size: 7, ExpectedSHA256: strings.Repeat("a", 64), IdempotencyKey: "test-key"})
 	require.NoError(t, err)
-	require.Equal(t, "Reference", got.Resource.DisplayName)
-	require.False(t, got.Resource.FileEntryID.IsZero())
-	require.Equal(t, got.Rendition.RevisionID, got.Resource.SelectedFileRevisionID)
-	require.Equal(t, int64(2), got.DraftRevision)
+	finalized := f.persistence.finalization
+	require.Equal(t, store.ExamResourceReceipt{ResourceID: finalized.Resource.ID, DraftRevision: 2, Changed: true}, got)
+	require.Equal(t, "Reference", finalized.Resource.DisplayName)
+	require.False(t, finalized.Resource.FileEntryID.IsZero())
+	require.Equal(t, finalized.Rendition.RevisionID, finalized.Resource.SelectedFileRevisionID)
 	// Contract: authorization precedes the reservation, verified bytes are stored
 	// inside the reservation before the audit begins (guardrail 8) and the
 	// atomic finalization commits before its effect (guardrail 14).
@@ -109,7 +110,7 @@ func TestExactCreateRetryRecoversUnknownCommitWithoutRepublishing(t *testing.T) 
 	command.Body = strings.NewReader("notes")
 	recovered, err := f.service.CreateExamResource(context.Background(), f.inv, command)
 	require.NoError(t, err)
-	require.Equal(t, first.Resource.ID, recovered.Resource.ID, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
+	require.Equal(t, first.ResourceID, recovered.ResourceID, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
 	require.Equal(t, 2, f.persistence.reserveCalls, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
 	require.Equal(t, 2, f.persistence.finalizeCalls, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
 	// Contract: the first commit publishes one Draft update and the replayed
@@ -130,11 +131,13 @@ func TestExactTenthCreateRetryReachesStoredOutcome(t *testing.T) {
 	command.Body = strings.NewReader("notes")
 	first, err := f.service.CreateExamResource(context.Background(), f.inv, command)
 	require.NoError(t, err)
-	f.persistence.items = append(f.persistence.items, first)
+	added := testRecord(f.examID, first.ResourceID, model.NewFileEntryID(), model.NewFileRevisionID(), first.DraftRevision)
+	added.Resource.Position = model.ExamResourceMaximumCount - 1
+	f.persistence.items = append(f.persistence.items, added)
 	command.Body = strings.NewReader("notes")
 	recovered, err := f.service.CreateExamResource(context.Background(), f.inv, command)
 	require.NoError(t, err)
-	require.Equal(t, first.Resource.ID, recovered.Resource.ID, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
+	require.Equal(t, first.ResourceID, recovered.ResourceID, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
 	require.Equal(t, 2, f.persistence.reserveCalls, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
 	require.Equal(t, 2, f.persistence.finalizeCalls, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
 	// Contract: the first commit publishes one Draft update and the replayed
@@ -157,7 +160,7 @@ func TestExactReplacementRetryRecoversUnknownCommitWithoutRepublishing(t *testin
 	command.Body = strings.NewReader("notes")
 	recovered, err := f.service.ReplaceExamResourceContent(context.Background(), f.inv, command)
 	require.NoError(t, err)
-	require.Equal(t, first.Resource.SelectedFileRevisionID, recovered.Resource.SelectedFileRevisionID, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
+	require.Equal(t, store.ExamResourceReceipt{ResourceID: first.ResourceID, DraftRevision: first.DraftRevision, Changed: first.Changed, Replayed: true}, recovered, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
 	require.Equal(t, 2, f.persistence.reserveCalls, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
 	require.Equal(t, 2, f.persistence.finalizeCalls, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
 	// Contract: the first commit publishes one Draft update and the replayed

@@ -1475,7 +1475,7 @@ func newExamAttemptFixtureWithAssistantOptions(t *testing.T, ctx context.Context
 		finalized, finalizeErr := ss.ExamResource().FinalizeUpload(ctx, reserved.finalization,
 			examCommand(manager.ID, "exam.resource.add", "attempt-resource", "attempt-resource"))
 		require.NoError(t, finalizeErr)
-		draftRevision = finalized.Value.DraftRevision
+		draftRevision = finalized.DraftRevision
 	}
 	directory := starterWorkspaceMutation(t, ctx, ss, created.Value.Exam.ID, manager.ID, programme.AcademicUnitID, draftRevision,
 		model.NewStarterWorkspaceEntryID(), "cmd")

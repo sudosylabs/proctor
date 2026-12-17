@@ -122,7 +122,7 @@ paths:
                 contentType: application/octet-stream
       responses:
         "201":
-          $ref: '#/components/responses/ExamResourceCreated'
+          $ref: '#/components/responses/ExamResourceReceiptCreated'
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -184,7 +184,7 @@ paths:
         $ref: '#/components/requestBodies/ReorderExamResources'
       responses:
         "200":
-          $ref: '#/components/responses/ExamResourceListOK'
+          $ref: '#/components/responses/ExamResourceReceiptOK'
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -298,7 +298,7 @@ paths:
         $ref: '#/components/requestBodies/RestoreExamDraftFile'
       responses:
         "200":
-          $ref: '#/components/responses/ExamResourceOK'
+          $ref: '#/components/responses/ExamResourceReceiptOK'
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -361,7 +361,7 @@ paths:
         $ref: '#/components/requestBodies/EditExamResourceMetadata'
       responses:
         "200":
-          $ref: '#/components/responses/ExamResourceOK'
+          $ref: '#/components/responses/ExamResourceReceiptOK'
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -419,8 +419,8 @@ paths:
       requestBody:
         $ref: '#/components/requestBodies/RemoveExamResource'
       responses:
-        "204":
-          $ref: '#/components/responses/ExamResourceRemoved'
+        "200":
+          $ref: '#/components/responses/ExamResourceReceiptOK'
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -557,7 +557,7 @@ paths:
                 contentType: application/octet-stream
       responses:
         "200":
-          $ref: '#/components/responses/ExamResourceOK'
+          $ref: '#/components/responses/ExamResourceReceiptOK'
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -616,59 +616,34 @@ components:
           example:
             expected_revision: 6
   responses:
-    ExamResourceOK:
-      description: The Resource after the change.
+    ExamResourceReceiptOK:
+      description: The change was accepted, whether or not it changed the Draft.
       headers:
         Cache-Control:
           $ref: '#/components/headers/NoStore'
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ExamResourceResponse'
+            $ref: '#/components/schemas/ExamResourceReceiptResponse'
           example:
-            id: m5fb8wq3yxtnkzar1cdjo7ghe4
-            display_name: Formula sheet, revision 2
-            description_markdown: Reference formulas for this examination.
-            position: 0
-            content_revision_id: ra9cw4kgdn1tmz7xbqp3yheu5o
-            media_type: application/pdf
-            size: 3072
-            sha256: 882cee600c38b827dd74beae6df9fe27d6457650053774f67301f9f7c7b57c68
-            updated_at: '2026-08-03T14:20:00Z'
-            updated_by_user_id: c9me3tsk7oyhx1bwuadgz5nqrf
-            updated_by:
-              id: c9me3tsk7oyhx1bwuadgz5nqrf
-              display_name: Owen Hughes
-            draft_revision: 5
-    ExamResourceCreated:
-      description: The new Resource.
+            exam_id: ybndrfg8ejkmcpqxot1uwisza3
+            resource_id: m5fb8wq3yxtnkzar1cdjo7ghe4
+            revision: 5
+            changed: true
+    ExamResourceReceiptCreated:
+      description: The Resource was added to the Draft.
       headers:
         Cache-Control:
           $ref: '#/components/headers/NoStore'
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ExamResourceResponse'
+            $ref: '#/components/schemas/ExamResourceReceiptResponse'
           example:
-            id: m5fb8wq3yxtnkzar1cdjo7ghe4
-            display_name: Formula sheet
-            description_markdown: Reference formulas for this examination.
-            position: 1
-            content_revision_id: d7nq1aowmt3gcz5hxkbr9ypes8
-            media_type: application/pdf
-            size: 2048
-            sha256: 9c5182f8be1b054637e64ab824df849735c721f43fb168720cb42688bd0e5b38
-            updated_at: '2026-08-01T11:30:00Z'
-            updated_by_user_id: c9me3tsk7oyhx1bwuadgz5nqrf
-            updated_by:
-              id: c9me3tsk7oyhx1bwuadgz5nqrf
-              display_name: Owen Hughes
-            draft_revision: 4
-    ExamResourceRemoved:
-      description: The Resource was removed. There is no response body.
-      headers:
-        Cache-Control:
-          $ref: '#/components/headers/NoStore'
+            exam_id: ybndrfg8ejkmcpqxot1uwisza3
+            resource_id: m5fb8wq3yxtnkzar1cdjo7ghe4
+            revision: 4
+            changed: true
     ExamResourceListOK:
       description: The Draft's Resources, in order.
       headers:
@@ -748,6 +723,38 @@ components:
             type: string
             const: nosniff
   schemas:
+    ExamResourceReceiptResponse:
+      type: object
+      additionalProperties: false
+      description: >-
+        What an accepted change did to the Draft's Resources. It describes no Resource content: list or get the
+        Resources to see them as they are now. Retrying the request with the same idempotency key returns the first
+        answer, even if the Draft has changed again since.
+      required:
+        - exam_id
+        - revision
+        - changed
+      properties:
+        exam_id:
+          type: string
+          description: The Exam whose Draft changed.
+        resource_id:
+          $ref: '#/components/schemas/ID'
+          description: >-
+            The Resource the change was about. A new Resource's ID is its ID from now on. Left out for a new order,
+            which is about all of them.
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: >-
+            The Draft revision this change left. Send it as expected_revision with your next change. If someone has
+            changed the Draft since, that change fails with a conflict.
+        changed:
+          type: boolean
+          description: >-
+            False if the Draft already said what you sent. The Draft then keeps its revision, and no one is told that
+            it changed.
     ExamResourceUploadMetadata:
       type: object
       description: The metadata part of a new Resource upload.

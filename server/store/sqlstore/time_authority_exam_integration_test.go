@@ -117,7 +117,7 @@ type timeAuthorityResourceStore struct {
 	lead *timeAuthorityLead
 }
 
-func (s timeAuthorityResourceStore) Reorder(ctx context.Context, input *store.ExamResourceReorder, command *store.CommandIdempotency) (*store.ExamResourceOrderResult, error) {
+func (s timeAuthorityResourceStore) Reorder(ctx context.Context, input *store.ExamResourceReorder, command *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
 	if input != nil {
 		s.lead.exec(ctx, `UPDATE exam_resources SET created_at=created_at+INTERVAL '1 minute',updated_at=updated_at+INTERVAL '1 minute'
 			WHERE exam_id=? AND archived_at IS NULL`, input.ExamID.String())

@@ -147,7 +147,7 @@ func (s *examResourceLedger) ReserveUpload(_ context.Context, input *store.ExamR
 	return &store.FileUpload{}, nil
 }
 
-func (s *examResourceLedger) FinalizeUpload(_ context.Context, input *store.ExamResourceUploadFinalization, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
+func (s *examResourceLedger) FinalizeUpload(_ context.Context, input *store.ExamResourceUploadFinalization, command *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
 	s.finalizations, s.commands = append(s.finalizations, input), append(s.commands, command)
 	revision, err := draftChange(s.exams, input.ExamDraftContentChange)
 	if err != nil {
@@ -159,7 +159,7 @@ func (s *examResourceLedger) FinalizeUpload(_ context.Context, input *store.Exam
 	} else {
 		s.records = append(s.records, record)
 	}
-	return &store.ExamResourceCommandResult{Value: &record, Changed: true}, nil
+	return &store.ExamResourceReceipt{ResourceID: input.Resource.ID, DraftRevision: revision, Changed: true}, nil
 }
 
 func (s *examResourceLedger) List(_ context.Context, examID model.ExamID) ([]store.ExamResourceRecord, error) {
@@ -183,7 +183,7 @@ func (s *examResourceLedger) Get(_ context.Context, examID model.ExamID, id mode
 	return &record, nil
 }
 
-func (s *examResourceLedger) UpdateMetadata(_ context.Context, input *store.ExamResourceMetadataUpdate, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
+func (s *examResourceLedger) UpdateMetadata(_ context.Context, input *store.ExamResourceMetadataUpdate, command *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
 	s.metadataUpdates, s.commands = append(s.metadataUpdates, input), append(s.commands, command)
 	i, err := s.index(input.ExamID, input.ResourceID)
 	if err != nil {
@@ -205,13 +205,12 @@ func (s *examResourceLedger) UpdateMetadata(_ context.Context, input *store.Exam
 		return nil, store.NewErrInvalidInput("exam_resource", "metadata", nil)
 	}
 	s.records[i].Resource, s.records[i].DraftRevision = &examResource, revision
-	record := s.records[i]
-	return &store.ExamResourceCommandResult{Value: &record, Changed: true}, nil
+	return &store.ExamResourceReceipt{ResourceID: input.ResourceID, DraftRevision: revision, Changed: true}, nil
 }
 
 // RestoreContent records the restore; the content it selects is the Store's
 // business, so the record is otherwise unchanged.
-func (s *examResourceLedger) RestoreContent(_ context.Context, input *store.ExamResourceContentRestore, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
+func (s *examResourceLedger) RestoreContent(_ context.Context, input *store.ExamResourceContentRestore, command *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
 	s.restores, s.commands = append(s.restores, input), append(s.commands, command)
 	i, err := s.index(input.ExamID, input.ResourceID)
 	if err != nil {
@@ -222,11 +221,10 @@ func (s *examResourceLedger) RestoreContent(_ context.Context, input *store.Exam
 		return nil, err
 	}
 	s.records[i].DraftRevision = revision
-	record := s.records[i]
-	return &store.ExamResourceCommandResult{Value: &record, Changed: true}, nil
+	return &store.ExamResourceReceipt{ResourceID: input.ResourceID, DraftRevision: revision, Changed: true}, nil
 }
 
-func (s *examResourceLedger) Remove(_ context.Context, input *store.ExamResourceRemoval, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
+func (s *examResourceLedger) Remove(_ context.Context, input *store.ExamResourceRemoval, command *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
 	s.removals, s.commands = append(s.removals, input), append(s.commands, command)
 	i, err := s.index(input.ExamID, input.ResourceID)
 	if err != nil {
@@ -236,10 +234,8 @@ func (s *examResourceLedger) Remove(_ context.Context, input *store.ExamResource
 	if err != nil {
 		return nil, err
 	}
-	removed := s.records[i]
-	removed.DraftRevision = revision
 	s.records = slices.Delete(s.records, i, i+1)
-	return &store.ExamResourceCommandResult{Value: &removed, Changed: true}, nil
+	return &store.ExamResourceReceipt{ResourceID: input.ResourceID, DraftRevision: revision, Changed: true}, nil
 }
 
 // examResourceFiles stores Exam Resource content the way the file store

@@ -74,22 +74,19 @@ type ExamResourceRemoval struct {
 	ResourceID model.ExamResourceID
 }
 
-// ExamResourceCommandResult is a resource after a change, with the draft
-// revision the change left. Changed is false when the draft already said what
-// was submitted, and then neither the resource nor the draft has moved.
+// ExamResourceReceipt is what one resource command did to the draft: the
+// resource it was about, the draft revision it left and whether it changed
+// anything. Changed is false when the draft already said what was submitted,
+// and then the revision is the one the command expected.
 //
-// A replay describes the resource as it is now, which may be later than the
-// command it repeats, and may be removed.
-type ExamResourceCommandResult struct {
-	Value    *ExamResourceRecord
-	Changed  bool
-	Replayed bool
-}
-
-// ExamResourceOrderResult is every active resource in its order. A replay
-// describes them as they are now.
-type ExamResourceOrderResult struct {
-	Items         []ExamResourceRecord
+// A replay returns the receipt of the submission that committed first,
+// whatever has happened to the draft since. A receipt describes no resource
+// content: reading that needs the authority to view the exam, which changing
+// it does not imply, and current content beside a past revision would describe
+// a draft that never existed.
+type ExamResourceReceipt struct {
+	// ResourceID is zero for Reorder, which is about all of them.
+	ResourceID    model.ExamResourceID
 	DraftRevision int64
 	Changed       bool
 	Replayed      bool
@@ -106,13 +103,13 @@ type ExamResourceOrderResult struct {
 // the resource; it refuses a resource that revision lacks.
 type ExamResourceStore interface {
 	ReserveUpload(context.Context, *ExamResourceUploadReservation) (*FileUpload, error)
-	FinalizeUpload(context.Context, *ExamResourceUploadFinalization, *CommandIdempotency) (*ExamResourceCommandResult, error)
+	FinalizeUpload(context.Context, *ExamResourceUploadFinalization, *CommandIdempotency) (*ExamResourceReceipt, error)
 	List(context.Context, model.ExamID) ([]ExamResourceRecord, error)
 	Get(context.Context, model.ExamID, model.ExamResourceID) (*ExamResourceRecord, error)
-	UpdateMetadata(context.Context, *ExamResourceMetadataUpdate, *CommandIdempotency) (*ExamResourceCommandResult, error)
-	RestoreContent(context.Context, *ExamResourceContentRestore, *CommandIdempotency) (*ExamResourceCommandResult, error)
-	Reorder(context.Context, *ExamResourceReorder, *CommandIdempotency) (*ExamResourceOrderResult, error)
-	Remove(context.Context, *ExamResourceRemoval, *CommandIdempotency) (*ExamResourceCommandResult, error)
+	UpdateMetadata(context.Context, *ExamResourceMetadataUpdate, *CommandIdempotency) (*ExamResourceReceipt, error)
+	RestoreContent(context.Context, *ExamResourceContentRestore, *CommandIdempotency) (*ExamResourceReceipt, error)
+	Reorder(context.Context, *ExamResourceReorder, *CommandIdempotency) (*ExamResourceReceipt, error)
+	Remove(context.Context, *ExamResourceRemoval, *CommandIdempotency) (*ExamResourceReceipt, error)
 }
 
 // Validate checks the IDs in the proposed resource order.

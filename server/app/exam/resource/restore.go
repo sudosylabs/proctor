@@ -34,10 +34,10 @@ func (s *Service) RestoreExamResourceContent(
 	ctx context.Context,
 	inv invocation.Invocation,
 	command RestoreContentCommand,
-) (_ store.ExamResourceRecord, resultErr error) {
+) (_ store.ExamResourceReceipt, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	if !command.ExamID.IsValid() || !command.ResourceID.IsValid() || !command.FromRevisionID.IsValid() || command.ExpectedDraftRevision < 1 {
-		return store.ExamResourceRecord{}, apperror.Invalid("exam.resource.invalid", "identity")
+		return store.ExamResourceReceipt{}, apperror.Invalid("exam.resource.invalid", "identity")
 	}
 
 	commandIdempotency, err := idempotency.Require(inv, idempotencyOperationRestoreResourceContent, command.IdempotencyKey, struct {
@@ -47,18 +47,18 @@ func (s *Service) RestoreExamResourceContent(
 		FromRevisionID        string `json:"from_revision_id"`
 	}{command.ExamID.String(), command.ExpectedDraftRevision, command.ResourceID.String(), command.FromRevisionID.String()})
 	if err != nil {
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
 
 	authorization, err := s.authorizeExam(ctx, inv, command.ExamID, true)
 	if err != nil {
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
 
 	change, err := s.beginChange(ctx, inv, authorization, command.ExamID, command.ExpectedDraftRevision, "restore_resource_content",
 		map[string]any{"exam_resource_id": command.ResourceID.String(), "from_revision_id": command.FromRevisionID.String()})
 	if err != nil {
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
 	result, err := s.resources.RestoreContent(ctx, &store.ExamResourceContentRestore{
 		ExamDraftContentChange: change,

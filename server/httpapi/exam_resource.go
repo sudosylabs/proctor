@@ -76,6 +76,26 @@ type examResourceResponse struct {
 	DraftRevision       int64              `json:"draft_revision"`
 }
 
+// examResourceReceiptResponse is what a command did to the draft's resources:
+// the draft revision it left, which is the expected revision of the next
+// change, and whether it changed anything. A repeated request gets the receipt
+// of the first, even after later changes; read the resources for what they are
+// now.
+type examResourceReceiptResponse struct {
+	ExamID     string `json:"exam_id"`
+	ResourceID string `json:"resource_id,omitempty"`
+	Revision   int64  `json:"revision"`
+	Changed    bool   `json:"changed"`
+}
+
+func examResourceReceiptFrom(examID model.ExamID, receipt store.ExamResourceReceipt) examResourceReceiptResponse {
+	response := examResourceReceiptResponse{ExamID: examID.String(), Revision: receipt.DraftRevision, Changed: receipt.Changed}
+	if receipt.ResourceID.IsValid() {
+		response.ResourceID = receipt.ResourceID.String()
+	}
+	return response
+}
+
 // examResourceResource is the HTTP resource of the exam resource entity, hence
 // the doubled word; examResource is the exam's.
 func examResourceResource(app *resource.Service, resolver *people.Resolver) route.Resource {
@@ -381,11 +401,7 @@ func (h examResourceHandlers) create(request route.Request) (route.ProtocolResul
 		return route.ProtocolResult{}, err
 	}
 
-	present, err := h.present(request, result)
-	if err != nil {
-		return route.ProtocolResult{}, err
-	}
-	return route.StreamingUpload(http.StatusCreated, present(result)), nil
+	return route.StreamingUpload(http.StatusCreated, examResourceReceiptFrom(examID, result)), nil
 }
 func (h examResourceHandlers) replaceContent(request route.Request) (route.ProtocolResult, error) {
 	examID, resourceID, err := examResourceIDs(request)
@@ -416,11 +432,7 @@ func (h examResourceHandlers) replaceContent(request route.Request) (route.Proto
 		return route.ProtocolResult{}, err
 	}
 
-	present, err := h.present(request, result)
-	if err != nil {
-		return route.ProtocolResult{}, err
-	}
-	return route.StreamingUpload(http.StatusOK, present(result)), nil
+	return route.StreamingUpload(http.StatusOK, examResourceReceiptFrom(examID, result)), nil
 }
 func (h examResourceHandlers) editMetadata(request route.Request) (route.Result, error) {
 	examID, resourceID, err := examResourceIDs(request)
@@ -448,11 +460,7 @@ func (h examResourceHandlers) editMetadata(request route.Request) (route.Result,
 		return route.Result{}, err
 	}
 
-	present, err := h.present(request, result)
-	if err != nil {
-		return route.Result{}, err
-	}
-	return route.JSON(http.StatusOK, present(result)), nil
+	return route.JSON(http.StatusOK, examResourceReceiptFrom(examID, result)), nil
 }
 func (h examResourceHandlers) restoreContent(request route.Request) (route.Result, error) {
 	examID, resourceID, err := examResourceIDs(request)
@@ -480,11 +488,7 @@ func (h examResourceHandlers) restoreContent(request route.Request) (route.Resul
 		return route.Result{}, err
 	}
 
-	present, err := h.present(request, result)
-	if err != nil {
-		return route.Result{}, err
-	}
-	return route.JSON(http.StatusOK, present(result)), nil
+	return route.JSON(http.StatusOK, examResourceReceiptFrom(examID, result)), nil
 }
 
 func (h examResourceHandlers) reorder(request route.Request) (route.Result, error) {
@@ -508,7 +512,7 @@ func (h examResourceHandlers) reorder(request route.Request) (route.Result, erro
 		ids[i] = id
 	}
 
-	items, err := h.app.ReorderExamResources(request.Context, request.Invocation(), resource.ReorderCommand{
+	result, err := h.app.ReorderExamResources(request.Context, request.Invocation(), resource.ReorderCommand{
 		ExamID:                examID,
 		ExpectedDraftRevision: body.ExpectedDraftRevision,
 		ResourceIDs:           ids,
@@ -517,19 +521,7 @@ func (h examResourceHandlers) reorder(request route.Request) (route.Result, erro
 	if err != nil {
 		return route.Result{}, err
 	}
-
-	// The new order is the complete resource set, presented in the
-	// collection envelope without a continuation.
-	present, err := h.present(request, items...)
-	if err != nil {
-		return route.Result{}, err
-	}
-	response, err := route.NewList(items, false, present, nil)
-	if err != nil {
-		return route.Result{}, err
-	}
-
-	return route.JSON(http.StatusOK, response), nil
+	return route.JSON(http.StatusOK, examResourceReceiptFrom(examID, result)), nil
 }
 func (h examResourceHandlers) remove(request route.Request) (route.Result, error) {
 	examID, resourceID, err := examResourceIDs(request)
@@ -542,7 +534,7 @@ func (h examResourceHandlers) remove(request route.Request) (route.Result, error
 		return route.Result{}, err
 	}
 
-	_, err = h.app.RemoveExamResource(request.Context, request.Invocation(), resource.RemoveCommand{
+	result, err := h.app.RemoveExamResource(request.Context, request.Invocation(), resource.RemoveCommand{
 		ExamID:                examID,
 		ResourceID:            resourceID,
 		ExpectedDraftRevision: body.ExpectedDraftRevision,
@@ -552,7 +544,7 @@ func (h examResourceHandlers) remove(request route.Request) (route.Result, error
 		return route.Result{}, err
 	}
 
-	return route.NoContent(), nil
+	return route.JSON(http.StatusOK, examResourceReceiptFrom(examID, result)), nil
 }
 func (h examResourceHandlers) open(request route.Request) (route.ProtocolResult, error) {
 	examID, resourceID, err := examResourceIDs(request)

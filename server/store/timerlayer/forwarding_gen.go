@@ -3273,8 +3273,8 @@ func (s *timedExamResourceStore) ReserveUpload(arg0 context.Context, arg1 *store
 	})
 }
 
-func (s *timedExamResourceStore) FinalizeUpload(arg0 context.Context, arg1 *store.ExamResourceUploadFinalization, arg2 *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodFinalizeUpload), func(callCtx context.Context) (*store.ExamResourceCommandResult, error) {
+func (s *timedExamResourceStore) FinalizeUpload(arg0 context.Context, arg1 *store.ExamResourceUploadFinalization, arg2 *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodFinalizeUpload), func(callCtx context.Context) (*store.ExamResourceReceipt, error) {
 		return s.next.FinalizeUpload(callCtx, arg1, arg2)
 	})
 }
@@ -3291,26 +3291,26 @@ func (s *timedExamResourceStore) Get(arg0 context.Context, arg1 model.ExamID, ar
 	})
 }
 
-func (s *timedExamResourceStore) UpdateMetadata(arg0 context.Context, arg1 *store.ExamResourceMetadataUpdate, arg2 *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodUpdateMetadata), func(callCtx context.Context) (*store.ExamResourceCommandResult, error) {
+func (s *timedExamResourceStore) UpdateMetadata(arg0 context.Context, arg1 *store.ExamResourceMetadataUpdate, arg2 *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodUpdateMetadata), func(callCtx context.Context) (*store.ExamResourceReceipt, error) {
 		return s.next.UpdateMetadata(callCtx, arg1, arg2)
 	})
 }
 
-func (s *timedExamResourceStore) RestoreContent(arg0 context.Context, arg1 *store.ExamResourceContentRestore, arg2 *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodRestoreContent), func(callCtx context.Context) (*store.ExamResourceCommandResult, error) {
+func (s *timedExamResourceStore) RestoreContent(arg0 context.Context, arg1 *store.ExamResourceContentRestore, arg2 *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodRestoreContent), func(callCtx context.Context) (*store.ExamResourceReceipt, error) {
 		return s.next.RestoreContent(callCtx, arg1, arg2)
 	})
 }
 
-func (s *timedExamResourceStore) Reorder(arg0 context.Context, arg1 *store.ExamResourceReorder, arg2 *store.CommandIdempotency) (*store.ExamResourceOrderResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodReorder), func(callCtx context.Context) (*store.ExamResourceOrderResult, error) {
+func (s *timedExamResourceStore) Reorder(arg0 context.Context, arg1 *store.ExamResourceReorder, arg2 *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodReorder), func(callCtx context.Context) (*store.ExamResourceReceipt, error) {
 		return s.next.Reorder(callCtx, arg1, arg2)
 	})
 }
 
-func (s *timedExamResourceStore) Remove(arg0 context.Context, arg1 *store.ExamResourceRemoval, arg2 *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodRemove), func(callCtx context.Context) (*store.ExamResourceCommandResult, error) {
+func (s *timedExamResourceStore) Remove(arg0 context.Context, arg1 *store.ExamResourceRemoval, arg2 *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodRemove), func(callCtx context.Context) (*store.ExamResourceReceipt, error) {
 		return s.next.Remove(callCtx, arg1, arg2)
 	})
 }

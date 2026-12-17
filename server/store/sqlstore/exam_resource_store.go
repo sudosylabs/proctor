@@ -53,9 +53,7 @@ type examResourceRow struct {
 	SHA256              string       `db:"sha256"`
 }
 
-// examResourceOutcome is what a replayed resource command starts from. It holds
-// no description: an outcome is smaller than the descriptions of a few
-// resources.
+// examResourceOutcome is the persisted form of an ExamResourceReceipt.
 type examResourceOutcome struct {
 	// ResourceID is empty for a command about the order of all of them.
 	ResourceID    model.ExamResourceID `json:"resource_id,omitempty"`
@@ -292,65 +290,111 @@ type examResourceChange struct {
 	audit      map[string]any
 }
 
-// examResourceResult is a command's outcome with the resources it is about. A
-// replay reads them again, so they may be later than the outcome.
-type examResourceResult struct {
-	examResourceOutcome
-	resources []store.ExamResourceRecord
-}
-
-// changeResources runs one resource command. change alters rows of the draft's
-// resources and says what it did; the draft revision, the audit and the outcome
-// follow from that here, so that no resource can move without them.
+// changeResources runs one resource command, in this order: a command already
+// committed under the same key returns its receipt; otherwise the actor's
+// authority, the exam and its draft are locked, the draft must be at the
+// revision the author saw, change alters the resource rows, and then the draft
+// revision, the audit and the outcome follow from what change says it did.
+// Every resource command goes through here, so no resource can move without
+// the draft revision moving too.
+//
+// change may lock rows of its own (an upload lease, a published revision), so
+// the authority is checked again once it returns.
 func (s SQLExamResourceStore) changeResources(
 	ctx context.Context,
 	operation string,
 	input store.ExamDraftContentChange,
 	command *store.CommandIdempotency,
 	change func(ctx context.Context, tx *sqlxTxWrapper, at time.Time) (examResourceChange, error),
-) (*idempotentResult[examResourceResult], error) {
-	if !input.IsValid() || command == nil {
+) (*store.ExamResourceReceipt, error) {
+	if !input.IsValid() || !isPlainCommand(command) {
 		return nil, store.NewErrInvalidInput("exam_resource", operation, nil)
 	}
-	return runIdempotentMutation(ctx, s.SQLStore, "exam resource "+operation, idempotentMutation[examResourceResult]{
-		command:      command,
-		auditEventID: input.AuditEventID,
-		execute: func(ctx context.Context, tx *sqlxTxWrapper) (examResourceResult, error) {
-			return changeExamDraft(ctx, tx, input.ExamID, input.Authority, input.ExpectedDraftRevision, func(at time.Time) (examResourceResult, error) {
-				done, err := change(ctx, tx, at)
-				if err != nil {
-					return examResourceResult{}, err
-				}
-				outcome := examResourceOutcome{ResourceID: done.resourceID, DraftRevision: input.ExpectedDraftRevision, Changed: done.changed}
-				if done.changed {
-					if outcome.DraftRevision, err = advanceExamDraft(ctx, tx, input.ExamID, input.Authority.UserID(), at); err != nil {
-						return examResourceResult{}, err
-					}
-				}
-				audit := examResourceAudit(input.ExamID, outcome)
-				maps.Copy(audit, done.audit)
-				if err = completeCommandAudit(ctx, tx, input.AuditEventID, at, commandAudit{result: audit}); err != nil {
-					return examResourceResult{}, err
-				}
-				return withExamResources(ctx, tx, input.ExamID, outcome)
-			})
-		},
-		encode: func(result examResourceResult) ([]byte, error) { return encodeOutcome(result.examResourceOutcome) },
-		decode: func(data []byte) (examResourceResult, error) {
-			var outcome examResourceOutcome
-			err := decodeOutcome(data, &outcome)
-			return examResourceResult{examResourceOutcome: outcome}, err
-		},
-		hydrateReplay: func(ctx context.Context, tx *sqlxTxWrapper, result examResourceResult) (examResourceResult, error) {
-			return withExamResources(ctx, tx, input.ExamID, result.examResourceOutcome)
-		},
-		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, result examResourceResult, original string) error {
-			audit := examResourceAudit(input.ExamID, result.examResourceOutcome)
-			audit["idempotency_replayed"] = true
-			audit["original_audit_event_id"] = original
-			return completeCommandAuditNow(ctx, tx, input.AuditEventID, commandAudit{result: audit})
-		},
+	return runSQLTransaction(ctx, s.GetMaster().Begin, "exam resource "+operation, func(
+		ctx context.Context,
+		tx *sqlxTxWrapper,
+	) (*store.ExamResourceReceipt, error) {
+		if err := lockCommandIdempotency(ctx, tx, command); err != nil {
+			return nil, err
+		}
+		earlier, err := findCommandOutcome(ctx, tx, command)
+		if err != nil {
+			return nil, err
+		}
+		if earlier != nil {
+			return replayExamResourceCommand(ctx, tx, input, earlier)
+		}
+
+		exam, err := lockExam(ctx, tx, input.ExamID, input.Authority, lockExamToChange)
+		if err != nil {
+			return nil, err
+		}
+		if err = exam.requireActive(); err != nil {
+			return nil, err
+		}
+		draft, err := lockExamDraft(ctx, tx, input.ExamID, lockExamToChange)
+		if err != nil {
+			return nil, err
+		}
+		if draft.DraftRevision != input.ExpectedDraftRevision {
+			return nil, store.NewErrConflict("exam_draft", "exam_draft_revision", nil)
+		}
+
+		done, err := change(ctx, tx, exam.at)
+		if err != nil {
+			return nil, err
+		}
+		if _, err = exam.authority.requireNow(ctx, tx); err != nil {
+			return nil, err
+		}
+
+		outcome := examResourceOutcome{ResourceID: done.resourceID, DraftRevision: input.ExpectedDraftRevision, Changed: done.changed}
+		if done.changed {
+			if outcome.DraftRevision, err = advanceExamDraft(ctx, tx, input.ExamID, input.Authority.UserID(), exam.at); err != nil {
+				return nil, err
+			}
+		}
+		audit := examResourceAudit(input.ExamID, outcome)
+		maps.Copy(audit, done.audit)
+		if err = completeCommandAudit(ctx, tx, input.AuditEventID, exam.at, commandAudit{result: audit}); err != nil {
+			return nil, err
+		}
+		encoded, err := encodeOutcome(outcome)
+		if err != nil {
+			return nil, err
+		}
+		if err = recordCommandOutcome(ctx, tx, command, input.AuditEventID, encoded); err != nil {
+			return nil, err
+		}
+		return outcome.receipt(false), nil
 	})
+}
+
+// replayExamResourceCommand returns the receipt of the submission that
+// committed first. It reads no resource and rechecks no authority: what has
+// happened since does not change what that submission did, and the application
+// has just authorized this one to change the exam's resources.
+func replayExamResourceCommand(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	input store.ExamDraftContentChange,
+	earlier *commandOutcomeRow,
+) (*store.ExamResourceReceipt, error) {
+	var outcome examResourceOutcome
+	if err := decodeOutcome([]byte(earlier.Outcome), &outcome); err != nil {
+		return nil, invalidPersistedState("command_outcome", "outcome", err)
+	}
+	audit := examResourceAudit(input.ExamID, outcome)
+	audit["idempotency_replayed"] = true
+	audit["original_audit_event_id"] = earlier.OriginalAuditID.String
+	if err := completeCommandAuditNow(ctx, tx, input.AuditEventID, commandAudit{result: audit}); err != nil {
+		return nil, err
+	}
+	return outcome.receipt(true), nil
+}
+
+func (o examResourceOutcome) receipt(replayed bool) *store.ExamResourceReceipt {
+	return &store.ExamResourceReceipt{ResourceID: o.ResourceID, DraftRevision: o.DraftRevision, Changed: o.Changed, Replayed: replayed}
 }
 
 func examResourceAudit(examID model.ExamID, outcome examResourceOutcome) map[string]any {
@@ -364,60 +408,11 @@ func examResourceAudit(examID model.ExamID, outcome examResourceOutcome) map[str
 	return audit
 }
 
-// withExamResources reads the resource the command is about, even if it has
-// been removed, or all the active ones. They carry the draft revision that the
-// command left, never a later one: the author has not seen what a later one
-// changed, and must not be able to overwrite it.
-func withExamResources(ctx context.Context, tx *sqlxTxWrapper, examID model.ExamID, outcome examResourceOutcome) (examResourceResult, error) {
-	result := examResourceResult{examResourceOutcome: outcome}
-	if outcome.ResourceID.IsValid() {
-		row, err := getOne[examResourceRow](ctx, tx, "exam_resource", outcome.ResourceID.String(),
-			examResourceSelect+` WHERE r.exam_id = ? AND r.id = ?`, examID.String(), outcome.ResourceID.String())
-		if err != nil {
-			return result, err
-		}
-		record, err := row.record()
-		if err != nil {
-			return result, err
-		}
-		result.resources = []store.ExamResourceRecord{*record}
-	} else {
-		records, err := listExamResourceRecords(ctx, tx, examID)
-		if err != nil {
-			return result, err
-		}
-		result.resources = records
-	}
-	for index := range result.resources {
-		result.resources[index].DraftRevision = outcome.DraftRevision
-	}
-	return result, nil
-}
-
-// changeResource is changeResources for a command about one resource.
-func (s SQLExamResourceStore) changeResource(
-	ctx context.Context,
-	operation string,
-	input store.ExamDraftContentChange,
-	command *store.CommandIdempotency,
-	change func(ctx context.Context, tx *sqlxTxWrapper, at time.Time) (examResourceChange, error),
-) (*store.ExamResourceCommandResult, error) {
-	result, err := s.changeResources(ctx, operation, input, command, change)
-	if err != nil {
-		return nil, err
-	}
-	return &store.ExamResourceCommandResult{
-		Value:    &result.Value.resources[0],
-		Changed:  result.Value.Changed,
-		Replayed: result.Replayed,
-	}, nil
-}
-
 func (s SQLExamResourceStore) FinalizeUpload(
 	ctx context.Context,
 	input *store.ExamResourceUploadFinalization,
 	command *store.CommandIdempotency,
-) (*store.ExamResourceCommandResult, error) {
+) (*store.ExamResourceReceipt, error) {
 	if input == nil ||
 		input.Resource == nil ||
 		input.Rendition == nil ||
@@ -432,7 +427,7 @@ func (s SQLExamResourceStore) FinalizeUpload(
 		input.Rendition.Size > model.ExamResourceMaximumBytes {
 		return nil, store.NewErrInvalidInput("exam_resource", "finalization", nil)
 	}
-	return s.changeResource(ctx, "upload finalization", input.ExamDraftContentChange, command,
+	return s.changeResources(ctx, "upload finalization", input.ExamDraftContentChange, command,
 		func(ctx context.Context, tx *sqlxTxWrapper, at time.Time) (examResourceChange, error) {
 			return finalizeExamResourceUpload(ctx, tx, input, at)
 		})
@@ -693,11 +688,11 @@ func (s SQLExamResourceStore) UpdateMetadata(
 	ctx context.Context,
 	input *store.ExamResourceMetadataUpdate,
 	command *store.CommandIdempotency,
-) (*store.ExamResourceCommandResult, error) {
+) (*store.ExamResourceReceipt, error) {
 	if input == nil || !input.ResourceID.IsValid() || input.DisplayName == nil && input.DescriptionMarkdown == nil {
 		return nil, store.NewErrInvalidInput("exam_resource", "metadata_update", nil)
 	}
-	return s.changeResource(ctx, "metadata update", input.ExamDraftContentChange, command,
+	return s.changeResources(ctx, "metadata update", input.ExamDraftContentChange, command,
 		func(ctx context.Context, tx *sqlxTxWrapper, at time.Time) (examResourceChange, error) {
 			current, err := getExamResourceRecord(ctx, tx, input.ExamID, input.ResourceID)
 			if err != nil {
@@ -737,11 +732,11 @@ func (s SQLExamResourceStore) RestoreContent(
 	ctx context.Context,
 	input *store.ExamResourceContentRestore,
 	command *store.CommandIdempotency,
-) (*store.ExamResourceCommandResult, error) {
+) (*store.ExamResourceReceipt, error) {
 	if input == nil || !input.ResourceID.IsValid() || !input.FromRevisionID.IsValid() {
 		return nil, store.NewErrInvalidInput("exam_resource", "content_restore", nil)
 	}
-	return s.changeResource(ctx, "content restore", input.ExamDraftContentChange, command,
+	return s.changeResources(ctx, "content restore", input.ExamDraftContentChange, command,
 		func(ctx context.Context, tx *sqlxTxWrapper, at time.Time) (examResourceChange, error) {
 			return restoreExamResourceContent(ctx, tx, input, at)
 		})
@@ -809,27 +804,18 @@ func (s SQLExamResourceStore) Reorder(
 	ctx context.Context,
 	input *store.ExamResourceReorder,
 	command *store.CommandIdempotency,
-) (*store.ExamResourceOrderResult, error) {
+) (*store.ExamResourceReceipt, error) {
 	if input == nil || len(input.ResourceIDs) > model.ExamResourceMaximumCount {
 		return nil, store.NewErrInvalidInput("exam_resource", "reorder", nil)
 	}
 	if err := input.Validate(); err != nil {
 		return nil, err
 	}
-	result, err := s.changeResources(ctx, "reorder", input.ExamDraftContentChange, command,
+	return s.changeResources(ctx, "reorder", input.ExamDraftContentChange, command,
 		func(ctx context.Context, tx *sqlxTxWrapper, at time.Time) (examResourceChange, error) {
 			changed, err := reorderExamResources(ctx, tx, input, at)
 			return examResourceChange{changed: changed, audit: map[string]any{"resource_count": len(input.ResourceIDs)}}, err
 		})
-	if err != nil {
-		return nil, err
-	}
-	return &store.ExamResourceOrderResult{
-		Items:         result.Value.resources,
-		DraftRevision: result.Value.DraftRevision,
-		Changed:       result.Value.Changed,
-		Replayed:      result.Replayed,
-	}, nil
 }
 
 // reorderExamResources needs an order of exactly the active resources.
@@ -876,11 +862,11 @@ func (s SQLExamResourceStore) Remove(
 	ctx context.Context,
 	input *store.ExamResourceRemoval,
 	command *store.CommandIdempotency,
-) (*store.ExamResourceCommandResult, error) {
+) (*store.ExamResourceReceipt, error) {
 	if input == nil || !input.ResourceID.IsValid() {
 		return nil, store.NewErrInvalidInput("exam_resource", "removal", nil)
 	}
-	return s.changeResource(ctx, "removal", input.ExamDraftContentChange, command,
+	return s.changeResources(ctx, "removal", input.ExamDraftContentChange, command,
 		func(ctx context.Context, tx *sqlxTxWrapper, at time.Time) (examResourceChange, error) {
 			return examResourceChange{resourceID: input.ResourceID, changed: true}, removeExamResource(ctx, tx, input, at)
 		})

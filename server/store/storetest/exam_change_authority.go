@@ -82,7 +82,7 @@ func newManagedExam(t *testing.T, ctx context.Context, ss store.Store) managedEx
 	upload := reserveExamResource(t, ctx, ss, f.examID, f.manager.ID, model.NewExamResourceID(), "Reference", 0, 1, at, model.ExamResourceMediaText, nil)
 	resource, err := ss.ExamResource().FinalizeUpload(ctx, upload.finalization, examCommand(f.manager.ID, "exam.resource.add", "managed-resource", "managed-resource"))
 	require.NoError(t, err)
-	f.resource = *resource.Value
+	f.resource = *examResourceAfter(t, ctx, ss, f.examID, resource)
 	f.file, err = ss.ExamStarterWorkspace().CreateFile(ctx,
 		reserveStarterWorkspaceObject(t, ctx, ss, f.examID, f.manager.ID, unit.ID, 2, model.NewStarterWorkspaceEntryID(), "main.go", at, 12),
 		examCommand(f.manager.ID, "exam.starter_workspace.file.create", "managed-file", "managed-file"))

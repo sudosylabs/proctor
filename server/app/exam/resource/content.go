@@ -50,7 +50,7 @@ func (s *Service) CreateExamResource(
 	ctx context.Context,
 	inv invocation.Invocation,
 	command CreateCommand,
-) (_ store.ExamResourceRecord, resultErr error) {
+) (_ store.ExamResourceReceipt, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	if !command.ExamID.IsValid() ||
 		command.ExpectedDraftRevision < 1 ||
@@ -59,7 +59,7 @@ func (s *Service) CreateExamResource(
 		command.Size > model.ExamResourceMaximumBytes ||
 		!command.MediaType.IsValid() ||
 		!validSHA256(command.ExpectedSHA256) {
-		return store.ExamResourceRecord{}, apperror.Invalid("exam.resource.invalid", "upload")
+		return store.ExamResourceReceipt{}, apperror.Invalid("exam.resource.invalid", "upload")
 	}
 
 	command.DisplayName = strings.TrimSpace(command.DisplayName)
@@ -78,17 +78,17 @@ func (s *Service) CreateExamResource(
 		nil,
 	)
 	if err != nil {
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
 
 	authorization, err := s.authorizeExam(ctx, inv, command.ExamID, true)
 	if err != nil {
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
 
 	items, err := s.resources.List(ctx, command.ExamID)
 	if err != nil {
-		return store.ExamResourceRecord{}, storeErrors.Translate(err)
+		return store.ExamResourceReceipt{}, storeErrors.Translate(err)
 	}
 
 	position := min(len(items), model.ExamResourceMaximumCount-1)
@@ -97,17 +97,17 @@ func (s *Service) CreateExamResource(
 	resourceID, entryID, revisionID, leaseID := s.newResourceID(), s.newEntryID(), s.newRevisionID(), s.newLeaseID()
 	entry, err := model.NewFileEntryForPurpose(entryID, model.FilePurposeExamResource, model.FileIndexingNone, at)
 	if err != nil {
-		return store.ExamResourceRecord{}, apperror.Invalid("exam.resource.invalid", "file_entry").Wrap(err)
+		return store.ExamResourceReceipt{}, apperror.Invalid("exam.resource.invalid", "file_entry").Wrap(err)
 	}
 
 	revision, err := model.NewFileRevision(revisionID, entryID, model.FileAvailabilityPending, model.FileIndexingNotRequired, at)
 	if err != nil {
-		return store.ExamResourceRecord{}, apperror.Invalid("exam.resource.invalid", "file_revision").Wrap(err)
+		return store.ExamResourceReceipt{}, apperror.Invalid("exam.resource.invalid", "file_revision").Wrap(err)
 	}
 
 	lease, err := model.NewUploadLease(leaseID, revisionID, principal.UserID, at, at.Add(time.Hour))
 	if err != nil {
-		return store.ExamResourceRecord{}, apperror.Invalid("exam.resource.invalid", "upload_lease").Wrap(err)
+		return store.ExamResourceReceipt{}, apperror.Invalid("exam.resource.invalid", "upload_lease").Wrap(err)
 	}
 
 	resource, err := model.NewExamResource(
@@ -121,7 +121,7 @@ func (s *Service) CreateExamResource(
 		at,
 	)
 	if err != nil {
-		return store.ExamResourceRecord{}, apperror.Invalid("exam.resource.invalid", "metadata").Wrap(err)
+		return store.ExamResourceReceipt{}, apperror.Invalid("exam.resource.invalid", "metadata").Wrap(err)
 	}
 
 	if _, err = s.resources.ReserveUpload(ctx, &store.ExamResourceUploadReservation{
@@ -130,17 +130,17 @@ func (s *Service) CreateExamResource(
 		Revision:    revision,
 		Lease:       lease,
 	}); err != nil {
-		return store.ExamResourceRecord{}, storeErrors.Translate(err)
+		return store.ExamResourceReceipt{}, storeErrors.Translate(err)
 	}
 
 	rendition, err := s.content.StoreExamResource(ctx, revisionID, command.MediaType, command.Body, command.Size, at)
 	if err != nil {
-		return store.ExamResourceRecord{}, mapContentError(err)
+		return store.ExamResourceReceipt{}, mapContentError(err)
 	}
 
 	if subtle.ConstantTimeCompare([]byte(rendition.SHA256), []byte(command.ExpectedSHA256)) != 1 {
 		_ = s.content.RemoveExamResource(ctx, rendition.RevisionID, rendition.ID)
-		return store.ExamResourceRecord{}, apperror.New("exam.resource.content_invalid").Wrap(errors.New("content checksum mismatch"))
+		return store.ExamResourceReceipt{}, apperror.New("exam.resource.content_invalid").Wrap(errors.New("content checksum mismatch"))
 	}
 
 	return s.finalizeUpload(ctx, inv, authorization, resource, leaseID, &rendition, command.ExpectedDraftRevision, commandIdempotency, "add")
@@ -152,7 +152,7 @@ func (s *Service) ReplaceExamResourceContent(
 	ctx context.Context,
 	inv invocation.Invocation,
 	command ReplaceContentCommand,
-) (_ store.ExamResourceRecord, resultErr error) {
+) (_ store.ExamResourceReceipt, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	if !command.ExamID.IsValid() ||
 		!command.ResourceID.IsValid() ||
@@ -162,7 +162,7 @@ func (s *Service) ReplaceExamResourceContent(
 		command.Size > model.ExamResourceMaximumBytes ||
 		!command.MediaType.IsValid() ||
 		!validSHA256(command.ExpectedSHA256) {
-		return store.ExamResourceRecord{}, apperror.Invalid("exam.resource.invalid", "upload")
+		return store.ExamResourceReceipt{}, apperror.Invalid("exam.resource.invalid", "upload")
 	}
 
 	commandIdempotency, err := prepareResourceIdempotency(
@@ -180,17 +180,17 @@ func (s *Service) ReplaceExamResourceContent(
 		nil,
 	)
 	if err != nil {
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
 
 	authorization, err := s.authorizeExam(ctx, inv, command.ExamID, true)
 	if err != nil {
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
 
 	current, err := s.resources.Get(ctx, command.ExamID, command.ResourceID)
 	if err != nil {
-		return store.ExamResourceRecord{}, storeErrors.Translate(err)
+		return store.ExamResourceReceipt{}, storeErrors.Translate(err)
 	}
 
 	at := model.TimeUTC(s.now())
@@ -204,12 +204,12 @@ func (s *Service) ReplaceExamResourceContent(
 		at,
 	)
 	if err != nil {
-		return store.ExamResourceRecord{}, apperror.Invalid("exam.resource.invalid", "file_revision").Wrap(err)
+		return store.ExamResourceReceipt{}, apperror.Invalid("exam.resource.invalid", "file_revision").Wrap(err)
 	}
 
 	lease, err := model.NewUploadLease(leaseID, revisionID, principal.UserID, at, at.Add(time.Hour))
 	if err != nil {
-		return store.ExamResourceRecord{}, apperror.Invalid("exam.resource.invalid", "upload_lease").Wrap(err)
+		return store.ExamResourceReceipt{}, apperror.Invalid("exam.resource.invalid", "upload_lease").Wrap(err)
 	}
 
 	if _, err = s.resources.ReserveUpload(ctx, &store.ExamResourceUploadReservation{
@@ -219,22 +219,22 @@ func (s *Service) ReplaceExamResourceContent(
 		Lease:       lease,
 		Replacement: true,
 	}); err != nil {
-		return store.ExamResourceRecord{}, storeErrors.Translate(err)
+		return store.ExamResourceReceipt{}, storeErrors.Translate(err)
 	}
 
 	rendition, err := s.content.StoreExamResource(ctx, revisionID, command.MediaType, command.Body, command.Size, at)
 	if err != nil {
-		return store.ExamResourceRecord{}, mapContentError(err)
+		return store.ExamResourceReceipt{}, mapContentError(err)
 	}
 
 	if subtle.ConstantTimeCompare([]byte(rendition.SHA256), []byte(command.ExpectedSHA256)) != 1 {
 		_ = s.content.RemoveExamResource(ctx, rendition.RevisionID, rendition.ID)
-		return store.ExamResourceRecord{}, apperror.New("exam.resource.content_invalid").Wrap(errors.New("content checksum mismatch"))
+		return store.ExamResourceReceipt{}, apperror.New("exam.resource.content_invalid").Wrap(errors.New("content checksum mismatch"))
 	}
 
 	updated := *current.Resource
 	if _, err = updated.ReplaceContent(revisionID, at); err != nil {
-		return store.ExamResourceRecord{}, apperror.Invalid("exam.resource.invalid", "content").Wrap(err)
+		return store.ExamResourceReceipt{}, apperror.Invalid("exam.resource.invalid", "content").Wrap(err)
 	}
 
 	return s.finalizeUpload(
@@ -260,14 +260,14 @@ func (s *Service) finalizeUpload(
 	expected int64,
 	commandIdempotency *store.CommandIdempotency,
 	operation string,
-) (store.ExamResourceRecord, error) {
+) (store.ExamResourceReceipt, error) {
 	change, err := s.beginChange(ctx, inv, authorization, resource.ExamID, expected, operation, map[string]any{
 		"exam_resource_id": resource.ID.String(),
 		"file_revision_id": resource.SelectedFileRevisionID.String(),
 	})
 	if err != nil {
 		_ = s.content.RemoveExamResource(ctx, rendition.RevisionID, rendition.ID)
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
 	result, err := s.resources.FinalizeUpload(ctx, &store.ExamResourceUploadFinalization{
 		ExamDraftContentChange: change,

@@ -150,7 +150,7 @@ func TestExamResourceHTTPMetadataPatchIsPresenceAware(t *testing.T) {
 	require.Len(t, f.resourceStore.metadataUpdates, 1, "an edit naming nothing reached the Exam Resource Store")
 }
 
-func TestExamResourceHTTPRemoveReturnsNoContent(t *testing.T) {
+func TestExamResourceHTTPRemoveReturnsItsReceipt(t *testing.T) {
 	t.Parallel()
 	f, api := newExamResourceAPI(t)
 	path := "/api/v1/exams/" + f.examID.String() + "/draft/resources/" + f.resource.Resource.ID.String()
@@ -160,8 +160,9 @@ func TestExamResourceHTTPRemoveReturnsNoContent(t *testing.T) {
 	request.Header.Set("Idempotency-Key", "resource-remove")
 	response := httptest.NewRecorder()
 	api.ServeHTTP(response, request)
-	require.Equal(t, http.StatusNoContent, response.Code, "status=%d body=%q", response.Code, response.Body.String())
-	require.Equal(t, 0, response.Body.Len(), "status=%d body=%q", response.Code, response.Body.String())
+	require.Equal(t, http.StatusOK, response.Code, "status=%d body=%q", response.Code, response.Body.String())
+	require.JSONEq(t, `{"exam_id":"`+f.examID.String()+`","resource_id":"`+f.resource.Resource.ID.String()+`","revision":2,"changed":true}`,
+		response.Body.String(), "a removal says which draft revision the next change expects")
 	require.Len(t, f.resourceStore.removals, 1, "the removal never reached the Exam Resource Store")
 	require.Equal(t, f.resource.Resource.ID, f.resourceStore.removals[0].ResourceID)
 	require.Empty(t, f.resourceStore.records, "the Resource is gone from the Draft")

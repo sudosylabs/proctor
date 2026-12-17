@@ -32,13 +32,13 @@ func (s *Service) EditExamResourceMetadata(
 	ctx context.Context,
 	inv invocation.Invocation,
 	command EditMetadataCommand,
-) (_ store.ExamResourceRecord, resultErr error) {
+) (_ store.ExamResourceReceipt, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	if !command.ExamID.IsValid() ||
 		!command.ResourceID.IsValid() ||
 		command.ExpectedDraftRevision < 1 ||
 		command.DisplayName == nil && command.DescriptionMarkdown == nil {
-		return store.ExamResourceRecord{}, apperror.Invalid("exam.resource.invalid", "identity")
+		return store.ExamResourceReceipt{}, apperror.Invalid("exam.resource.invalid", "identity")
 	}
 
 	command.DisplayName = cloneStringPointer(command.DisplayName)
@@ -49,17 +49,17 @@ func (s *Service) EditExamResourceMetadata(
 	command.DescriptionMarkdown = cloneStringPointer(command.DescriptionMarkdown)
 	commandIdempotency, err := prepareMetadataIdempotency(inv, command)
 	if err != nil {
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
 
 	authorization, err := s.authorizeExam(ctx, inv, command.ExamID, true)
 	if err != nil {
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
 	change, err := s.beginChange(ctx, inv, authorization, command.ExamID, command.ExpectedDraftRevision, "edit_resource_metadata",
 		map[string]any{"exam_resource_id": command.ResourceID.String()})
 	if err != nil {
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
 	result, err := s.resources.UpdateMetadata(ctx, &store.ExamResourceMetadataUpdate{
 		ExamDraftContentChange: change,

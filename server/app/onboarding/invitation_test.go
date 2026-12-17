@@ -45,6 +45,9 @@ type invitationStoreFake struct {
 	batchDuplicates  map[[32]byte]bool
 	issueExecutions  int
 	onboardingNoOp   bool
+	// administrationReplayed makes Resend and Revoke answer as a repeat of an
+	// earlier submission.
+	administrationReplayed bool
 }
 
 func (f *invitationStoreFake) ResolveOnboardingInvitationNoOp(_ context.Context, candidate *model.Invitation) (*model.Invitation, bool, error) {
@@ -199,7 +202,8 @@ func (f *invitationStoreFake) Resend(_ context.Context, input *store.InvitationR
 	f.resent = input
 	result := *f.invitation
 	_ = result.Resend(input.ClaimHash, model.TimeUTC(input.AuditAt))
-	return &store.InvitationAdministrationCommandResult{Record: &store.InvitationAdministrationRecord{Invitation: &result, Delivery: &store.InvitationDeliverySummary{State: model.MailDeliveryQueued}}}, nil
+	return &store.InvitationAdministrationCommandResult{Record: &store.InvitationAdministrationRecord{Invitation: &result, Delivery: &store.InvitationDeliverySummary{State: model.MailDeliveryQueued}},
+		Replayed: f.administrationReplayed}, nil
 }
 
 func (f *invitationStoreFake) Revoke(_ context.Context, input *store.InvitationRevocation, _ *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {

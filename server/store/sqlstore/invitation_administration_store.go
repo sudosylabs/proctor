@@ -613,7 +613,6 @@ func encodeInvitationAdministrationOutcome(result *store.InvitationAdministratio
 	return encodeOutcome(invitationCommandOutcome{
 		Kind:         invitationOutcomeKindInvitation,
 		InvitationID: result.Record.Invitation.ID.String(),
-		Delivery:     (*invitationDeliveryDocument)(result.Record.Delivery),
 	})
 }
 
@@ -631,7 +630,6 @@ func decodeInvitationAdministrationOutcome(data []byte) (*store.InvitationAdmini
 	}
 	return &store.InvitationAdministrationCommandResult{Record: &store.InvitationAdministrationRecord{
 		Invitation: &model.Invitation{ID: id},
-		Delivery:   (*store.InvitationDeliverySummary)(outcome.Delivery),
 	}}, nil
 }
 
@@ -643,6 +641,9 @@ func hydrateInvitationAdministrationOutcome(
 	if result == nil || result.Duplicate {
 		return result, nil
 	}
+	// The replay audit names the invitation as it is now. The application
+	// presents a repeat by reading it again, under the caller's authority to
+	// view it.
 	invitation, err := getInvitationInTransaction(ctx, tx, result.Record.Invitation.ID)
 	if err != nil {
 		return nil, err

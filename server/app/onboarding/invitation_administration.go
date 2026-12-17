@@ -299,9 +299,7 @@ func (s *Service) ResendInvitation(
 		return InvitationAdministrationView{}, err
 	}
 
-	view := invitationAdministrationView(result.Record)
-	view.Replayed = result.Replayed
-	return view, nil
+	return s.administrationReply(ctx, inv, result)
 }
 
 // RevokeInvitation revokes a pending invitation and mails the notice.
@@ -431,8 +429,27 @@ func (s *Service) RevokeInvitation(
 		return InvitationAdministrationView{}, err
 	}
 
-	view := invitationAdministrationView(result.Record)
-	view.Replayed = result.Replayed
+	return s.administrationReply(ctx, inv, result)
+}
+
+// administrationReply presents the invitation a resend or revoke left. A
+// repeat presents it as it is now, read the way GetInvitation reads it:
+// authority to repeat a change never implies authority to see what others have
+// done to the invitation since, and a caller that may not view it learns
+// nothing more than that the repeat was accepted.
+func (s *Service) administrationReply(
+	ctx context.Context,
+	inv invocation.Invocation,
+	result *store.InvitationAdministrationCommandResult,
+) (InvitationAdministrationView, error) {
+	if !result.Replayed {
+		return invitationAdministrationView(result.Record), nil
+	}
+	view, err := s.GetInvitation(ctx, inv, result.Record.Invitation.ID)
+	if err != nil {
+		return InvitationAdministrationView{}, err
+	}
+	view.Replayed = true
 	return view, nil
 }
 

@@ -169,6 +169,17 @@ func (s *Service) applyWorkspaceWrite(ctx context.Context, writer workspaceWrite
 		return BatchResult{}, apperror.New("idempotency.key_required")
 	}
 
+	// A retry of a batch that committed is answered with its outcome before
+	// the reservation checks live access, which the attempt ending since
+	// would refuse. Only a writer that names its candidate can look the
+	// command up; the environment learns its candidate from the reservation.
+	if writer.candidate.IsValid() {
+		result, replayed, err := s.replayWorkspaceBatch(ctx, writer, write)
+		if err != nil || replayed {
+			return result, err
+		}
+	}
+
 	// Spend the budget before reserving or staging, so a writer that outruns
 	// it costs storage nothing. An exact retry spends again.
 	if !s.workspaceBudget.spend(attemptID, writer.access.WorkspaceAuthor().Kind, writer.rate, len(write.Mutations),
@@ -231,6 +242,45 @@ func (s *Service) applyWorkspaceWrite(ctx context.Context, writer workspaceWrite
 	}
 
 	return result, nil
+}
+
+// replayWorkspaceBatch answers a retry of a committed batch from its recorded
+// outcome, reporting false when the command has not committed.
+func (s *Service) replayWorkspaceBatch(ctx context.Context, writer workspaceWriter, write workspaceWrite) (BatchResult, bool, error) {
+	command, err := prepareWorkspaceBatchIdempotency(
+		writer.candidate,
+		writer.access.WorkspaceAuthor().Kind,
+		write.IdempotencyKey,
+		writer.access.WorkspaceAttemptID(),
+		write.Mutations,
+		write.ExpectedWorkspaceCursor,
+	)
+	if err != nil {
+		return BatchResult{}, false, err
+	}
+	target, err := s.workspaces.FindBatchReplay(ctx, writer.access, command)
+	if err != nil {
+		return BatchResult{}, false, storeError(err)
+	}
+	if target == nil {
+		return BatchResult{}, false, nil
+	}
+	if !validWorkspaceTarget(target, writer.candidate) {
+		return BatchResult{}, false, apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent Attempt Workspace replay target"))
+	}
+	// The identities are never stored: the replay returns the recorded ones.
+	mutations, _, err := s.identifyWorkspaceBatch(write.Mutations)
+	if err != nil {
+		return BatchResult{}, false, err
+	}
+	result, err := s.applyWorkspaceBatch(ctx, writer, target, &store.ExamAttemptWorkspaceBatch{
+		Access:                  writer.access,
+		Mutations:               mutations,
+		ExpectedWorkspaceCursor: write.ExpectedWorkspaceCursor,
+	}, command)
+	// Applied anew only if the outcome expired in between, as any late retry
+	// can; it then committed now and is reported as such.
+	return result, err == nil, err
 }
 
 type workspaceBatchObject struct {

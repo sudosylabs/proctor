@@ -205,6 +205,22 @@ func TestExamAttemptWorkspaceStore(t *testing.T, ss store.Store, workspace store
 	require.True(t, store.IsNotFound(err), "ResolveFile(after Connection close) error")
 	_, err = workspace.ListJournal(ctx, store.CandidateWorkspaceJournalOptions{Access: journalAccess(access), Limit: 200})
 	require.True(t, store.IsNotFound(err), "ListJournal(after Connection close) error")
+	// A retry whose reply was lost is answered although the connection that
+	// wrote it has closed: replays check identity, not eligibility.
+	found, err := workspace.FindBatchReplay(ctx, access, command)
+	require.NoError(t, err)
+	require.Equal(t, target, found, "FindBatchReplay(after Connection close)")
+	replayAfterClose := *batch
+	replayAfterClose.AuditEventID = saveExamAttemptAudit(t, ctx, ss, fixture).ID
+	replayedAfterClose, err := workspace.ApplyBatch(ctx, &replayAfterClose, command)
+	require.NoError(t, err, "ApplyBatch(replay after Connection close)")
+	require.True(t, replayedAfterClose.Replayed)
+	require.Equal(t, created.Changes, replayedAfterClose.Changes)
+	requireSuccessfulAudit(t, ctx, ss, replayAfterClose.AuditEventID)
+	unknown := examCommand(fixture.candidate.ID, store.ExamAttemptWorkspaceBatchOperation, "never-sent", "never-sent")
+	notCommitted, err := workspace.FindBatchReplay(ctx, access, unknown)
+	require.NoError(t, err)
+	require.Nil(t, notCommitted, "FindBatchReplay(a key never committed)")
 	reconnect := &store.ExamAttemptConnect{SittingID: fixture.sitting.ID, CandidateUserID: fixture.candidate.ID,
 		SessionID: fixture.session.ID, DesktopRegistrationID: fixture.session.DesktopRegistrationID,
 		DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, AttemptID: model.NewExamAttemptID(), WorkspaceID: model.NewExamAttemptWorkspaceID(),

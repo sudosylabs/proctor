@@ -149,7 +149,7 @@ func TestWorkspaceBatchRevalidatesMutationAccessAuditsAndPublishesSafeChange(t *
 	require.NotContains(t, auditCapture, participationID.String())
 	// Contract (guardrails 8 and 14): the audit begins before the durable write,
 	// and the write commits before its effect.
-	require.Equal(t, []string{"workspace.reserve", "audit-begin:exam.sitting.participate", "workspace.apply", "effects"}, f.order)
+	require.Equal(t, []string{"workspace.find_replay", "workspace.reserve", "audit-begin:exam.sitting.participate", "workspace.apply", "effects"}, f.order)
 	wantIdempotency, prepareErr := prepareWorkspaceBatchIdempotency(f.userID, model.AttemptWorkspaceAuthorCandidate, "test-key", f.attemptID, mutations, nil)
 	require.NoError(t, prepareErr)
 	require.Equal(t, wantIdempotency, f.workspace.idempotency)
@@ -194,7 +194,7 @@ func TestWorkspaceBatchCreateFileStagesBeforeAtomicApplyAndSuppressesPrivateEffe
 	// Contract: bytes are staged only inside a reserved object, the audit begins
 	// before the durable apply (guardrail 8), and the apply commits before its
 	// effect (guardrail 14).
-	require.Equal(t, []string{"workspace.reserve", "content.next", "content.stage", "workspace.ready", "audit-begin:exam.sitting.participate", "workspace.apply", "effects"}, f.order)
+	require.Equal(t, []string{"workspace.find_replay", "workspace.reserve", "content.next", "content.stage", "workspace.ready", "audit-begin:exam.sitting.participate", "workspace.apply", "effects"}, f.order)
 	want, prepareErr := prepareWorkspaceBatchIdempotency(f.userID, model.AttemptWorkspaceAuthorCandidate, "test-key", f.attemptID, mutations, nil)
 	require.NoError(t, prepareErr)
 	require.Equal(t, want, f.workspace.idempotency)
@@ -245,6 +245,31 @@ func TestWorkspaceBatchReplayReclaimsStagedObjectsAndPublishesNoEffect(t *testin
 		require.Equal(t, f.workspace.proposedEntryID, f.workspace.batch().Mutations[index].EntryID)
 		require.NotEqual(t, f.workspace.proposedEntryID, change.EntryID, "the replay keeps the retained entry")
 	}
+}
+
+// A retry whose batch committed while its reply was lost is answered from the
+// outcome before the reservation checks live access, which an attempt that
+// ended since would refuse; nothing is reserved or staged.
+func TestWorkspaceBatchRetryOfACommittedBatchSkipsTheAccessCheck(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	workspaceTargetFixture(f)
+	f.workspace.committed = f.workspace.target
+	f.workspace.replayed = true
+	f.workspace.reserveErr = store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
+	f.newService(t, func(context.Context, Changed) {
+		t.Error("a replay called a workspace observer")
+	})
+	result, err := applyBatch(f, nil, nil, createDirectory("late"))
+	require.NoError(t, err)
+	require.True(t, result.Replayed)
+	require.Equal(t, []string{"workspace.find_replay", "audit-begin:exam.sitting.participate", "workspace.apply"}, f.order)
+	require.Empty(t, f.workspace.reservations)
+	require.Empty(t, f.publisher.Calls())
+	want, err := prepareWorkspaceBatchIdempotency(f.userID, model.AttemptWorkspaceAuthorCandidate, "test-key", f.attemptID,
+		[]BatchMutation{createDirectory("late")}, nil)
+	require.NoError(t, err)
+	require.Equal(t, want, f.workspace.idempotency, "the replay is asked for under the command the store keyed")
 }
 
 func TestWorkspaceBatchDirectoryReplayAcceptsRetainedEntryInsteadOfFreshProposal(t *testing.T) {
@@ -362,7 +387,7 @@ func TestWorkspaceBatchStreamsEveryFileInOrderThroughOneReservation(t *testing.T
 	require.NoError(t, err)
 	require.Equal(t, 3, content.calls, "one body per file mutation")
 	require.Equal(t, []string{
-		"workspace.reserve",
+		"workspace.find_replay", "workspace.reserve",
 		"content.next", "content.stage",
 		"content.next", "content.stage",
 		"content.next", "content.stage",
@@ -427,7 +452,7 @@ func TestWorkspaceBatchWithoutFilesNeedsNoContentAndMarksNothingReady(t *testing
 	require.Empty(t, f.workspace.reservations[0].ObjectIDs)
 	require.Empty(t, f.workspace.readied, "MarkObjectsReady is never called without files")
 	require.Zero(t, f.workspace.reclaimCalls)
-	require.Equal(t, []string{"workspace.reserve", "audit-begin:exam.sitting.participate", "workspace.apply", "effects"}, f.order)
+	require.Equal(t, []string{"workspace.find_replay", "workspace.reserve", "audit-begin:exam.sitting.participate", "workspace.apply", "effects"}, f.order)
 }
 
 func TestWorkspaceBatchDigestMismatchNamesItemAndReclaimsEveryReservedObject(t *testing.T) {
@@ -449,7 +474,7 @@ func TestWorkspaceBatchDigestMismatchNamesItemAndReclaimsEveryReservedObject(t *
 	require.Empty(t, f.workspace.readied)
 	require.Empty(t, f.workspace.batches)
 	require.Empty(t, f.publisher.Calls())
-	require.Equal(t, []string{"workspace.reserve", "content.next", "content.stage", "content.next", "content.stage", "workspace.reclaim"}, f.order,
+	require.Equal(t, []string{"workspace.find_replay", "workspace.reserve", "content.next", "content.stage", "content.next", "content.stage", "workspace.reclaim"}, f.order,
 		"staging stops at the first mismatch and no audit begins")
 }
 
@@ -508,7 +533,7 @@ func TestWorkspaceBatchStoreFailureNamesTheRefusingMutation(t *testing.T) {
 			requireBatchFault(t, err, test.wantCode, "", test.wantItem)
 			require.Equal(t, test.wantCode, f.audit().failedCode)
 			require.Empty(t, f.publisher.Calls())
-			require.Equal(t, []string{"workspace.reserve", "audit-begin:exam.sitting.participate", "workspace.apply", "audit-fail"}, f.order)
+			require.Equal(t, []string{"workspace.find_replay", "workspace.reserve", "audit-begin:exam.sitting.participate", "workspace.apply", "audit-fail"}, f.order)
 		})
 	}
 }

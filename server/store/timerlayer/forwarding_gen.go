@@ -178,6 +178,7 @@ const (
 	methodFailOnboardingImport                     methodName = "fail_onboarding_import"
 	methodFinalize                                 methodName = "finalize"
 	methodFinalizeUpload                           methodName = "finalize_upload"
+	methodFindBatchReplay                          methodName = "find_batch_replay"
 	methodFindCommandOutcome                       methodName = "find_command_outcome"
 	methodFindCopy                                 methodName = "find_copy"
 	methodFindCreation                             methodName = "find_creation"
@@ -2861,6 +2862,12 @@ func (s *timedExamAttemptWorkspaceStore) ListJournal(arg0 context.Context, arg1 
 func (s *timedExamAttemptWorkspaceStore) ReserveObjects(arg0 context.Context, arg1 *store.ExamAttemptWorkspaceObjectReservation) (*store.ExamAttemptWorkspaceMutationTarget, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttemptWorkspace, methodReserveObjects), func(callCtx context.Context) (*store.ExamAttemptWorkspaceMutationTarget, error) {
 		return s.next.ReserveObjects(callCtx, arg1)
+	})
+}
+
+func (s *timedExamAttemptWorkspaceStore) FindBatchReplay(arg0 context.Context, arg1 store.ExamAttemptWorkspaceWriteAccess, arg2 *store.CommandIdempotency) (*store.ExamAttemptWorkspaceMutationTarget, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttemptWorkspace, methodFindBatchReplay), func(callCtx context.Context) (*store.ExamAttemptWorkspaceMutationTarget, error) {
+		return s.next.FindBatchReplay(callCtx, arg1, arg2)
 	})
 }
 

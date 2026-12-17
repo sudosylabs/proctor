@@ -20,19 +20,22 @@ import (
 // set, ApplyBatch acknowledges the batch it was given: one valid journal
 // change per mutation at consecutive cursors after cursor.
 type attemptWorkspaceStoreFake struct {
-	pathEntry       *store.CandidateAttemptWorkspaceItem
-	resolvedPath    string
-	f               *fixture
-	target          *store.ExamAttemptWorkspaceMutationTarget
-	reservations    []*store.ExamAttemptWorkspaceObjectReservation
-	reserveErr      error
-	readied         []*store.ExamAttemptWorkspaceObjectsReady
-	readyErr        error
-	batches         []*store.ExamAttemptWorkspaceBatch
-	batchErr        error
-	respond         func(*store.ExamAttemptWorkspaceBatch) *store.ExamAttemptWorkspaceBatchResult
-	cursor          int64
-	replayed        bool
+	pathEntry    *store.CandidateAttemptWorkspaceItem
+	resolvedPath string
+	f            *fixture
+	target       *store.ExamAttemptWorkspaceMutationTarget
+	reservations []*store.ExamAttemptWorkspaceObjectReservation
+	reserveErr   error
+	readied      []*store.ExamAttemptWorkspaceObjectsReady
+	readyErr     error
+	batches      []*store.ExamAttemptWorkspaceBatch
+	batchErr     error
+	respond      func(*store.ExamAttemptWorkspaceBatch) *store.ExamAttemptWorkspaceBatchResult
+	cursor       int64
+	replayed     bool
+	// committed is the target of a batch already committed under the
+	// command FindBatchReplay is asked about.
+	committed       *store.ExamAttemptWorkspaceMutationTarget
 	idempotency     *store.CommandIdempotency
 	reclaimCalls    int
 	reclaimable     []model.AttemptWorkspaceObjectID
@@ -80,6 +83,12 @@ func (f *attemptWorkspaceStoreFake) ReserveObjects(_ context.Context, input *sto
 		return nil, f.reserveErr
 	}
 	return f.target, nil
+}
+
+func (f *attemptWorkspaceStoreFake) FindBatchReplay(_ context.Context, _ store.ExamAttemptWorkspaceWriteAccess, command *store.CommandIdempotency) (*store.ExamAttemptWorkspaceMutationTarget, error) {
+	f.f.order = append(f.f.order, "workspace.find_replay")
+	f.idempotency = command
+	return f.committed, nil
 }
 
 func (f *attemptWorkspaceStoreFake) MarkObjectsReady(_ context.Context, input *store.ExamAttemptWorkspaceObjectsReady) error {

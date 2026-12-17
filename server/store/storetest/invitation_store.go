@@ -140,9 +140,6 @@ func TestInvitationStore(t *testing.T, ss store.Store, probes ...InvitationSQLPr
 		})
 	}
 	if probe.ArchiveRoleBeforeAccept != nil {
-		t.Run("AcceptStudentClassSerializesWithConcurrentRoleArchive", func(t *testing.T) {
-			testInvitationAcceptSerializesWithRoleArchive(t, ss, probe.ArchiveRoleBeforeAccept)
-		})
 		t.Run("AcceptScopedRoleSerializesWithConcurrentRoleArchive", func(t *testing.T) {
 			testScopedRoleAcceptSerializesWithRoleArchive(t, ss, probe.ArchiveRoleBeforeAccept)
 		})
@@ -1376,9 +1373,8 @@ func scopedRoleInvitationRaceFixture(t *testing.T, ctx context.Context, ss store
 	targetRole, err := SaveRole(ctx, ss, &model.Role{Name: "scoped-role-race-target-" + model.NewID(), DisplayName: "Scoped Role Race Target",
 		Permissions: []string{string(model.ActionAcademicAuditView)}})
 	require.NoError(t, err)
-	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: inviter.ID, RoleID: targetRole.ID,
-		ScopeType: model.RoleScopeInstitution, ScopeID: unit.InstitutionID.String(), StartsAt: at.Add(-time.Second)})
-	require.NoError(t, err)
+	// The issuer Role carries the target's action, so nobody holds the target
+	// Role itself and it can still be archived while the invitation waits.
 	candidate, err := model.NewScopedRoleInvitation(model.ScopedRoleInvitationInput{ID: model.NewInvitationID(),
 		Purpose: model.InvitationPurposeAcademicUnitRole, TargetEmail: existing.Email,
 		AcademicUnitID: unit.ID, RoleID: targetRole.ID, RoleActions: targetRole.Permissions, IntendedStartsAt: at,
@@ -1642,28 +1638,6 @@ func testInvitationAcceptSerializesWithBindingEnd(
 		return acceptErr
 	})
 	require.True(t, store.IsConflict(err), "AcceptStudentClass() concurrent binding end error")
-	current, err := ss.Invitation().Get(ctx, invitation.ID)
-	require.NoError(t, err)
-	require.Equal(t, model.InvitationPending, current.State)
-}
-
-func testInvitationAcceptSerializesWithRoleArchive(
-	t *testing.T,
-	ss store.Store,
-	archive func(*testing.T, context.Context, *model.Role, func() error) error,
-) {
-	ctx := context.Background()
-	fixture, class, inviter, role, _, issuedAt := invitationAcceptanceStoreFixture(t, ctx, ss, "role-race")
-	issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
-	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
-	require.NoError(t, err)
-	invitation := invitationIssued.Invitation
-	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, DatabaseNow(t, ss))
-	err = archive(t, ctx, role, func() error {
-		_, acceptErr := ss.Invitation().AcceptStudentClass(ctx, acceptance)
-		return acceptErr
-	})
-	require.True(t, store.IsConflict(err), "AcceptStudentClass() concurrent Role archive error")
 	current, err := ss.Invitation().Get(ctx, invitation.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.InvitationPending, current.State)

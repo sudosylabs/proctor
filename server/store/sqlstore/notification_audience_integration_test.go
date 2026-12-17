@@ -68,7 +68,8 @@ func TestNotificationAudienceCoversEveryoneTheAuthorizerAllows(t *testing.T) {
 			bind(atUnit, holding, model.RoleScopeAcademicUnit, unit.String(), now.Add(-time.Hour), model.OptionalTime{})
 			bind(ended, holding, model.RoleScopeInstitution, institution.String(), now.Add(-2*time.Hour), model.OptionalTimeFrom(now.Add(-time.Hour)))
 			bind(future, holding, model.RoleScopeInstitution, institution.String(), now.Add(time.Hour), model.OptionalTime{})
-			bind(archivedRole, archived, model.RoleScopeInstitution, institution.String(), now.Add(-time.Hour), model.OptionalTime{})
+			// A held role cannot be archived, so this binding has already ended.
+			bind(archivedRole, archived, model.RoleScopeInstitution, institution.String(), now.Add(-time.Hour), model.OptionalTimeFrom(now.Add(-30*time.Minute)))
 			bind(withoutAction, other, model.RoleScopeInstitution, institution.String(), now.Add(-time.Hour), model.OptionalTime{})
 			_, err := storetest.ArchiveRole(ctx, persistence, archived, storetest.DatabaseNow(t, persistence).Add(time.Second))
 			require.NoError(t, err)

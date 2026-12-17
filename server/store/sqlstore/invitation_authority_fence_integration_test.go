@@ -143,8 +143,8 @@ func invitationHierarchySQLProbe(t *testing.T, primary *SQLStore) storetest.Invi
 func invitationRoleActorID(t *testing.T, ctx context.Context, persistence *SQLStore, roleID model.RoleID) model.UserID {
 	t.Helper()
 	var id string
-	require.NoError(t, persistence.GetMaster().Get(ctx, &id, `SELECT user_id FROM role_bindings
-		WHERE role_id=? AND archived_at IS NULL ORDER BY id LIMIT 1`, roleID.String()))
+	require.NoError(t, persistence.GetMaster().Get(ctx, &id, `SELECT inviter_user_id FROM invitations
+		WHERE role_id=? ORDER BY id LIMIT 1`, roleID.String()))
 	return model.UserID(id)
 }
 

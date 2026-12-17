@@ -8,7 +8,10 @@ name: Nightly test stress
 # show up in the flake report before they reach a pull request. It reports
 # through the same test reports as CI. It also runs the sqlstore suite with
 # every transaction body run twice, which shows a body that cannot be retried
-# safely; that run doubles the suite's time, so pull requests skip it.
+# safely; that run doubles the suite's time, so pull requests skip it. Its
+# reports are kept apart from the flake report, which would count a failure
+# that only rehearsal causes as an ordinary flake: a failure there shows as a
+# failed nightly run.
 on:
   schedule:
     - cron: '13 2 * * *'

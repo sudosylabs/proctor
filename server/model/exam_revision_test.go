@@ -208,4 +208,7 @@ func TestPublishedExamPolicyKeepsItsBytesAndDigest(t *testing.T) {
 	require.True(t, bytes.Equal(stored, policy.Bytes), "a published policy reads back as different bytes")
 	require.Equal(t, digest, policy.SHA256)
 	require.NoError(t, policy.Validate())
+	// The stores that enforce a revision's policy decode its bytes directly.
+	_, err = DecodeExamPolicySet(stored)
+	require.NoError(t, err, "a store reading a revision published with policy schema version 3 refuses it")
 }

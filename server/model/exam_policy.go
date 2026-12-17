@@ -315,13 +315,17 @@ func EncodeExamPolicySet(policy ExamPolicySet) ([]byte, error) {
 //     ExamPolicySchemaVersion for new publications and keep reading the
 //     earlier version: verify the stored digest over the stored bytes, and
 //     interpret that version as it was meant (a member it lacks means the
-//     behaviour before the member existed, which need not be the new
+//     behavior before the member existed, which need not be the new
 //     default).
 //
-// Today the revision reader decodes stored canonical bytes with this function
-// and re-encodes them, which is right only while one version exists. The
-// first change of shape must therefore also teach the reader the earlier
-// version. TestPublishedExamPolicyKeepsItsBytesAndDigest fails until it does.
+// Every reader of a published policy decodes its canonical bytes with this
+// function: the revision reader (CanonicalizeExamRevisionPolicy, which also
+// re-encodes them) and the stores that read a revision's policy for an
+// attempt, a delivery or a security check. That is right only while one
+// version exists. The first change of shape must therefore teach the earlier
+// version here, where every one of those readers receives it, rather than in
+// any single reader. TestPublishedExamPolicyKeepsItsBytesAndDigest fails until
+// it does.
 // The Browser Policy frozen beside it (browser_policy_canonical and its digest)
 // follows the same rule.
 func DecodeExamPolicySet(data []byte) (ExamPolicySet, error) {

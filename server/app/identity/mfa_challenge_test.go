@@ -102,7 +102,7 @@ func TestMFARecoveryCodeLoginConsumptionIsSerialized(t *testing.T) {
 			<-start
 			_, _, err := service.verifyLoginMFA(
 				context.Background(), userID.String(),
-				"aaaa-aaaa-aaaa-aaaa-aaaa-aaaa", now,
+				"aaaa-aaaa-aaaa-aaaa-aaaa-aaaa", "192.0.2.20:1", now,
 			)
 			results <- err
 		}()

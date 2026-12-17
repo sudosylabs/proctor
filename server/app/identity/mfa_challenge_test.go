@@ -40,7 +40,11 @@ func TestMFAChallengeRejectsReplayedRecoveryCodeAndPreservesEffectOrdering(t *te
 		},
 	}
 	audit := newSecurityAuditLog(t, &events)
-	effects := revocationsIn(&events, "effects")
+	effects := &realtimetest.Publisher{Observe: func(call realtimetest.Call) {
+		if call.Method == realtimetest.SessionsRevoked || call.Method == realtimetest.InvalidateAuthorization {
+			events = append(events, "effects")
+		}
+	}}
 	service := newTestMFAApplicationService(t, persistence, audit, effects, now)
 	application := service
 	inv := invocation.New(principal, model.RequestMetadata{RequestID: "request-a"})
@@ -56,10 +60,10 @@ func TestMFAChallengeRejectsReplayedRecoveryCodeAndPreservesEffectOrdering(t *te
 	// the audit outcome follows the write, and the write commits before its
 	// effect.
 	require.Equal(t, []string{"institution", "audit_begin", "credential_get", "consume", "upgrade", "audit_success", "effects", "institution", "audit_begin", "credential_get", "consume", "audit_fail"}, events)
-	// Contract: one revocation, of the upgraded Session.
+	// Contract: the upgraded Session lives on, so nothing is revoked; its
+	// user's connections reconnect to be authorized at the new strength.
 	require.Equal(t, []realtimetest.Call{{
-		Method: realtimetest.SessionsRevoked, UserID: principal.UserID,
-		SessionIDs: []model.SessionID{principal.SessionID},
+		Method: realtimetest.InvalidateAuthorization, UserID: principal.UserID,
 	}}, effects.Calls())
 	// Self-service MFA is audited against the Institution with the acting
 	// User as its subject.

@@ -25,7 +25,7 @@ import (
 
 type testIdentityEffects interface {
 	realtime.Publisher
-	access.SessionInvalidator
+	access.SecurityInvalidator
 }
 
 type authenticationCacheFake struct {

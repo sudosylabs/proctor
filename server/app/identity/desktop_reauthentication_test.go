@@ -19,6 +19,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/access/accesstest"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/invocation"
+	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -259,8 +260,12 @@ func TestDesktopReauthenticationCompletesFromTheSameDesktopSession(t *testing.T)
 	require.True(t, apperror.Is(err, "authentication.desktop_reauthentication.invalid"), "Web Session redeemed a Desktop code: %v", err)
 	require.Nil(t, harness.transactions.completion, "a Web Session reached the Store")
 
+	effects := &realtimetest.Publisher{}
+	harness.service.security = effects
 	result, err := harness.service.CompleteDesktopReauthentication(context.Background(), invocation.New(desktop, model.RequestMetadata{}), command)
 	require.NoError(t, err)
+	// The single-factor Session came back multi-factor and lives on.
+	require.Equal(t, []realtimetest.Call{{Method: realtimetest.InvalidateAuthorization, UserID: harness.user.ID}}, effects.Calls())
 	require.True(t, result.RecentlyAuthenticatedUntil.Equal(reauthenticatedAt.Add(15*time.Minute)))
 	require.Equal(t, model.AuthenticationMultiFactor, result.AuthenticationStrength)
 	completion := harness.transactions.completion

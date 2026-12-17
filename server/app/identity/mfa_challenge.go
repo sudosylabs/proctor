@@ -103,7 +103,9 @@ func (s *Service) ChallengeMFA(
 		return nil, authenticationUnavailable(errors.New("MFA challenge returned no Session"))
 	}
 
-	s.security.SessionsRevoked(ctx, principal.UserID, []model.SessionID{principal.SessionID})
+	// The Session lives on with stronger assurance; its connections reconnect
+	// to be authorized at that strength.
+	s.security.InvalidateAuthorization(ctx, principal.UserID)
 	return result.Session, nil
 }
 

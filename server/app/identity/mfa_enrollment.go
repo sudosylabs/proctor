@@ -339,11 +339,9 @@ func (s *Service) ActivateMFA(
 		return nil, s.failMFAMutation(ctx, auditID, err)
 	}
 
-	s.security.SessionsRevoked(
-		ctx,
-		principal.UserID,
-		[]model.SessionID{principal.SessionID},
-	)
+	// Activation changes the assurance of the user's Sessions, which live on;
+	// their connections reconnect to be authorized again.
+	s.security.InvalidateAuthorization(ctx, principal.UserID)
 	s.publishUserChanged(ctx, principal.UserID)
 	return &MFAActivation{RecoveryCodes: rawCodes}, nil
 }
@@ -408,8 +406,9 @@ func (s *Service) DisableMFA(
 		return s.failMFAMutation(ctx, auditID, err)
 	}
 
-	// No session IDs closes every connection of the user.
-	s.security.SessionsRevoked(ctx, principal.UserID, nil)
+	// Disabling downgrades every live Session rather than ending it, so the
+	// user's connections reconnect to be authorized at the lower strength.
+	s.security.InvalidateAuthorization(ctx, principal.UserID)
 	s.publishUserChanged(ctx, principal.UserID)
 	return nil
 }

@@ -153,7 +153,9 @@ func (s *Service) CompleteDesktopReauthentication(
 
 	if principal.AuthenticationStrength != model.AuthenticationMultiFactor &&
 		result.Session.AuthenticationStrength == model.AuthenticationMultiFactor {
-		s.security.SessionsRevoked(ctx, principal.UserID, []model.SessionID{principal.SessionID})
+		// The Session lives on with stronger assurance; its connections
+		// reconnect to be authorized at that strength.
+		s.security.InvalidateAuthorization(ctx, principal.UserID)
 	}
 	latest := result.Session.AuthenticatedAt
 	if result.Session.ReauthenticatedAt.Time.After(latest) {

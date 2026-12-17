@@ -67,7 +67,8 @@ func TestMFASecurityTransitionsPrepareOneOrdinaryNoticeWithoutSecrets(t *testing
 	persistence := &mfaApplicationStoreFake{
 		session: &model.Session{ID: principal.SessionID, UserID: principal.UserID},
 	}
-	service := newTestMFAApplicationService(t, persistence, newSecurityAuditLog(t, nil), &realtimetest.Publisher{}, now)
+	effects := &realtimetest.Publisher{}
+	service := newTestMFAApplicationService(t, persistence, newSecurityAuditLog(t, nil), effects, now)
 	composer, renders := newTestMail(t, true)
 	service.mail = composer
 	application := service
@@ -89,6 +90,18 @@ func TestMFASecurityTransitionsPrepareOneOrdinaryNoticeWithoutSecrets(t *testing
 	_, err = application.RegenerateMFARecoveryCodes(context.Background(), inv)
 	require.NoError(t, err)
 	require.NoError(t, application.DisableMFA(context.Background(), inv))
+	// Activation and disablement change the assurance of Sessions that live
+	// on, so they invalidate the user's authorization rather than revoke.
+	var security []realtimetest.Call
+	for _, call := range effects.Calls() {
+		if call.Method == realtimetest.SessionsRevoked || call.Method == realtimetest.InvalidateAuthorization {
+			security = append(security, call)
+		}
+	}
+	require.Equal(t, []realtimetest.Call{
+		{Method: realtimetest.InvalidateAuthorization, UserID: principal.UserID},
+		{Method: realtimetest.InvalidateAuthorization, UserID: principal.UserID},
+	}, security)
 	// The real Composer rendered exactly one notice per transition, and each
 	// transition's write carries that notice for the acting User.
 	require.Equal(t, 3, renders.Count(), "mail preparations")

@@ -59,7 +59,7 @@ type Dependencies struct {
 	SystemActivity       store.SystemActivityStore
 	Capabilities         *DeploymentCapabilities
 	Publisher            realtime.Publisher
-	Security             access.SessionInvalidator
+	Security             access.SecurityInvalidator
 	Mail                 *mail.Composer
 	Hasher               *PasswordHasher
 	Attempts             *AttemptAccounting
@@ -125,7 +125,7 @@ type Service struct {
 	securityAudit *access.Auditor
 	mail          *mail.Composer
 	publisher     realtime.Publisher
-	security      access.SessionInvalidator
+	security      access.SecurityInvalidator
 	mfa           *mfaMechanics
 	operational   operational.Recorder
 	diagnostics   *logging.Logger

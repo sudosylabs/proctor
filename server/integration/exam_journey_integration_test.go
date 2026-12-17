@@ -172,12 +172,14 @@ func TestExamJourney(t *testing.T) {
 	}, http.StatusOK)
 	finalize := map[string]any{"submission_review_id": reviewed.text("review.id"), "expected_revision": reviewed.number("review.revision")}
 	manager.send(t, http.MethodPost, reviewPath+"/finalize", "finalize-early", finalize, http.StatusConflict)
-	// Evidence may arrive for a day after the attempt ends. Shorten that
-	// window rather than move the clock a day, which would end the sessions;
-	// the running server's expiry sweep then closes it as it would.
+	// Evidence may still arrive for a while after the attempt ends. Shorten
+	// those windows rather than move the clock past them, which would also
+	// expire this node's serving lease; the running server's expiry sweep
+	// then closes the upload window as it would.
 	window := storetest.DatabaseNow(t, persistence).Add(time.Second).Truncate(time.Millisecond)
-	require.NoError(t, persistence.SeedDeliveryUploadDeadline(t.Context(), model.ExamAttemptID(connected.text("attempt_id")), window))
-	storetest.AdvanceClock(t, persistence, model.LateExecutionEvidence+time.Second)
+	attemptID := model.ExamAttemptID(connected.text("attempt_id"))
+	require.NoError(t, persistence.SeedDeliveryUploadDeadline(t.Context(), attemptID, window))
+	require.NoError(t, persistence.SeedLateEvidenceDeadline(t.Context(), attemptID, window))
 	var finalized journeyReply
 	require.Eventually(t, func() bool {
 		finalized = manager.sendAny(t, http.MethodPost, reviewPath+"/finalize", "finalize-"+model.NewID(), finalize)

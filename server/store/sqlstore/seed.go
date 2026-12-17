@@ -124,6 +124,17 @@ func (ss *SQLStore) SeedExpiredSession(ctx context.Context, id model.SessionID) 
 	return err
 }
 
+// SeedLateEvidenceDeadline shortens one test attempt's late execution
+// evidence window, so a test need not move the clock past it.
+func (ss *SQLStore) SeedLateEvidenceDeadline(ctx context.Context, attemptID model.ExamAttemptID, deadline time.Time) error {
+	if ss.settings.ClockOffset == nil {
+		return errors.New("late evidence fixture requires a test clock")
+	}
+	_, err := ss.GetMaster().Exec(ctx, `UPDATE exam_attempt_evidence_inventories SET late_until = ?
+		WHERE exam_attempt_id = ? AND late_until > ?`, model.TimeUTC(deadline), attemptID.String(), model.TimeUTC(deadline))
+	return err
+}
+
 // SeedDeliveryUploadDeadline shortens one test attempt's closed upload
 // windows. Expiry itself still runs through the normal audited Store.
 func (ss *SQLStore) SeedDeliveryUploadDeadline(ctx context.Context, attemptID model.ExamAttemptID, deadline time.Time) error {

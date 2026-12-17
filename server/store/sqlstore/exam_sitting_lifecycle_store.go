@@ -441,6 +441,16 @@ func extendExamSitting(ctx context.Context, tx *sqlxTxWrapper, input *store.Exam
 		return nil, store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
 	}
 
+	if err = guardExamSittingStructure(ctx, tx, current, input.ScheduledEndAt, true); err != nil {
+		var conflict *store.ErrConflict
+		if errors.As(err, &conflict) && conflict.Constraint == "exam_sitting_period_containment" {
+			return nil, store.NewErrConflict("exam_sitting", "exam_sitting_schedule_outside_period", nil)
+		}
+
+		return nil, err
+	}
+
+	// The deadline is judged after the structure locks, which can wait.
 	decisionAt, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return nil, err
@@ -449,15 +459,6 @@ func extendExamSitting(ctx context.Context, tx *sqlxTxWrapper, input *store.Exam
 	decisionAt = model.TimeUTC(decisionAt)
 	if !decisionAt.Before(current.ScheduledEndAt) {
 		return nil, store.NewErrConflict("exam_sitting", "exam_sitting_deadline_reached", nil)
-	}
-
-	if err = guardExamSittingStructure(ctx, tx, current, input.ScheduledEndAt, true); err != nil {
-		var conflict *store.ErrConflict
-		if errors.As(err, &conflict) && conflict.Constraint == "exam_sitting_period_containment" {
-			return nil, store.NewErrConflict("exam_sitting", "exam_sitting_schedule_outside_period", nil)
-		}
-
-		return nil, err
 	}
 
 	previousState := current.State

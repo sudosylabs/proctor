@@ -733,7 +733,7 @@ func applyExamCorrection(
 	input *store.ExamCorrectionApplication,
 	academicUnitID model.AcademicUnitID,
 ) (*store.ExamCorrectionResult, error) {
-	sitting, databaseNow, err := lockExamCorrectionSitting(ctx, tx, input)
+	sitting, err := lockExamCorrectionSitting(ctx, tx, input)
 	if err != nil {
 		return nil, err
 	}
@@ -743,9 +743,24 @@ func applyExamCorrection(
 		return nil, err
 	}
 
-	stageIDs, stages, err := lockExamCorrectionStages(ctx, tx, input, databaseNow)
+	stageIDs, stages, err := lockExamCorrectionStages(ctx, tx, input)
 	if err != nil {
 		return nil, err
+	}
+
+	// Deadlines are judged after the last lock that can wait.
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	databaseNow = model.TimeUTC(databaseNow)
+	if !databaseNow.Before(sitting.ScheduledEndAt) {
+		return nil, store.NewErrConflict("exam_sitting", "exam_sitting_deadline_reached", nil)
+	}
+	for _, stage := range stages {
+		if !databaseNow.Before(stage.ExpiresAt) {
+			return nil, store.NewErrConflict("exam_correction", "exam_correction_resource_stage", nil)
+		}
 	}
 
 	resources, err := examCorrectionResources(base, input, stages)
@@ -826,36 +841,26 @@ func applyExamCorrection(
 }
 
 // lockExamCorrectionSitting locks the open or paused sitting on the expected
-// revision, and reads the database instant before its deadline.
+// revision. Its deadline is judged once every lock is held.
 func lockExamCorrectionSitting(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamCorrectionApplication,
-) (*model.ExamSitting, time.Time, error) {
+) (*model.ExamSitting, error) {
 	sitting, err := lockExamSitting(ctx, tx, input.ExamID, input.SittingID)
 	if err != nil {
-		return nil, time.Time{}, err
+		return nil, err
 	}
 	if sitting.Revision != input.ExpectedSittingRevision {
-		return nil, time.Time{}, store.NewErrConflict("exam_sitting", "exam_sitting_revision", nil)
+		return nil, store.NewErrConflict("exam_sitting", "exam_sitting_revision", nil)
 	}
 	if sitting.State != model.ExamSittingOpen && sitting.State != model.ExamSittingPaused {
-		return nil, time.Time{}, store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
+		return nil, store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
 	}
 	if sitting.ExamRevisionID != input.CurrentRevisionID {
-		return nil, time.Time{}, store.NewErrConflict("exam_sitting", "exam_sitting_revision_selection", nil)
+		return nil, store.NewErrConflict("exam_sitting", "exam_sitting_revision_selection", nil)
 	}
-	databaseNow, err := databaseWallTime(ctx, tx)
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-
-	databaseNow = model.TimeUTC(databaseNow)
-	if !databaseNow.Before(sitting.ScheduledEndAt) {
-		return nil, time.Time{}, store.NewErrConflict("exam_sitting", "exam_sitting_deadline_reached", nil)
-	}
-
-	return sitting, databaseNow, nil
+	return sitting, nil
 }
 
 // lockExamCorrectionBase enforces the live-correction limit, key-share locks
@@ -893,7 +898,6 @@ func lockExamCorrectionStages(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamCorrectionApplication,
-	databaseNow time.Time,
 ) ([]model.ExamCorrectionResourceStageID, map[model.ExamCorrectionResourceStageID]*store.ExamCorrectionResourceStage, error) {
 	stageIDs := make([]model.ExamCorrectionResourceStageID, 0, len(input.Resources))
 	for _, item := range input.Resources {
@@ -920,8 +924,7 @@ func lockExamCorrectionStages(
 			stage.BaseRevisionID != input.CurrentRevisionID ||
 			stage.CreatedByUserID != input.Authority.UserID() ||
 			stage.State != store.ExamCorrectionResourceStageReady ||
-			stage.Rendition == nil ||
-			!databaseNow.Before(stage.ExpiresAt) {
+			stage.Rendition == nil {
 			return nil, nil, store.NewErrConflict("exam_correction", "exam_correction_resource_stage", nil)
 		}
 

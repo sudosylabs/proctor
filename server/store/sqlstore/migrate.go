@@ -137,7 +137,9 @@ const (
 	// migrationStatementTimeoutSeconds of zero gives a migration statement no
 	// deadline. An index build on a large table takes as long as it takes, and
 	// a migration cut off rolls back and would be cut off again at every start.
-	// Stopping the process still ends it; its transaction then rolls back.
+	// Morph runs statements without the caller's context, so a graceful stop
+	// signal does not interrupt one: the supervisor's forced kill does, which
+	// closes the connection and rolls the migration's transaction back.
 	migrationStatementTimeoutSeconds = 0
 )
 
@@ -200,8 +202,8 @@ func newMigrationEngine(ctx context.Context, store *SQLStore, output io.Writer) 
 // newMigrationLockContext bounds only lock acquisition. Once acquisition has
 // completed, it deliberately detaches from the caller so Morph can refresh the
 // database mutex until migrationEngine.Close stops the refresh goroutine and
-// releases the lock. Migration statements retain Morph's separate per-
-// statement timeout.
+// releases the lock. Migration statements have no deadline; see
+// migrationStatementTimeoutSeconds.
 func newMigrationLockContext(
 	parent context.Context,
 	timeout time.Duration,

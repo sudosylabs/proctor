@@ -200,6 +200,13 @@ func TestDesktopReauthenticationNeverAcceptsABrowserWebSessionAsProof(t *testing
 		AuthenticateDesktopReauthenticationPasswordCommand{Binding: binding, Password: "IncorrectHorseBatteryStaple1!", Source: "192.0.2.10"})
 	require.True(t, apperror.Is(err, "authentication.credentials_invalid"), "Web Session substituted for the password: %v", err)
 	require.Nil(t, harness.transactions.authentication, "a wrong password recorded proof")
+	require.Len(t, harness.audit.terminal(), 1, "the refused password is audited")
+	refused := harness.audit.terminal()[0]
+	require.Equal(t, model.ActionAuthenticationReauthenticate, refused.action)
+	require.Equal(t, harness.user.ID, refused.actor)
+	require.Equal(t, "desktop_password", refused.operation())
+	require.Equal(t, model.AuditStatusFail, refused.status)
+	require.Equal(t, "authentication.credentials_invalid", refused.errorCode)
 
 	result, err := harness.service.AuthenticateDesktopReauthenticationPassword(context.Background(), invocation.New(web, model.RequestMetadata{}),
 		AuthenticateDesktopReauthenticationPasswordCommand{Binding: binding, Password: desktopReauthenticationTestPassword, Source: "192.0.2.10"})

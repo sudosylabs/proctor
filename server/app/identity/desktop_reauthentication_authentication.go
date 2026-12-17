@@ -48,54 +48,19 @@ func (s *Service) AuthenticateDesktopReauthenticationPassword(
 		return nil, apperror.New("authentication.reauthentication_method_required")
 	}
 
-	receipt, limited, err := s.attempts.account(ctx, authenticationAttemptIntent{
-		purpose: authenticationAttemptPurposeReauthentication,
-		window:  s.loginRateLimit.Window,
-		limits: []AttemptLimit{
-			{
-				dimension: authenticationAttemptDimensionIdentitySource,
-				maximum:   s.loginRateLimit.MaximumAttempts,
-				identity:  current.UserID.String(),
-				source:    command.Source,
-			},
-			{dimension: authenticationAttemptDimensionSource, maximum: s.loginRateLimit.MaximumSourceAttempts, source: command.Source},
-		},
-	})
+	receipt, err := s.limitReauthentication(ctx, current.UserID, command.Source)
 	if err != nil {
-		return nil, RateLimitUnavailableAppError(err)
-	}
-	if limited {
-		return nil, RateLimitedAppError(s.loginRateLimit.Window)
+		return nil, err
 	}
 
-	allowed, err := s.accessPolicy.AllowsLocalLogin(ctx)
+	checked, err := s.proveReauthenticationPassword(ctx, current.UserID, command.Password)
 	if err != nil {
-		return nil, authenticationUnavailable(err)
-	}
-	if !allowed || command.Password == "" || len(command.Password) > model.PasswordMaximumBytes {
-		return nil, invalidCredentialsAppError()
-	}
-
-	user, err := s.users.Get(ctx, current.UserID)
-	if err != nil || user == nil || !user.IsActive() {
-		return nil, invalidCredentialsAppError()
-	}
-
-	credential, err := s.passwords.GetByUser(ctx, current.UserID)
-	if err != nil {
-		return nil, desktopReauthenticationStoreErrors.Translate(err)
-	}
-
-	if err = s.hasher.Verify(ctx, credential.PasswordHash, command.Password); err != nil {
-		if errors.Is(err, ErrPasswordMismatch) {
-			return nil, invalidCredentialsAppError()
-		}
-		return nil, passwordWorkError(err, "authentication.internal")
+		return nil, s.refuseDesktopReauthenticationPassword(ctx, inv, current.UserID, err)
 	}
 
 	proof := &store.DesktopReauthenticationAuthentication{
 		BindingHash: model.HashToken(command.Binding), UserID: current.UserID, AuthenticationMethod: "password",
-		PasswordProof:   store.PasswordCredentialProof{ID: credential.ID, Revision: credential.Revision},
+		PasswordProof:   checked.password,
 		AuthenticatedAt: model.TimeUTC(s.now()),
 	}
 	paused, err := s.pauseDesktopReauthenticationIfRequired(ctx, current, proof, "/reauthenticate/desktop")
@@ -108,11 +73,29 @@ func (s *Service) AuthenticateDesktopReauthenticationPassword(
 		}
 	}
 
-	if err = s.attempts.reset(ctx, receipt, authenticationAttemptDimensionIdentitySource); err != nil {
-		s.warn(ctx, "desktop reauthentication rate-limit reset failed", err)
-	}
-
+	s.resetReauthenticationAttempts(ctx, receipt, checked)
 	return s.DesktopReauthenticationContext(ctx, inv, command.Binding)
+}
+
+// refuseDesktopReauthenticationPassword audits a password the Desktop
+// reauthentication refused past its rate limit, as the web one is audited.
+func (s *Service) refuseDesktopReauthenticationPassword(
+	ctx context.Context,
+	inv invocation.Invocation,
+	userID model.UserID,
+	refusal error,
+) error {
+	institution, err := s.institutions.GetSingleton(ctx)
+	if err != nil || institution == nil || !institution.ID.IsValid() {
+		return apperror.New("audit.unavailable").Wrap(errors.Join(refusal, err))
+	}
+	if auditErr := s.recordRejectedDesktopReauthentication(ctx, inv, desktopReauthenticationRejection{
+		actor: userID, target: userID, institutionID: institution.ID,
+		operation: desktopReauthenticationOperation("password"), errorCode: appErrorCode(refusal),
+	}); auditErr != nil {
+		return apperror.New("audit.unavailable").Wrap(errors.Join(refusal, auditErr))
+	}
+	return refusal
 }
 
 // recordDesktopReauthenticationProof audits a refusal when the proof was for

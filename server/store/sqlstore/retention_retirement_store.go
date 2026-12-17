@@ -294,7 +294,9 @@ func reconcileRetentionRecord(
 }
 
 // retentionRetirementReady reports whether no accepted evidence still awaits
-// interpretation and, for Work with integrity, whether integrity has retired.
+// interpretation and, for Work, whether integrity has retired. Integrity
+// evidence cites the work, so work always goes last; the schema refuses a
+// submission whose work is retired while its integrity is not.
 func retentionRetirementReady(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -331,7 +333,7 @@ func retentionRetirementReady(
 		return false, nil
 	}
 
-	if record.Category == model.RetentionCategoryWork && record.HasIntegrity {
+	if record.Category == model.RetentionCategoryWork {
 		var integrityRetired bool
 		if err := tx.Get(
 			ctx,
@@ -647,18 +649,15 @@ func retireSubmissionWork(ctx context.Context, tx *sqlxTxWrapper, retirement *mo
 		}
 	}
 
-	// Empty integrity has no retained payload to dispose of, but work removal
-	// still closes the late-ingestion path permanently.
+	// Integrity retired first (retentionRetirementReady), which already
+	// closed late ingestion and cleared the integrity header.
 	_, err = tx.Exec(
 		ctx,
 		`UPDATE exam_submissions
-		SET work_retired_at = ?, integrity_retired_at = COALESCE(integrity_retired_at, ?),
-			workspace_cursor = NULL, manifest_digest = NULL, manifest_entry_count = NULL,
-			manifest_total_file_bytes = NULL, integrity_state = 'retired', final_focus_loss_sequence = NULL,
-			unresolved_integrity_count = NULL
+		SET work_retired_at = ?, workspace_cursor = NULL, manifest_digest = NULL, manifest_entry_count = NULL,
+			manifest_total_file_bytes = NULL
 		WHERE id = ?
 			AND work_retired_at IS NULL`,
-		at,
 		at,
 		id,
 	)

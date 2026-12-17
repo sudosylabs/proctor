@@ -56,10 +56,16 @@ func (p *Publication) recordOperational(event string, err error) {
 	}
 }
 
-// examRecordsStoreErrors reports an authorization refusal found by the store
-// as a missing exam.
-var examRecordsStoreErrors = examStoreErrors.With(
+// examAuthorityStoreErrors is for a transaction that rechecks the caller's
+// authority. It reports a refusal there as a missing exam.
+var examAuthorityStoreErrors = examStoreErrors.With(
 	apperror.StoreRule{Kind: apperror.StoreConflict, Entity: "authorization", Code: "exam.not_found"})
+
+// examDraftEditStoreErrors says so when only the credential stopped being
+// valid, usually because the client refreshed its session while the edit was on
+// its way. The author keeps their exam and can send the edit again.
+var examDraftEditStoreErrors = examAuthorityStoreErrors.With(
+	apperror.StoreRule{Kind: apperror.StoreConflict, Entity: "authorization", Constraint: "credential", Code: "authentication.token_invalid"})
 
 var examExportStoreErrors = apperror.StoreTable{
 	Rules: append([]apperror.StoreRule{{Kind: apperror.StoreConflict, Entity: "authorization", Code: "exam.export.not_found"}},

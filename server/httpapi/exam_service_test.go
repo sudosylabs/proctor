@@ -281,11 +281,11 @@ func (s *examAuthoringRecords) Create(_ context.Context, input *store.ExamAuthor
 
 func (s *examAuthoringRecords) EditDraft(_ context.Context, input *store.ExamDraftEdit, command *store.CommandIdempotency) (*store.ExamDraftEditReceipt, error) {
 	s.draftEdits, s.commands = append(s.draftEdits, input), append(s.commands, command)
-	entry, err := s.editable(input.ExamID, input.ActorUserID, input.ManagerOverride, input.ExpectedRevision)
+	entry, err := s.editable(input.ExamID, input.Principal.UserID, input.Action == model.ActionExamManageOverride, input.ExpectedRevision)
 	if err != nil {
 		return nil, err
 	}
-	changed, err := entry.draft.Edit(input.Change, input.ActorUserID, entry.draft.UpdatedAt.Add(time.Second))
+	changed, err := entry.draft.Edit(input.Change, input.Principal.UserID, entry.draft.UpdatedAt.Add(time.Second))
 	if err != nil {
 		return nil, err
 	}

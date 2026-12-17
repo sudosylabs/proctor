@@ -39,8 +39,7 @@ func TestExamRecordsStore(t *testing.T, ss store.Store, probes ...ExamRecordsSQL
 	require.NoError(t, err)
 	binding, err := SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: f.manager.ID, RoleID: role.ID, ScopeType: model.RoleScopeAcademicUnit, ScopeID: f.unitID.String(), StartsAt: DatabaseNow(t, ss).Add(-time.Minute)})
 	require.NoError(t, err)
-	membership, err := seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{UserID: f.manager.ID, AcademicUnitID: f.unitID, StartsAt: DatabaseNow(t, ss).Add(-time.Minute)})
-	require.NoError(t, err)
+	membership := currentUnitMember(t, ctx, ss, f.manager.ID, f.unitID)
 	principal := saveRecordsPrincipal(t, ctx, ss, f.manager.ID, false)
 	mutation := func(scope model.RetentionHoldScope, principal model.Principal, action model.Action) store.ExamRecordsMutation {
 		return recordsMutation(t, ctx, ss, f.unitID, scope, principal, action)

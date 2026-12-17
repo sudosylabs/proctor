@@ -62,7 +62,7 @@ func (r *Records) ListRetentionHolds(
 
 	page, err := r.records.ListHolds(ctx, query)
 	if err != nil {
-		return nil, examRecordsStoreErrors.Translate(err)
+		return nil, examAuthorityStoreErrors.Translate(err)
 	}
 	if page == nil || len(page.Holds) > query.Limit {
 		return nil, apperror.New("exam.unavailable").Wrap(errors.New("Retention hold page is incomplete"))

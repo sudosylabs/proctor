@@ -37,8 +37,7 @@ func TestExamExportRetention(t *testing.T, ss store.Store, dates RetentionSQLPro
 	require.NoError(t, err)
 	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: f.manager.ID, RoleID: role.ID, ScopeType: model.RoleScopeInstitution, ScopeID: f.institutionID.String(), StartsAt: DatabaseNow(t, ss).Add(-time.Hour)})
 	require.NoError(t, err)
-	_, err = seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{UserID: f.manager.ID, AcademicUnitID: f.unitID, StartsAt: DatabaseNow(t, ss).Add(-time.Hour)})
-	require.NoError(t, err)
+	currentUnitMember(t, ctx, ss, f.manager.ID, f.unitID)
 	principal := saveRecordsPrincipal(t, ctx, ss, f.manager.ID, true)
 	scope := model.RetentionHoldScope{ExamID: f.examID, SittingID: f.sitting.ID, SubmissionID: id}
 	closeRecordsSitting(t, ctx, ss, &f)

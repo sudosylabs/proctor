@@ -602,6 +602,182 @@ func TestDraftEditSeesAManagerRemovedWhileItWaited(t *testing.T) {
 	require.Empty(t, f.hints(t))
 }
 
+func TestDraftEditSeesTheExamArchivedWhileItWaited(t *testing.T) {
+	t.Parallel()
+	f := newDraftEditing(t)
+	response := f.whileUncommitted(t, func(tx *sqlx.Tx) {
+		tx.MustExec(`UPDATE exams SET archived_at = clock_timestamp(), revision = revision + 1 WHERE id = $1`, f.examID)
+	}, draftTextEdit(`"title":"Compilers"`))
+	assertProblemCode(t, response, "exam.archived")
+	title, revision := f.storedDraft(t)
+	require.Equal(t, "Systems Programming", title)
+	require.EqualValues(t, 1, revision)
+}
+
+// Authors who saw the same revision do not overwrite each other.
+func TestDifferentDraftEditsOfOneRevisionCommitOnce(t *testing.T) {
+	t.Parallel()
+	f := newDraftEditing(t)
+	responses := make([]*httptest.ResponseRecorder, 4)
+	var group sync.WaitGroup
+	for i := range responses {
+		group.Go(func() {
+			responses[i] = f.edit(t, draftTextEdit(fmt.Sprintf(`"title":"Compilers %d"`, i)), fmt.Sprintf("author-%d", i), 1)
+		})
+	}
+	group.Wait()
+	var accepted []string
+	for i, response := range responses {
+		if response.Code == http.StatusOK {
+			accepted = append(accepted, fmt.Sprintf("Compilers %d", i))
+			continue
+		}
+		assertProblemCode(t, response, "exam.draft.revision_conflict")
+	}
+	title, revision := f.storedDraft(t)
+	require.Equal(t, []string{title}, accepted)
+	require.EqualValues(t, 2, revision)
+	require.Equal(t, []int64{2}, f.hints(t))
+}
+
+// storedDraft reads the draft without going through anyone's access to it.
+func (f *draftEditing) storedDraft(t *testing.T) (title string, revision int64) {
+	t.Helper()
+	var row struct {
+		Title    string `db:"title"`
+		Revision int64  `db:"revision"`
+	}
+	require.NoError(t, f.persistence.GetMaster().Get(context.Background(), &row, `SELECT title, revision FROM exam_drafts WHERE exam_id = ?`, f.examID))
+	return row.Title, row.Revision
+}
+
+// Authority is checked before the edit's transaction and can end while the
+// edit waits its turn, so it has to hold when the edit is made.
+func TestDraftEditSeesAuthorityLostWhileItWaited(t *testing.T) {
+	t.Parallel()
+	endMembership := `UPDATE academic_unit_members SET end_at = clock_timestamp(), revision = revision + 1 WHERE user_id = $1`
+	endBinding := `UPDATE role_bindings SET end_at = clock_timestamp() WHERE user_id = $1`
+	for name, test := range map[string]struct {
+		lose     string
+		override bool
+		want     string
+	}{
+		"membership ended":         {lose: endMembership, want: "resource.not_found"},
+		"role binding ended":       {lose: endBinding, want: "resource.not_found"},
+		"role lost the permission": {lose: `UPDATE roles SET permissions = array_remove(permissions, 'exam.manage') WHERE id IN (SELECT role_id FROM role_bindings WHERE user_id = $1)`, want: "resource.not_found"},
+		"role archived":            {lose: `UPDATE roles SET archived_at = clock_timestamp() WHERE id IN (SELECT role_id FROM role_bindings WHERE user_id = $1)`, want: "resource.not_found"},
+		"override withdrawn":       {lose: endBinding, override: true, want: "resource.not_found"},
+		"account disabled":         {lose: `UPDATE users SET disabled_at = clock_timestamp(), disabled_by_user_id = id, disabled_reason = 'left' WHERE id = $1`, want: "resource.not_found"},
+		"session revoked":          {lose: `UPDATE sessions SET revoked_at = clock_timestamp(), revocation_reason = 'user_session' WHERE user_id = $1`, want: "authentication.token_invalid"},
+		// Refreshing a session replaces its access credential.
+		"session refreshed": {lose: `UPDATE session_credentials SET revoked_at = clock_timestamp() WHERE kind = 'access' AND session_id IN (SELECT id FROM sessions WHERE user_id = $1)`, want: "authentication.token_invalid"},
+	} {
+		// The loss commits either with the exam's own lock, as when the edit
+		// queues behind another change to the exam, or by itself, so that the
+		// edit waits for the very record that grants it.
+		for waitsFor, lockExam := range map[string]bool{"behind the exam": true, "behind the change": false} {
+			t.Run(name+"/"+waitsFor, func(t *testing.T) {
+				t.Parallel()
+				f := newDraftEditing(t)
+				if test.override {
+					f.useOverride(t)
+				}
+				response := f.whileUncommitted(t, func(tx *sqlx.Tx) {
+					if lockExam {
+						tx.MustExec(`SELECT id FROM exams WHERE id = $1 FOR UPDATE`, f.examID)
+					}
+					tx.MustExec(test.lose, f.teacher.String())
+				}, draftTextEdit(`"title":"Compilers"`))
+				assertProblemCode(t, response, test.want)
+				title, revision := f.storedDraft(t)
+				require.Equal(t, "Systems Programming", title)
+				require.EqualValues(t, 1, revision)
+				require.Empty(t, f.hints(t))
+				audits := f.audits(t)
+				require.Equal(t, "fail", audits[len(audits)-1].Status, "the attempt stays on record")
+			})
+		}
+	}
+}
+
+// useOverride makes the author someone who may edit only by override.
+func (f *draftEditing) useOverride(t *testing.T) {
+	t.Helper()
+	tx, err := f.persistence.GetMaster().DB().Beginx()
+	require.NoError(t, err)
+	tx.MustExec(`INSERT INTO exam_managers (exam_id, user_id, granted_by_user_id, granted_at) VALUES ($1, $2, $2, clock_timestamp())`, f.examID, f.admin.String())
+	tx.MustExec(`UPDATE exams SET owner_user_id = $2 WHERE id = $1`, f.examID, f.admin.String())
+	tx.MustExec(`DELETE FROM exam_managers WHERE exam_id = $1 AND user_id = $2`, f.examID, f.teacher.String())
+	tx.MustExec(`UPDATE roles SET permissions = array_append(permissions, 'exam.manage.override') WHERE id IN (SELECT role_id FROM role_bindings WHERE user_id = $1)`, f.teacher.String())
+	require.NoError(t, tx.Commit())
+}
+
+// Nobody changes anything here: the membership, grant or credential simply
+// reaches its end while the edit waits.
+func TestDraftEditSeesAuthorityExpireWhileItWaited(t *testing.T) {
+	t.Parallel()
+	for table, test := range map[string]struct{ ends, where, want string }{
+		"academic_unit_members": {ends: "end_at", where: "user_id = $1", want: "resource.not_found"},
+		"role_bindings":         {ends: "end_at", where: "user_id = $1", want: "resource.not_found"},
+		"session_credentials": {ends: "expires_at", want: "authentication.token_invalid",
+			where: "kind = 'access' AND session_id IN (SELECT id FROM sessions WHERE user_id = $1)"},
+	} {
+		// Waiting for the exam comes before authority is checked. Waiting for the
+		// record itself comes after the first look at the clock.
+		for waitsFor, lock := range map[string]string{
+			"exam":   `SELECT id FROM exams WHERE id IN (SELECT exam_id FROM exam_managers WHERE user_id = $1) FOR UPDATE`,
+			"record": `SELECT id FROM ` + table + ` WHERE ` + test.where + ` FOR UPDATE`,
+		} {
+			t.Run(table+"/behind the "+waitsFor, func(t *testing.T) {
+				t.Parallel()
+				f := newDraftEditing(t)
+				database := f.persistence.GetMaster().DB()
+				database.MustExec(`UPDATE `+table+` SET `+test.ends+` = clock_timestamp() + interval '3 seconds' WHERE `+test.where, f.teacher.String())
+				response := f.behind(t, func(tx *sqlx.Tx) { tx.MustExec(lock, f.teacher.String()) }, func() {
+					database.MustExec(`SELECT pg_sleep(GREATEST(0, extract(epoch FROM max(`+test.ends+`) - clock_timestamp()) + 0.05)) FROM `+table+` WHERE `+test.where, f.teacher.String())
+				}, draftTextEdit(`"title":"Compilers"`))
+				assertProblemCode(t, response, test.want)
+				title, _ := f.storedDraft(t)
+				require.Equal(t, "Systems Programming", title)
+			})
+		}
+	}
+}
+
+// A role over the whole institution does not reach into an archived unit.
+func TestDraftEditSeesTheUnitArchivedWhileItWaited(t *testing.T) {
+	t.Parallel()
+	f := newDraftEditing(t)
+	f.useOverride(t)
+	f.persistence.GetMaster().DB().MustExec(`UPDATE role_bindings SET scope_type = 'institution', scope_id = (SELECT id FROM institutions) WHERE user_id = $1`, f.teacher.String())
+	response := f.whileUncommitted(t, func(tx *sqlx.Tx) {
+		tx.MustExec(`SELECT id FROM exams WHERE id = $1 FOR UPDATE`, f.examID)
+		tx.MustExec(`UPDATE academic_units SET archived_at = clock_timestamp() WHERE id IN (SELECT academic_unit_id FROM exams WHERE id = $1)`, f.examID)
+	}, draftTextEdit(`"title":"Compilers"`))
+	assertProblemCode(t, response, "resource.not_found")
+	title, _ := f.storedDraft(t)
+	require.Equal(t, "Systems Programming", title)
+}
+
+// Override does not need the manager relationship or a membership.
+func TestDraftEditByOverride(t *testing.T) {
+	t.Parallel()
+	f := newDraftEditing(t)
+	f.useOverride(t)
+	f.persistence.GetMaster().DB().MustExec(`UPDATE academic_unit_members SET end_at = clock_timestamp() WHERE user_id = $1`, f.teacher.String())
+	readDraftEditReceipt(t, f.edit(t, draftTextEdit(`"title":"Compilers"`), "override", 1))
+}
+
+// A replay changes nothing, but it still tells its caller about the exam.
+func TestDraftEditReplayNeedsCurrentAuthority(t *testing.T) {
+	t.Parallel()
+	f := newDraftEditing(t)
+	edit := draftTextEdit(`"title":"Compilers"`)
+	readDraftEditReceipt(t, f.edit(t, edit, "once", 1))
+	f.persistence.GetMaster().DB().MustExec(`UPDATE role_bindings SET end_at = clock_timestamp() WHERE user_id = $1`, f.teacher.String())
+	assertProblemCode(t, f.edit(t, edit, "once", 1), "resource.not_found")
+}
+
 // disablingEdits turn off the policies draftEdits turned on. Assistant and
 // native policies have strict decoders of their own.
 func disablingEdits(edits []draftEdit) []draftEdit {

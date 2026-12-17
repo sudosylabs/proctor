@@ -238,13 +238,16 @@ type ExamAuthoringCreation struct {
 }
 
 // ExamDraftEdit is one change to the draft of an active exam, made only if the
-// draft is still at ExpectedRevision. ManagerOverride is set when the actor was
-// authorized without being one of the exam's managers. AuditEventID is a begun
-// attempt of this submission's own, also when the command is a replay.
+// draft is still at ExpectedRevision. Action is what the application
+// authorized Principal to do: exam.manage as one of the exam's managers, or
+// exam.manage.override. It must still hold when the edit is made, so an edit
+// whose authority ended in between is refused as an authorization conflict.
+// AuditEventID is a begun attempt of this submission's own, also when the
+// command is a replay.
 type ExamDraftEdit struct {
 	ExamID           model.ExamID
-	ActorUserID      model.UserID
-	ManagerOverride  bool
+	Principal        model.Principal
+	Action           model.Action
 	ExpectedRevision int64
 	Change           model.ExamDraftChange
 	AuditEventID     model.AuditEventID

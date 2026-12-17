@@ -52,7 +52,7 @@ func (r *Records) GetExamSittingRecords(
 
 	value, err := r.records.GetCompletion(ctx, examID, sittingID)
 	if err != nil {
-		return nil, examRecordsStoreErrors.Translate(err)
+		return nil, examAuthorityStoreErrors.Translate(err)
 	}
 
 	return value, nil

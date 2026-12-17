@@ -54,7 +54,7 @@ func (r *Records) GetSubmissionReviewWaiver(
 
 	value, found, err := r.records.FindReviewWaiver(ctx, scope)
 	if err != nil {
-		return nil, examRecordsStoreErrors.Translate(err)
+		return nil, examAuthorityStoreErrors.Translate(err)
 	}
 	if !found && value == nil {
 		return nil, nil

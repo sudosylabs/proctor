@@ -33,7 +33,7 @@ func (r *Records) authorizeScope(
 
 	resolved, err := r.records.Resolve(ctx, scope)
 	if err != nil {
-		return nil, "", examRecordsStoreErrors.Translate(err)
+		return nil, "", examAuthorityStoreErrors.Translate(err)
 	}
 
 	// The caller was authorized on scope but the mutation is built from the
@@ -53,7 +53,7 @@ func (r *Records) authorizeScope(
 	if override != "" {
 		examAccess, accessErr := r.exams.Access(ctx, scope.ExamID, principal.UserID)
 		if accessErr != nil {
-			return nil, "", examRecordsStoreErrors.Translate(accessErr)
+			return nil, "", examAuthorityStoreErrors.Translate(accessErr)
 		}
 
 		action, err = manageraccess.SelectAction(
@@ -116,7 +116,7 @@ func (r *Records) beginMutation(
 }
 
 func (r *Records) failMutation(ctx context.Context, mutation store.ExamRecordsMutation, err error) error {
-	mapped := examRecordsStoreErrors.Translate(err)
+	mapped := examAuthorityStoreErrors.Translate(err)
 	if auditErr := r.auditor.Fail(ctx, mutation.AuditEventID, apperror.CodeOf(mapped, "exam.unavailable")); auditErr != nil {
 		return errors.Join(mapped, auditErr)
 	}

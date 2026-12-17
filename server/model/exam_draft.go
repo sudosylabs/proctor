@@ -159,9 +159,15 @@ func (d *ExamDraft) sameContent(other *ExamDraft) bool {
 //
 // The connection loss policy is fixed, so there is no change for it.
 //
-// A new kind of change also needs a case in the application's
-// describeDraftEdit and in the store's requireUsableProfile, which refuse a
-// kind they do not know, and an HTTP route of its own.
+// A new policy belongs to ExamPolicySet first, in its validation and its stored
+// form. Drafts are compared by that form, so a policy missing from it would
+// always look unchanged. To make it editable, implement this interface, then say
+//   - in the application's describeDraftEdit, how the edit is audited and told
+//     apart from another under the same idempotency key;
+//   - in the store's requireUsableProfile, whether it names a stored record;
+//   - in httpapi, which route and request carry it.
+//
+// The first two fail on a kind they do not know.
 type ExamDraftChange interface {
 	Validate() error
 	applyTo(draft *ExamDraft)

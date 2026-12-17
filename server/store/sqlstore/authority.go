@@ -10,6 +10,7 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -829,6 +830,75 @@ func lockExamManagerWithUnitMembership(
 		at,
 		at,
 	)
+}
+
+// requireExamManagementAuthority rechecks that the principal may still take an
+// action it was authorized for, exam.manage or exam.manage.override, on an exam
+// the transaction has locked: the credential, which the caller has locked too,
+// the role grant and, for exam.manage, the manager relationship with a current
+// membership of the exam's unit. All stay locked until commit. An archived unit
+// grants nothing, not even to someone whose role covers the institution.
+//
+// It checks only the action the application chose and audited. Someone who lost
+// exam.manage but also holds the override is refused, and may submit again.
+//
+// The membership is locked before the role binding, as ending a membership
+// locks them. The academic unit hierarchy is read without its installation-wide
+// lock, which would make every edit in the institution wait for every other: a
+// hierarchy change that commits while this runs counts as coming after it.
+func requireExamManagementAuthority(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	principal model.Principal,
+	credentialExpiresAt time.Time,
+	action model.Action,
+	examID model.ExamID,
+	academicUnitID model.AcademicUnitID,
+) error {
+	if action != model.ActionExamManage && action != model.ActionExamManageOverride {
+		return store.NewErrInvalidInput("authorization", "action", nil)
+	}
+	requireManager := func(at time.Time) error {
+		if action == model.ActionExamManageOverride {
+			return nil
+		}
+		err := lockExamManagerWithUnitMembership(ctx, tx, examID, principal.UserID, academicUnitID, at)
+		if errors.Is(err, sql.ErrNoRows) {
+			return store.NewErrConflict("authorization", "authority", nil)
+		}
+		return err
+	}
+
+	var unitInUse bool
+	if err := tx.Get(ctx, &unitInUse, `SELECT archived_at IS NULL FROM academic_units WHERE id = ?`, academicUnitID.String()); err != nil {
+		return err
+	}
+	if !unitInUse {
+		return store.NewErrConflict("authorization", "authority", nil)
+	}
+
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if err = requireManager(at); err != nil {
+		return err
+	}
+	grants, err := lockPrincipalActionAtScope(ctx, tx, principal, action, model.RoleScopeAcademicUnit, academicUnitID.String(), at, false)
+	if err != nil {
+		return err
+	}
+
+	// Either lock may have waited for a change that ended the membership or the
+	// grant after the instant above, so ask again now that neither can change.
+	at, err = checkLockedPrincipalCredential(ctx, tx, credentialExpiresAt)
+	if err != nil {
+		return err
+	}
+	if !grants.currentAt(at) {
+		return store.NewErrConflict("authorization", "authority", nil)
+	}
+	return requireManager(at)
 }
 
 // lockExamManager shares the exam manager row so it cannot be removed before

@@ -27,15 +27,33 @@ type SQLExamAuthoringStore struct {
 }
 
 type examAuthoringRow struct {
-	ID                   string         `db:"id"`
-	AcademicUnitID       string         `db:"academic_unit_id"`
-	CreatorUserID        string         `db:"creator_user_id"`
-	OwnerUserID          string         `db:"owner_user_id"`
-	DefaultRevisionID    sql.NullString `db:"default_revision_id"`
-	CreatedAt            time.Time      `db:"created_at"`
-	UpdatedAt            time.Time      `db:"updated_at"`
-	ArchivedAt           sql.NullTime   `db:"archived_at"`
-	ExamRevision         int64          `db:"exam_revision"`
+	ID                string         `db:"id"`
+	AcademicUnitID    string         `db:"academic_unit_id"`
+	CreatorUserID     string         `db:"creator_user_id"`
+	OwnerUserID       string         `db:"owner_user_id"`
+	DefaultRevisionID sql.NullString `db:"default_revision_id"`
+	CreatedAt         time.Time      `db:"created_at"`
+	UpdatedAt         time.Time      `db:"updated_at"`
+	ArchivedAt        sql.NullTime   `db:"archived_at"`
+	ExamRevision      int64          `db:"exam_revision"`
+	examDraftRow
+	ManagerCount   int  `db:"manager_count"`
+	ActorIsManager bool `db:"actor_is_manager"`
+	OwnerIsManager bool `db:"owner_is_manager"`
+	examCapacityPolicyRow
+	ResourceCount       int  `db:"resource_count"`
+	HasStarterWorkspace bool `db:"has_starter_workspace"`
+	// CopyingUntil is written on insert only; reads never select a copying
+	// exam.
+	CopyingUntil sql.NullTime `db:"copying_until"`
+}
+
+// examDraftColumns selects an examDraftRow from exam_drafts under alias d.
+const examDraftColumns = `d.title AS draft_title, d.instructions_markdown, d.policy,
+		d.base_revision_id, d.browser_policy, d.updated_at AS draft_updated_at,
+		d.updated_by_user_id AS draft_updated_by_user_id, d.revision AS draft_revision`
+
+type examDraftRow struct {
 	DraftTitle           string         `db:"draft_title"`
 	InstructionsMarkdown string         `db:"instructions_markdown"`
 	Policy               jsonValue      `db:"policy"`
@@ -44,15 +62,6 @@ type examAuthoringRow struct {
 	DraftUpdatedAt       time.Time      `db:"draft_updated_at"`
 	DraftUpdatedBy       string         `db:"draft_updated_by_user_id"`
 	DraftRevision        int64          `db:"draft_revision"`
-	ManagerCount         int            `db:"manager_count"`
-	ActorIsManager       bool           `db:"actor_is_manager"`
-	OwnerIsManager       bool           `db:"owner_is_manager"`
-	examCapacityPolicyRow
-	ResourceCount       int  `db:"resource_count"`
-	HasStarterWorkspace bool `db:"has_starter_workspace"`
-	// CopyingUntil is written on insert only; reads never select a copying
-	// exam.
-	CopyingUntil sql.NullTime `db:"copying_until"`
 }
 
 // examAuthoringOutcome is the persisted outcome of an idempotent exam
@@ -128,23 +137,25 @@ func newExamAuthoringOutcome(snapshot *store.ExamAuthoringSnapshot) (examAuthori
 
 func (o examAuthoringOutcome) model() (*store.ExamAuthoringSnapshot, error) {
 	return examAuthoringRow{
-		ID:                    o.ID,
-		AcademicUnitID:        o.AcademicUnitID,
-		CreatorUserID:         o.CreatorUserID,
-		OwnerUserID:           o.OwnerUserID,
-		DefaultRevisionID:     outcomeNullString(o.DefaultRevisionID),
-		CreatedAt:             o.CreatedAt,
-		UpdatedAt:             o.UpdatedAt,
-		ArchivedAt:            NullTimeFromOptional(o.ArchivedAt),
-		ExamRevision:          o.ExamRevision,
-		DraftTitle:            o.DraftTitle,
-		InstructionsMarkdown:  o.InstructionsMarkdown,
-		Policy:                jsonValue(o.Policy),
-		BrowserPolicy:         jsonValue(o.BrowserPolicy),
-		BaseRevisionID:        outcomeNullString(o.BaseRevisionID),
-		DraftUpdatedAt:        o.DraftUpdatedAt,
-		DraftUpdatedBy:        o.DraftUpdatedBy,
-		DraftRevision:         o.DraftRevision,
+		ID:                o.ID,
+		AcademicUnitID:    o.AcademicUnitID,
+		CreatorUserID:     o.CreatorUserID,
+		OwnerUserID:       o.OwnerUserID,
+		DefaultRevisionID: outcomeNullString(o.DefaultRevisionID),
+		CreatedAt:         o.CreatedAt,
+		UpdatedAt:         o.UpdatedAt,
+		ArchivedAt:        NullTimeFromOptional(o.ArchivedAt),
+		ExamRevision:      o.ExamRevision,
+		examDraftRow: examDraftRow{
+			DraftTitle:           o.DraftTitle,
+			InstructionsMarkdown: o.InstructionsMarkdown,
+			Policy:               jsonValue(o.Policy),
+			BrowserPolicy:        jsonValue(o.BrowserPolicy),
+			BaseRevisionID:       outcomeNullString(o.BaseRevisionID),
+			DraftUpdatedAt:       o.DraftUpdatedAt,
+			DraftUpdatedBy:       o.DraftUpdatedBy,
+			DraftRevision:        o.DraftRevision,
+		},
 		ManagerCount:          o.ManagerCount,
 		ActorIsManager:        o.ActorIsManager,
 		OwnerIsManager:        o.OwnerIsManager,
@@ -266,9 +277,7 @@ const examAccessSelect = `SELECT e.id, e.academic_unit_id, e.creator_user_id, e.
 
 const examAuthoringSelect = `SELECT e.id, e.academic_unit_id, e.creator_user_id, e.owner_user_id,
 		e.default_revision_id, e.created_at, e.updated_at, e.archived_at,
-		e.revision AS exam_revision, d.title AS draft_title, d.instructions_markdown, d.policy,
-		d.base_revision_id, d.browser_policy, d.updated_at AS draft_updated_at,
-		d.updated_by_user_id AS draft_updated_by_user_id, d.revision AS draft_revision,
+		e.revision AS exam_revision, ` + examDraftColumns + `,
 		(
 			SELECT COUNT(*)
 			FROM exam_managers count_managers
@@ -461,26 +470,28 @@ func newExamAuthoringRow(snapshot *store.ExamAuthoringSnapshot, actorIsManager b
 	}
 
 	return examAuthoringRow{
-		ID:                   snapshot.Exam.ID.String(),
-		AcademicUnitID:       snapshot.Exam.AcademicUnitID.String(),
-		CreatorUserID:        snapshot.Exam.CreatorUserID.String(),
-		OwnerUserID:          snapshot.Exam.OwnerUserID.String(),
-		DefaultRevisionID:    nullableString(snapshot.Exam.DefaultRevisionID.String()),
-		CreatedAt:            snapshot.Exam.CreatedAt,
-		UpdatedAt:            snapshot.Exam.UpdatedAt,
-		ArchivedAt:           NullTimeFromOptional(snapshot.Exam.ArchivedAt),
-		ExamRevision:         snapshot.Exam.Revision,
-		DraftTitle:           snapshot.Draft.Title,
-		InstructionsMarkdown: snapshot.Draft.InstructionsMarkdown,
-		Policy:               jsonValue(policy),
-		BaseRevisionID:       nullableString(snapshot.Draft.BaseRevisionID.String()),
-		BrowserPolicy:        jsonValue(browserPolicyBytes),
-		DraftUpdatedAt:       snapshot.Draft.UpdatedAt,
-		DraftUpdatedBy:       snapshot.Draft.UpdatedByUserID.String(),
-		DraftRevision:        snapshot.Draft.Revision,
-		ManagerCount:         snapshot.ManagerCount,
-		ActorIsManager:       actorIsManager,
-		OwnerIsManager:       true,
+		ID:                snapshot.Exam.ID.String(),
+		AcademicUnitID:    snapshot.Exam.AcademicUnitID.String(),
+		CreatorUserID:     snapshot.Exam.CreatorUserID.String(),
+		OwnerUserID:       snapshot.Exam.OwnerUserID.String(),
+		DefaultRevisionID: nullableString(snapshot.Exam.DefaultRevisionID.String()),
+		CreatedAt:         snapshot.Exam.CreatedAt,
+		UpdatedAt:         snapshot.Exam.UpdatedAt,
+		ArchivedAt:        NullTimeFromOptional(snapshot.Exam.ArchivedAt),
+		ExamRevision:      snapshot.Exam.Revision,
+		examDraftRow: examDraftRow{
+			DraftTitle:           snapshot.Draft.Title,
+			InstructionsMarkdown: snapshot.Draft.InstructionsMarkdown,
+			Policy:               jsonValue(policy),
+			BaseRevisionID:       nullableString(snapshot.Draft.BaseRevisionID.String()),
+			BrowserPolicy:        jsonValue(browserPolicyBytes),
+			DraftUpdatedAt:       snapshot.Draft.UpdatedAt,
+			DraftUpdatedBy:       snapshot.Draft.UpdatedByUserID.String(),
+			DraftRevision:        snapshot.Draft.Revision,
+		},
+		ManagerCount:   snapshot.ManagerCount,
+		ActorIsManager: actorIsManager,
+		OwnerIsManager: true,
 		examCapacityPolicyRow: examCapacityPolicyRow{
 			ResourceMaximumCount:       capacity.ResourceMaximumCount,
 			ResourceMaximumBytes:       capacity.ResourceMaximumBytes,
@@ -493,12 +504,7 @@ func newExamAuthoringRow(snapshot *store.ExamAuthoringSnapshot, actorIsManager b
 	}, nil
 }
 
-func (r examAuthoringRow) model() (*store.ExamAuthoringSnapshot, error) {
-	exam, err := r.accessRow().model()
-	if err != nil {
-		return nil, err
-	}
-
+func (r examDraftRow) draft(examID model.ExamID) (*model.ExamDraft, error) {
 	baseRevisionID, err := parseNullablePersistedID[model.ExamRevisionID](
 		"exam_draft",
 		"base_revision_id",
@@ -525,7 +531,7 @@ func (r examAuthoringRow) model() (*store.ExamAuthoringSnapshot, error) {
 	}
 
 	draft := &model.ExamDraft{
-		ExamID:               exam.ID,
+		ExamID:               examID,
 		UpdatedByUserID:      updatedBy,
 		Title:                r.DraftTitle,
 		InstructionsMarkdown: r.InstructionsMarkdown,
@@ -537,6 +543,19 @@ func (r examAuthoringRow) model() (*store.ExamAuthoringSnapshot, error) {
 	}
 	if validateErr := validatePersistedModel("exam_draft", draft); validateErr != nil {
 		return nil, validateErr
+	}
+	return draft, nil
+}
+
+func (r examAuthoringRow) model() (*store.ExamAuthoringSnapshot, error) {
+	exam, err := r.accessRow().model()
+	if err != nil {
+		return nil, err
+	}
+
+	draft, err := r.draft(exam.ID)
+	if err != nil {
+		return nil, err
 	}
 	if r.ManagerCount < 1 || !r.OwnerIsManager || r.ResourceCount < 0 {
 		return nil, invalidPersistedState("exam", "aggregate", fmt.Errorf("invalid aggregate counts"))

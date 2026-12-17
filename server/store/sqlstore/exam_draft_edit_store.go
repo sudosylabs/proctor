@@ -35,7 +35,7 @@ func (s SQLExamAuthoringStore) EditDraft(
 ) (*store.ExamDraftEditReceipt, error) {
 	if edit == nil ||
 		!edit.ExamID.IsValid() ||
-		!edit.ActorUserID.IsValid() ||
+		edit.Principal.Validate() != nil ||
 		edit.ExpectedRevision < 1 ||
 		edit.Change == nil ||
 		!edit.AuditEventID.IsValid() {
@@ -78,7 +78,7 @@ func editExamDraft(
 	if err != nil {
 		return nil, err
 	}
-	changed, err := draft.Edit(edit.Change, edit.ActorUserID, at)
+	changed, err := draft.Edit(edit.Change, edit.Principal.UserID, at)
 	if err != nil {
 		return nil, store.NewErrInvalidInput("exam_draft", "change", nil).Wrap(err)
 	}
@@ -106,8 +106,9 @@ func editExamDraft(
 }
 
 // replayExamDraftEdit returns the receipt of the submission that committed
-// first. It reads no exam state: what has happened to the draft since does not
-// change what that submission did.
+// first. It reads no exam state and rechecks no authority: what has happened
+// since does not change what that submission did, and the application has just
+// authorized this one before letting it ask.
 func replayExamDraftEdit(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -143,36 +144,42 @@ func replayExamDraftEdit(
 }
 
 // lockExamDraftForEdit locks the exam and its draft until the transaction ends
-// and returns the draft if the actor may still edit it at the revision they
-// saw. The exam's lock also holds off archiving and manager changes.
+// and returns the draft if the principal may still edit it at the revision they
+// saw.
 //
-// The lock has a statement of its own. A statement that waits for a row reads
-// that row again afterwards, but still answers its subqueries from before the
-// wait, so it would take a manager removed in the meantime for a current one.
+// Other changes to the exam, its draft and its managers lock the exam too, so
+// what is read after that lock is current and stays so. The credential is
+// locked before the exam because exam records do it in that order.
 func lockExamDraftForEdit(ctx context.Context, tx *sqlxTxWrapper, edit *store.ExamDraftEdit) (*model.ExamDraft, error) {
-	var locked string
-	if err := tx.Get(ctx, &locked, `SELECT id FROM exams WHERE id = ? FOR UPDATE`, edit.ExamID.String()); err != nil {
-		return nil, translateError("exam", edit.ExamID.String(), err)
-	}
-	var row examAuthoringRow
-	query := examAuthoringSelect + ` AND e.id = ? FOR UPDATE OF d`
-	if err := tx.Get(ctx, &row, query, edit.ActorUserID.String(), edit.ExamID.String()); err != nil {
-		return nil, translateError("exam", edit.ExamID.String(), err)
-	}
-	snapshot, err := row.model()
+	credentialExpiresAt, err := lockPrincipalCredential(ctx, tx, edit.Principal)
 	if err != nil {
 		return nil, err
 	}
-	if !snapshot.ActorIsManager && !edit.ManagerOverride {
-		return nil, store.NewErrNotFound("exam_manager", edit.ActorUserID.String())
+	var exam struct {
+		AcademicUnitID string       `db:"academic_unit_id"`
+		ArchivedAt     sql.NullTime `db:"archived_at"`
 	}
-	if snapshot.Exam.IsArchived() {
+	// An exam that is still being copied does not exist yet for anyone.
+	if err = tx.Get(ctx, &exam, `SELECT academic_unit_id, archived_at FROM exams WHERE id = ? AND copying_until IS NULL FOR UPDATE`,
+		edit.ExamID.String()); err != nil {
+		return nil, translateError("exam", edit.ExamID.String(), err)
+	}
+	if err = requireExamManagementAuthority(ctx, tx, edit.Principal, credentialExpiresAt, edit.Action,
+		edit.ExamID, model.AcademicUnitID(exam.AcademicUnitID)); err != nil {
+		return nil, err
+	}
+	if exam.ArchivedAt.Valid {
 		return nil, store.NewErrConflict("exam", "exam_archived", nil)
 	}
-	if snapshot.Draft.Revision != edit.ExpectedRevision {
+
+	var row examDraftRow
+	if err = tx.Get(ctx, &row, `SELECT `+examDraftColumns+` FROM exam_drafts d WHERE d.exam_id = ? FOR UPDATE`, edit.ExamID.String()); err != nil {
+		return nil, translateError("exam_draft", edit.ExamID.String(), err)
+	}
+	if row.DraftRevision != edit.ExpectedRevision {
 		return nil, store.NewErrConflict("exam_draft", "exam_draft_revision", nil)
 	}
-	return snapshot.Draft, nil
+	return row.draft(edit.ExamID)
 }
 
 // saveExamDraft writes a draft whose row the transaction has locked.
@@ -218,7 +225,7 @@ func requireUsableProfile(ctx context.Context, tx *sqlxTxWrapper, change model.E
 	case model.ExamDraftText, model.FocusLossPolicy, model.HelpPolicy, model.NativeSecurityPolicy, model.BrowserPolicy:
 		return nil
 	default:
-		return store.NewErrInvalidInput("exam_draft", "change", nil)
+		return fmt.Errorf("check exam draft edit: unknown change %T", change)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"time"
 
@@ -98,14 +99,14 @@ func (a *Authoring) EditDraft(ctx context.Context, inv invocation.Invocation, co
 
 	receipt, err := a.exams.EditDraft(ctx, &store.ExamDraftEdit{
 		ExamID:           command.ExamID,
-		ActorUserID:      principal.UserID,
-		ManagerOverride:  action == model.ActionExamManageOverride,
+		Principal:        principal,
+		Action:           action,
 		ExpectedRevision: command.ExpectedDraftRevision,
 		Change:           command.Change,
 		AuditEventID:     auditID,
 	}, key)
 	if err != nil {
-		failures := examStoreErrors
+		failures := examDraftEditStoreErrors
 		failures.InvalidField = edit.part
 		failure := failures.Translate(err)
 		return EditedDraft{}, errors.Join(failure, a.auditor.Fail(ctx, auditID, apperror.CodeOf(failure, "exam.unavailable")))
@@ -226,7 +227,8 @@ func (a *Authoring) describeDraftEdit(change model.ExamDraftChange) (draftEditDe
 			content:              json.RawMessage(content),
 		}
 	default:
-		return draftEditDescription{}, apperror.Invalid("exam.invalid", "draft")
+		// Reached only if a route sends a kind that has no case here.
+		return draftEditDescription{}, apperror.New("exam.unavailable").Wrap(fmt.Errorf("describe exam draft edit: unknown change %T", change))
 	}
 	if err := change.Validate(); err != nil {
 		return draftEditDescription{}, apperror.Invalid("exam.invalid", edit.part).Wrap(err)

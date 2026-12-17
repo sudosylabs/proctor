@@ -31,7 +31,9 @@ func editExamDraft(
 	return ss.ExamAuthoring().EditDraft(ctx, edit, examCommand(actorID, "exam.draft.edit", key, key))
 }
 
-// newExamDraftEdit is an edit with its audit attempt begun.
+// newExamDraftEdit is an edit with its audit attempt begun, by an actor who
+// holds every grant that editing needs. Whether they are also one of the exam's
+// managers is up to the caller.
 func newExamDraftEdit(
 	t *testing.T, ctx context.Context, ss store.Store,
 	examID model.ExamID, actorID model.UserID, expectedRevision int64, change model.ExamDraftChange,
@@ -40,7 +42,52 @@ func newExamDraftEdit(
 	exam, err := ss.ExamAuthoring().Resolve(ctx, examID)
 	require.NoError(t, err)
 	audit := saveExamSittingAudit(t, ctx, ss, actorID, examID, exam.AcademicUnitID)
-	return &store.ExamDraftEdit{ExamID: examID, ActorUserID: actorID, ExpectedRevision: expectedRevision, Change: change, AuditEventID: audit.ID}
+	return &store.ExamDraftEdit{ExamID: examID, Principal: examAuthorPrincipal(t, ctx, ss, actorID, exam.AcademicUnitID),
+		Action: model.ActionExamManage, ExpectedRevision: expectedRevision, Change: change, AuditEventID: audit.ID}
+}
+
+// examAuthorPrincipal signs the user in as a current member of the unit whose
+// role allows managing its exams, also by override.
+func examAuthorPrincipal(t *testing.T, ctx context.Context, ss store.Store, userID model.UserID, unitID model.AcademicUnitID) model.Principal {
+	t.Helper()
+	now := DatabaseNow(t, ss)
+	currentUnitMember(t, ctx, ss, userID, unitID)
+	role, err := SaveRole(ctx, ss, &model.Role{Name: "author-" + model.NewRoleID().String(), DisplayName: "Exam author",
+		Permissions: []string{string(model.ActionExamManage), string(model.ActionExamManageOverride)}})
+	require.NoError(t, err)
+	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: userID, RoleID: role.ID,
+		ScopeType: model.RoleScopeAcademicUnit, ScopeID: unitID.String(), StartsAt: now.Add(-time.Minute)})
+	require.NoError(t, err)
+	// Suites move the store's clock ahead. A session records its start by this
+	// machine's clock, but the store decides whether it has expired.
+	session, credentials, _ := newSessionAt(userID.String(), now)
+	session.AuthenticatedAt = model.NowUTC()
+	if now.Before(session.AuthenticatedAt) {
+		session.AuthenticatedAt = now
+	}
+	session.LastActivityAt = session.AuthenticatedAt
+	session, credentials, err = SaveSession(ctx, ss, testSessionCreation(t, ctx, ss, session, credentials, 10))
+	require.NoError(t, err)
+	return model.Principal{UserID: userID, SessionID: session.ID, CredentialID: model.PrincipalCredentialID(credentials[0].ID),
+		CredentialType: model.CredentialSessionAccess, AuthenticationMethod: "password", AuthenticationStrength: session.AuthenticationStrength,
+		AuthenticatedAt: session.AuthenticatedAt, ClientType: session.ClientType}
+}
+
+// currentUnitMember returns the user's current membership of the unit, and
+// makes them a member if they have none.
+func currentUnitMember(t *testing.T, ctx context.Context, ss store.Store, userID model.UserID, unitID model.AcademicUnitID) *model.AcademicUnitMember {
+	t.Helper()
+	now := DatabaseNow(t, ss)
+	memberships, err := ss.AcademicUnitMember().ListActiveByUser(ctx, userID, now)
+	require.NoError(t, err)
+	for _, membership := range memberships {
+		if membership.AcademicUnitID == unitID {
+			return membership
+		}
+	}
+	membership, err := seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{AcademicUnitID: unitID, UserID: userID, StartsAt: now.Add(-time.Minute)})
+	require.NoError(t, err)
+	return membership
 }
 
 // examDraftFixture is one active exam at draft revision 1.
@@ -83,6 +130,7 @@ func testExamDraftEdit(t *testing.T, ss store.Store) {
 	t.Run("UnchangedSubmission", func(t *testing.T) { testExamDraftEditUnchanged(t, ss) })
 	t.Run("Replay", func(t *testing.T) { testExamDraftEditReplay(t, ss) })
 	t.Run("Refusals", func(t *testing.T) { testExamDraftEditRefusals(t, ss) })
+	t.Run("Authority", func(t *testing.T) { testExamDraftEditAuthority(t, ss) })
 	t.Run("LongestInstructions", func(t *testing.T) { testExamDraftEditLongestInstructions(t, ss) })
 	t.Run("CommitsWhollyOrNotAtAll", func(t *testing.T) { testExamDraftEditAtomicity(t, ss) })
 }
@@ -118,7 +166,7 @@ func testExamDraftEditEveryKind(t *testing.T, ss store.Store) {
 		{browser, func() { want.BrowserPolicy = browser }},
 	} {
 		edit := newExamDraftEdit(t, ctx, ss, f.examID, editor.ID, want.Revision, step.change)
-		edit.ManagerOverride = true
+		edit.Action = model.ActionExamManageOverride
 		receipt, editErr := ss.ExamAuthoring().EditDraft(ctx, edit, examCommand(editor.ID, "exam.draft.edit", edit.AuditEventID.String(), "kinds"))
 		require.NoError(t, editErr)
 		require.True(t, receipt.Changed)
@@ -209,14 +257,14 @@ func testExamDraftEditRefusals(t *testing.T, ss store.Store) {
 	_, err = editExamDraft(t, ctx, ss, f.examID, f.manager.ID, 1, model.HelpPolicy{}, "stale")
 	requireConflictConstraint(t, err, "exam_draft_revision")
 	_, err = editExamDraft(t, ctx, ss, f.examID, outsider.ID, 2, model.HelpPolicy{}, "outsider")
-	require.True(t, store.IsNotFound(err), "an edit by someone who is not a manager: %v", err)
+	requireConflictConstraint(t, err, "authority")
 	var invalid *store.ErrInvalidInput
 	_, err = editExamDraft(t, ctx, ss, f.examID, f.manager.ID, 2, model.HelpPolicy{Enabled: true}, "invalid")
 	require.ErrorAs(t, err, &invalid)
 	// A pointer satisfies the interface too, but names no known kind of change.
 	_, err = editExamDraft(t, ctx, ss, f.examID, f.manager.ID, 2, &model.ExecutionPolicy{Enabled: true,
 		Profile: model.NewEnvironmentProfileID(), Terminals: 1}, "unknown-kind")
-	require.ErrorAs(t, err, &invalid)
+	require.ErrorContains(t, err, "unknown change")
 	batched := examCommand(f.manager.ID, "exam.draft.edit", "batched", "batched")
 	batched.Batch = &store.CommandBatch{GroupDigest: batched.KeyDigest}
 	_, err = ss.ExamAuthoring().EditDraft(ctx, newExamDraftEdit(t, ctx, ss, f.examID, f.manager.ID, 2, model.HelpPolicy{}), batched)
@@ -238,6 +286,36 @@ func testExamDraftEditRefusals(t *testing.T, ss store.Store) {
 	replayed, err := editExamDraft(t, ctx, ss, f.examID, f.manager.ID, 1, help, "accepted")
 	require.NoError(t, err, "archiving does not undo an edit that was accepted")
 	require.True(t, replayed.Replayed)
+}
+
+// The store takes the application's word for which action was authorized, but
+// not for its being allowed.
+func testExamDraftEditAuthority(t *testing.T, ss store.Store) {
+	ctx := context.Background()
+	f := newExamDraftFixture(t, ss, "draft-edit-authority")
+	exam, err := ss.ExamAuthoring().Resolve(ctx, f.examID)
+	require.NoError(t, err)
+	before := f.draft(t)
+	stranger := saveUser(t, ctx, ss)
+	try := func(principal model.Principal, action model.Action, key string) error {
+		edit := newExamDraftEdit(t, ctx, ss, f.examID, f.manager.ID, f.draft(t).Revision, model.HelpPolicy{Enabled: true, Requests: 3})
+		edit.Principal, edit.Action = principal, action
+		_, editErr := ss.ExamAuthoring().EditDraft(ctx, edit, examCommand(principal.UserID, "exam.draft.edit", key, key))
+		return editErr
+	}
+	token := func(ceiling model.AcademicUnitID, actions ...model.Action) model.Principal {
+		return commandAuthorityTokenPrincipal(t, ctx, ss, f.manager, actions, ceiling)
+	}
+	elsewhere := saveAcademicUnit(t, ctx, ss, saveInstitution(t, ctx, ss).ID.String(), "", "draft-edit-elsewhere")
+
+	// Signed in, but with no role.
+	requireCommandAuthorityRefused(t, try(saveRecordsPrincipal(t, ctx, ss, stranger.ID, false), model.ActionExamManageOverride, "no-grant"))
+	var invalid *store.ErrInvalidInput
+	require.ErrorAs(t, try(token("", model.ActionExamView), model.ActionExamView, "other-action"), &invalid)
+	requireConflictConstraint(t, try(token("", model.ActionExamView), model.ActionExamManage, "token-scope"), "credential_scope")
+	requireCommandAuthorityRefused(t, try(token(elsewhere.ID, model.ActionExamManage), model.ActionExamManage, "token-ceiling"))
+	require.Equal(t, before, f.draft(t))
+	require.NoError(t, try(token(exam.AcademicUnitID, model.ActionExamManage), model.ActionExamManage, "token"))
 }
 
 func testExamDraftEditLongestInstructions(t *testing.T, ss store.Store) {

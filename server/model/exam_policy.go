@@ -293,6 +293,14 @@ func EncodeExamPolicySet(policy ExamPolicySet) ([]byte, error) {
 	return data, nil
 }
 
+// DecodeExamPolicySet reads a stored policy document and refuses one that
+// lacks any member: a missing member is never read as its default, so an
+// exam cannot quietly change policy when the code's defaults change.
+//
+// The documents live in exam_drafts.policy and exam_revisions.policy_document,
+// and published revisions are never rewritten by the product. A release that
+// adds a member therefore ships a migration writing that member's default into
+// every stored document, or every existing exam stops loading.
 func DecodeExamPolicySet(data []byte) (ExamPolicySet, error) {
 	if len(data) == 0 || len(data) > ExamPolicySetMaxBytes {
 		return ExamPolicySet{}, invalidModelError("DecodeExamPolicySet", "exam_policy", "", "exam policy document size is invalid", "")

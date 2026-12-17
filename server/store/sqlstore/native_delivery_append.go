@@ -494,11 +494,9 @@ func retainNativeAppendBatch(
 		return nil, err
 	}
 
+	// Nothing of this batch has been written yet, so refusing it only latches
+	// the stream summary-only.
 	if pq.SummaryOnly || aq.SummaryOnly {
-		if _, err = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT native_sources`); err != nil {
-			return nil, err
-		}
-
 		reason, attempt := pq.StopReason, false
 		if aq.SummaryOnly {
 			reason, attempt = aq.StopReason, true

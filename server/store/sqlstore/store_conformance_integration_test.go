@@ -1672,6 +1672,22 @@ func TestNativeDeliveryAppendStore(t *testing.T) {
 	})
 }
 
+func TestNativeDeliveryDetailBudgetExhaustion(t *testing.T) {
+	t.Parallel()
+	s := openTestStore(t)
+	resetTestStore(t, s)
+	storetest.TestNativeDeliveryDetailBudgetExhaustion(t, s, func(t *testing.T, part model.AttemptParticipationID) {
+		_, err := s.GetMaster().Exec(context.Background(), `UPDATE exam_attempt_security_owners SET retained_records = ? WHERE participation_id = ?`,
+			model.DeliveryParticipationRecordLimit, part.String())
+		require.NoError(t, err)
+	}, func(t *testing.T, part model.AttemptParticipationID) bool {
+		var summaryOnly bool
+		require.NoError(t, s.GetMaster().Get(context.Background(), &summaryOnly,
+			`SELECT summary_only FROM exam_attempt_security_owners WHERE participation_id = ?`, part.String()))
+		return summaryOnly
+	})
+}
+
 func TestNativeSuspensionStore(t *testing.T) {
 	t.Parallel()
 	s := openTestStore(t)

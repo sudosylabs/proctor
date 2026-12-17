@@ -32,7 +32,7 @@ func TestExamExportStore(t *testing.T) {
 		decorate func(*testing.T, *SQLStore) store.Store
 	}{
 		{"SQL", func(_ *testing.T, s *SQLStore) store.Store { return s }},
-		{"Retry", newRetryConformanceStore}, {"Timer", newTimerConformanceStore},
+		{"Timer", newTimerConformanceStore},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			resetTestStore(t, persistence)
@@ -73,7 +73,7 @@ func TestExamExportRetention(t *testing.T) {
 		decorate func(*testing.T, *SQLStore) store.Store
 	}{
 		{"SQL", func(_ *testing.T, s *SQLStore) store.Store { return s }},
-		{"Retry", newRetryConformanceStore}, {"Timer", newTimerConformanceStore},
+		{"Timer", newTimerConformanceStore},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			resetTestStore(t, persistence)

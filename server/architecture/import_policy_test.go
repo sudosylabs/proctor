@@ -51,7 +51,7 @@ var importRules = []importRule{
 			srv(""), srv("cmd/..."), srv("operator/..."),
 			srv("httpapi/..."), srv("websocket/..."), srv("webui/..."),
 			srv("store/sqlstore/..."), srv("store/localcachelayer/..."),
-			srv("store/retrylayer/..."), srv("store/timerlayer/..."),
+			srv("store/timerlayer/..."),
 			srv("platform/..."), srv("cluster/local/..."), srv("cluster/memberlist/..."),
 			srv("metrics/..."), srv("tracing/..."),
 		},
@@ -87,7 +87,7 @@ var importRules = []importRule{
 		from:   []string{srv("httpapi/..."), srv("websocket/...")},
 		deny: []string{
 			srv("store/sqlstore/..."), srv("store/localcachelayer/..."),
-			srv("store/retrylayer/..."), srv("store/timerlayer/..."),
+			srv("store/timerlayer/..."),
 		},
 	},
 	{

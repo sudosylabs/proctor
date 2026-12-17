@@ -52,7 +52,8 @@ func indexAssistantProposal(ctx context.Context, tx *sqlxTxWrapper, id model.Exa
 }
 
 // AssistantAttributionFailures counts batches with an attribution storage
-// failure on this node.
+// failure on this node. It counts attempts: a batch whose transaction runs
+// again after a deadlock can count twice.
 func (ss *SQLStore) AssistantAttributionFailures() uint64 {
 	return ss.assistantAttributionFailures.Load()
 }

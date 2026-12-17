@@ -43,7 +43,6 @@ import (
 	"github.com/sudosylabs/proctor/server/settings"
 	"github.com/sudosylabs/proctor/server/settings/runtime"
 	"github.com/sudosylabs/proctor/server/store"
-	"github.com/sudosylabs/proctor/server/store/retrylayer"
 	"github.com/sudosylabs/proctor/server/store/sqlstore"
 	"github.com/sudosylabs/proctor/server/store/timerlayer"
 	"github.com/sudosylabs/proctor/server/tracing"
@@ -96,8 +95,8 @@ type ownedInfrastructure struct {
 
 	resources platform.OwnedResources
 	migration *sqlstore.MigrationResult
-	// jobNotifications is the store's listener, kept before the retry,
-	// timer and cache layers wrap the store; nil when it has none.
+	// jobNotifications is the store's listener, kept before the timer layer
+	// wraps the store; nil when it has none.
 	jobNotifications job.Notifications
 	metrics          *metrics.Module
 	tracing          *tracing.Module
@@ -129,7 +128,7 @@ type constructionCapabilities struct {
 	nodeID                 string
 	migration              *sqlstore.MigrationResult
 	// jobNotifications is the raw SQL store's listener, kept before the
-	// retry, timer and cache layers wrap the store.
+	// timer layer wraps the store.
 	jobNotifications job.Notifications
 	metrics          *metrics.Module
 	tracing          *tracing.Module
@@ -178,7 +177,7 @@ func openRuntimeInfrastructure(
 	if err != nil {
 		return result, err
 	}
-	if err = result.decoratePersistenceWithRetryAndTiming(ctx, cfg, overrides, metricsModule, tracingModule); err != nil {
+	if err = result.decoratePersistenceWithTiming(ctx, cfg, overrides, metricsModule, tracingModule); err != nil {
 		return result, err
 	}
 	if err = result.acquireCacheMailerAndVFS(ctx, cfg, metricsModule); err != nil {
@@ -321,6 +320,15 @@ func (i *ownedInfrastructure) constructTelemetry(cfg config.Config) (*metrics.Mo
 	if source, ok := i.resources.Persistence.(interface{ AssistantAttributionFailures() uint64 }); ok {
 		assistantAttributionFailures = source.AssistantAttributionFailures
 	}
+	var storeRetries func() metrics.StoreRetries
+	if source, ok := i.resources.Persistence.(interface {
+		TransactionRetries() sqlstore.TransactionRetryCounts
+	}); ok {
+		storeRetries = func() metrics.StoreRetries {
+			counts := source.TransactionRetries()
+			return metrics.StoreRetries{Retried: counts.Retried, Exhausted: counts.Exhausted}
+		}
+	}
 	currentBuild := app.CurrentBuildInfo()
 	metricsModule, err := metrics.New(cfg.Metrics, metrics.BuildInfo{
 		Version:   currentBuild.Version,
@@ -329,6 +337,7 @@ func (i *ownedInfrastructure) constructTelemetry(cfg config.Config) (*metrics.Mo
 	}, metrics.Sources{
 		Database:                     databaseStats,
 		AssistantAttributionFailures: assistantAttributionFailures,
+		StoreRetries:                 storeRetries,
 		ErrorLog:                     i.resources.Logger.StdLogger(slog.LevelError),
 		Logging: func() metrics.LogStats {
 			stats := i.resources.Logger.Stats()
@@ -356,33 +365,13 @@ func (i *ownedInfrastructure) constructTelemetry(cfg config.Config) (*metrics.Mo
 	return metricsModule, tracingModule, nil
 }
 
-func (i *ownedInfrastructure) decoratePersistenceWithRetryAndTiming(
+func (i *ownedInfrastructure) decoratePersistenceWithTiming(
 	ctx context.Context,
 	cfg config.Config,
 	overrides TestingOverrides,
 	metricsModule *metrics.Module,
 	tracingModule *tracing.Module,
 ) error {
-	storeRetry := retrylayer.DefaultPolicy(sqlstore.IsTransientError)
-	if overrides.StoreRetry != nil {
-		storeRetry = *overrides.StoreRetry
-	}
-
-	var storeRetryMetrics retrylayer.Recorder
-	if metricsModule != nil {
-		storeRetryMetrics = metricsModule
-	}
-
-	retriedPersistence, err := retrylayer.NewWithRecorder(i.resources.Persistence, storeRetry, storeRetryMetrics)
-	if err != nil {
-		return fmt.Errorf("construct store retry layer: %w", err)
-	}
-
-	i.resources.Persistence = retriedPersistence
-	if checkErr := checkAcquisitionContext(ctx, "decorate persistence with retry"); checkErr != nil {
-		return checkErr
-	}
-
 	storeMetrics := overrides.StoreMetrics
 	if storeMetrics == nil {
 		if metricsModule != nil {

@@ -93,8 +93,9 @@ word leads you through each step.
    Class and its audit event, so the two commit together.
 4. **SQL.** `SQLClassStore.Create` in `store/sqlstore/class_store.go` inserts
    the row and completes the audit event in one transaction. On the way the
-   call passes through the generated timing and retry layers
-   (`store/timerlayer`, `store/retrylayer`), which add no behavior.
+   call passes through the generated timing layer (`store/timerlayer`), which
+   adds no behavior. A transaction that PostgreSQL rolls back as a deadlock
+   runs again inside `sqlstore`.
 5. **Errors.** The service's `apperror.StoreTable` turns a typed Store error
    into an application error. `httpapi/route` then turns that into a Problem
    Details response, using the status that `httpapi/route/error_catalog.yaml`

@@ -179,6 +179,10 @@ func runIdempotentMutationInTransaction[T any](
 	mutation idempotentMutation[T],
 ) (*idempotentResult[T], error) {
 	command := mutation.command
+	// Duplicate is this run's output; a retried transaction starts afresh.
+	if command.Batch != nil {
+		command.Batch.Duplicate = false
+	}
 	if err := lockIdempotentCommand(ctx, tx, command); err != nil {
 		return nil, err
 	}

@@ -27,7 +27,6 @@ import (
 	"github.com/sudosylabs/proctor/server/platform/executionhost"
 	"github.com/sudosylabs/proctor/server/plugin"
 	"github.com/sudosylabs/proctor/server/store"
-	"github.com/sudosylabs/proctor/server/store/retrylayer"
 	"github.com/sudosylabs/proctor/server/store/timerlayer"
 	"github.com/sudosylabs/proctor/server/webui"
 )
@@ -46,7 +45,6 @@ type TestingOverrides struct {
 	Hostname     string
 	Logger       *logging.Logger
 	Persistence  store.Store
-	StoreRetry   *retrylayer.Policy
 	StoreMetrics timerlayer.Recorder
 	// A nil MailMetrics keeps the production recorder.
 	MailMetrics mail.DeliveryRecorder

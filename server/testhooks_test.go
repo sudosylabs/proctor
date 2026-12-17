@@ -32,7 +32,6 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/platform"
 	"github.com/sudosylabs/proctor/server/store"
-	"github.com/sudosylabs/proctor/server/store/retrylayer"
 	"github.com/sudosylabs/proctor/server/store/timerlayer"
 )
 
@@ -560,21 +559,6 @@ func TestNewForTestingCanceledConstructionClosesOwnedOverrides(t *testing.T) {
 	require.True(t, mailer.closed.Load(), "canceled construction did not close every owned override")
 }
 
-func TestFailedStoreDecoratorLeavesInputOwnedByAcquisition(t *testing.T) {
-	t.Parallel()
-
-	overrides, persistence, cache, mailer := newHookOverrides(t)
-	overrides.StoreRetry = &retrylayer.Policy{}
-
-	runtime, err := server.NewForTesting(context.Background(), overrides)
-	require.Nil(t, runtime, "NewForTesting(invalid retry) runtime")
-	require.Error(t, err, "NewForTesting(invalid retry) error")
-	require.Contains(t, err.Error(), "construct store retry layer", "NewForTesting(invalid retry) error")
-	require.True(t, persistence.closed.Load(), "failed Store decorator did not release every owned override")
-	require.True(t, cache.closed.Load(), "failed Store decorator did not release every owned override")
-	require.True(t, mailer.closed.Load(), "failed Store decorator did not release every owned override")
-}
-
 func TestCanceledAcquisitionReleasesOverridesOnceInReverseOrder(t *testing.T) {
 	t.Parallel()
 
@@ -702,59 +686,17 @@ func TestAcquisitionPreservesPrimaryAndCleanupFailures(t *testing.T) {
 	cacheCleanupErr := errors.New("cache cleanup failed")
 	persistence.closeErr = storeCleanupErr
 	cache.closeErr = cacheCleanupErr
-	overrides.StoreRetry = &retrylayer.Policy{
-		MaxAttempts:    0,
-		InitialBackoff: time.Nanosecond,
-		MaxBackoff:     time.Nanosecond,
-		IsTransient:    func(error) bool { return false },
-	}
+	registrationErr := errors.New("register realtime handler failed")
+	overrides.Cluster = &hookCluster{registrationErr: map[cluster.Event]error{
+		cluster.Event("websocket.publish"): registrationErr,
+	}}
 
 	runtime, err := server.NewForTesting(context.Background(), overrides)
-	require.Nil(t, runtime, "NewForTesting(invalid retry) runtime")
-	require.Error(t, err, "NewForTesting(invalid retry) error")
-	require.Contains(t, err.Error(), "construct store retry layer", "NewForTesting(invalid retry) error")
-	for _, expected := range []error{storeCleanupErr, cacheCleanupErr} {
-		require.ErrorIs(t, err, expected, "NewForTesting(invalid retry) error")
+	require.Nil(t, runtime, "NewForTesting(failed registration) runtime")
+	for _, expected := range []error{registrationErr, storeCleanupErr, cacheCleanupErr} {
+		require.ErrorIs(t, err, expected, "NewForTesting(failed registration) error")
 	}
 	require.True(t, mailer.closed.Load(), "cleanup stopped before closing remaining owned resources")
-}
-
-func TestRootComposesTimerOutsideRetry(t *testing.T) {
-	t.Parallel()
-
-	overrides, persistence, _, _ := newHookOverrides(t)
-	transientErr := errors.New("serialization failure")
-	const transientFailuresBeforeSuccess int64 = 2
-	persistence.ping = func(attempt int64) error {
-		if attempt <= transientFailuresBeforeSuccess {
-			return transientErr
-		}
-		return nil
-	}
-	overrides.StoreRetry = &retrylayer.Policy{
-		MaxAttempts:    3,
-		InitialBackoff: time.Nanosecond,
-		MaxBackoff:     time.Nanosecond,
-		IsTransient:    func(err error) bool { return errors.Is(err, transientErr) },
-	}
-	var observations atomic.Int64
-	overrides.StoreMetrics = timerlayer.RecorderFunc(func(
-		operation timerlayer.Operation,
-		_ timerlayer.Outcome,
-		_ time.Duration,
-	) {
-		if operation.String() == "store.ping" {
-			observations.Add(1)
-		}
-	})
-
-	runtime, err := server.NewForTesting(context.Background(), overrides)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = runtime.Server.Close() })
-
-	attempts := persistence.pingAttempts.Load()
-	require.GreaterOrEqual(t, attempts, int64(3), "underlying Ping() attempts")
-	require.Equal(t, (attempts - transientFailuresBeforeSuccess), observations.Load(), "timer observations")
 }
 
 func TestNewForTestingServesTheProvidedBuildInfo(t *testing.T) {

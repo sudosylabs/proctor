@@ -27,17 +27,9 @@ import (
 	"github.com/sudosylabs/proctor/server/filecontent"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
-	"github.com/sudosylabs/proctor/server/store/retrylayer"
 	"github.com/sudosylabs/proctor/server/store/storetest"
 	"github.com/sudosylabs/proctor/server/store/timerlayer"
 )
-
-func newRetryConformanceStore(t *testing.T, sqlStore *SQLStore) store.Store {
-	t.Helper()
-	retriedStore, err := retrylayer.NewWithRecorder(sqlStore, retrylayer.DefaultPolicy(IsTransientError), nil)
-	require.NoError(t, err)
-	return storetest.Seeded{Store: retriedStore, Seeder: sqlStore}
-}
 
 func newTimerConformanceStore(t *testing.T, sqlStore *SQLStore) store.Store {
 	t.Helper()

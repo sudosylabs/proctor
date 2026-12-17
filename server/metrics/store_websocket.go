@@ -26,15 +26,6 @@ func (m *Module) newStoreAndWebSocketCollectors() {
 		},
 		[]string{"operation", "outcome"},
 	)
-	m.storeRetries = prometheus.NewCounterVec(
-		prometheus.CounterOpts{
-			Namespace: "proctor",
-			Subsystem: "store",
-			Name:      "retries_total",
-			Help:      "Aggregate authoritative-store retry decisions.",
-		},
-		[]string{"outcome"},
-	)
 	m.websocketConnections = prometheus.NewGauge(prometheus.GaugeOpts{
 		Namespace: "proctor",
 		Subsystem: "websocket",
@@ -115,11 +106,6 @@ func (m *Module) newStoreAndWebSocketCollectors() {
 }
 func (m *Module) Observe(operation timerlayer.Operation, result timerlayer.Outcome, duration time.Duration) {
 	m.storeDuration.WithLabelValues(operation.String(), string(result)).Observe(duration.Seconds())
-}
-func (m *Module) ObserveStoreRetry(result string) {
-	if m != nil {
-		m.storeRetries.WithLabelValues(result).Inc()
-	}
 }
 func (m *Module) WebSocketOpened(outcome string) {
 	m.websocketTransitions.WithLabelValues("open", outcome).Inc()

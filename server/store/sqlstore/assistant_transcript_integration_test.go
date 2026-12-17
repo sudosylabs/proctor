@@ -27,7 +27,7 @@ func TestAssistantTranscriptStore(t *testing.T) {
 		Name string
 		Wrap func(*testing.T, *SQLStore) store.Store
 	}{
-		{"SQL", func(_ *testing.T, s *SQLStore) store.Store { return s }}, {"Retry", newRetryConformanceStore}, {"Timer", newTimerConformanceStore},
+		{"SQL", func(_ *testing.T, s *SQLStore) store.Store { return s }}, {"Timer", newTimerConformanceStore},
 	} {
 		t.Run(test.Name, func(t *testing.T) {
 			resetPristineTestStore(t, persistence)

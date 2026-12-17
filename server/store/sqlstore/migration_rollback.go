@@ -81,7 +81,9 @@ func (m *Migrator) Down(ctx context.Context, steps int) (_ int, resultErr error)
 	}
 	defer func() { resultErr = errors.Join(resultErr, fence.Close()) }()
 
-	return runSQLTransaction(ctx, fence.GetMaster().Begin, "migration rollback fence", func(
+	// The body reverts migrations through Morph's own connection, which a
+	// rolled-back fence does not undo, so it must never run twice.
+	return runSQLTransactionOnce(ctx, fence.GetMaster().Begin, "migration rollback fence", func(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (int, error) {

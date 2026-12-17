@@ -550,48 +550,54 @@ func TestDesktopAuthorizationAuthenticationPathSharing(t *testing.T, ss store.St
 	require.NoError(t, err)
 	binding := bindDesktopAuthorization(t, ctx, ss.BrowserAuthentication(), handle, proof, state)
 
-	// A writer in flight holds every step of a sign-in.
-	authentication := &store.DesktopAuthorizationAuthentication{
-		BindingHash: model.HashToken(binding), UserID: user.ID, AuthenticationMethod: "password",
-		PasswordProof:          testPasswordProof(t, ctx, ss, user.ID),
-		AuthenticationStrength: model.AuthenticationSingleFactor, AuthenticatedAt: DatabaseNow(t, ss),
-		Capabilities: capabilities,
+	// A writer in flight holds up every step of a sign-in.
+	waitsForWriter := func(step string, run func() error) {
+		t.Helper()
+		writerPID, releaseWriter := probe.HoldExclusive(t, ctx)
+		done := make(chan error, 1)
+		go func() { done <- run() }()
+		waitCtx, cancelWait := context.WithTimeout(ctx, 10*time.Second)
+		probe.WaitForBlocked(t, waitCtx, writerPID, 1)
+		cancelWait()
+		releaseWriter()
+		require.NoError(t, <-done, "%s after the writer released the lock", step)
 	}
-	writerPID, releaseWriter := probe.HoldExclusive(t, ctx)
-	authenticated := make(chan error, 1)
-	go func() {
-		result, authenticateErr := ss.BrowserAuthentication().AuthenticateDesktopAuthorization(ctx, authentication)
+	waitsForWriter("AuthenticateDesktopAuthorization()", func() error {
+		result, authenticateErr := ss.BrowserAuthentication().AuthenticateDesktopAuthorization(ctx, &store.DesktopAuthorizationAuthentication{
+			BindingHash: model.HashToken(binding), UserID: user.ID, AuthenticationMethod: "password",
+			PasswordProof:          testPasswordProof(t, ctx, ss, user.ID),
+			AuthenticationStrength: model.AuthenticationSingleFactor, AuthenticatedAt: DatabaseNow(t, ss),
+			Capabilities: capabilities,
+		})
 		if authenticateErr == nil && (result == nil || result.Denied) {
 			authenticateErr = errors.New("sign-in was denied")
 		}
-		authenticated <- authenticateErr
-	}()
-	waitCtx, cancelWait := context.WithTimeout(ctx, 10*time.Second)
-	probe.WaitForBlocked(t, waitCtx, writerPID, 1)
-	cancelWait()
-	releaseWriter()
-	require.NoError(t, <-authenticated, "AuthenticateDesktopAuthorization() after the writer released the lock")
+		return authenticateErr
+	})
+	firstCode := model.NewCredentialToken()
+	firstIssueAudit := saveDesktopAuthorizationAudit(t, ctx, ss, institution.ID, user.ID, "issue-behind-a-writer")
+	firstIssueAt := DatabaseNow(t, ss)
+	waitsForWriter("IssueCode()", func() error {
+		_, issueErr := ss.BrowserAuthentication().IssueCode(ctx, &store.DesktopAuthorizationCodeIssue{
+			BindingHash: model.HashToken(binding), StateHash: model.HashToken(state),
+			CodeHash: model.HashToken(firstCode), ExpectedUserID: user.ID, CodeLifetime: 45 * time.Second,
+			Capabilities: capabilities, AuditEventID: firstIssueAudit.ID, AuditAt: firstIssueAt,
+		})
+		return issueErr
+	})
+	firstExchangeAudit := saveDesktopAuthorizationAudit(t, ctx, ss, institution.ID, user.ID, "exchange-behind-a-writer")
+	firstExchange := desktopAuthorizationExchange(DatabaseNow(t, ss), firstCode, state, verifier, firstExchangeAudit)
+	waitsForWriter("Exchange()", func() error {
+		_, exchangeErr := ss.BrowserAuthentication().Exchange(ctx, firstExchange)
+		return exchangeErr
+	})
 
 	// Another sign-in holding the lock shared holds up none of the steps.
 	releaseOther := probe.HoldShared(t, ctx)
 	defer releaseOther()
 	stepCtx, cancelSteps := context.WithTimeout(ctx, 10*time.Second)
 	defer cancelSteps()
-	code := model.NewCredentialToken()
-	issueAudit := saveDesktopAuthorizationAudit(t, ctx, ss, institution.ID, user.ID, "issue-beside-another-sign-in")
-	_, err = ss.BrowserAuthentication().IssueCode(stepCtx, &store.DesktopAuthorizationCodeIssue{
-		BindingHash: model.HashToken(binding), StateHash: model.HashToken(state),
-		CodeHash: model.HashToken(code), ExpectedUserID: user.ID, CodeLifetime: 45 * time.Second,
-		Capabilities: capabilities, AuditEventID: issueAudit.ID, AuditAt: DatabaseNow(t, ss),
-	})
-	require.NoError(t, err, "IssueCode() beside another sign-in")
-	exchangeAudit := saveDesktopAuthorizationAudit(t, ctx, ss, institution.ID, user.ID, "exchange-beside-another-sign-in")
-	exchanged, err := ss.BrowserAuthentication().Exchange(stepCtx,
-		desktopAuthorizationExchange(DatabaseNow(t, ss), code, state, verifier, exchangeAudit))
-	require.NoError(t, err, "Exchange() beside another sign-in")
-	require.NotNil(t, exchanged.Session, "Exchange() beside another sign-in")
-
-	second, secondHandle, secondProof, secondState, _ := newDesktopAuthorizationTransaction(institution.ID)
+	second, secondHandle, secondProof, secondState, secondVerifier := newDesktopAuthorizationTransaction(institution.ID)
 	_, err = ss.BrowserAuthentication().CreateDesktopAuthorization(ctx, second)
 	require.NoError(t, err)
 	secondBinding := bindDesktopAuthorization(t, ctx, ss.BrowserAuthentication(), secondHandle, secondProof, secondState)
@@ -603,4 +609,17 @@ func TestDesktopAuthorizationAuthenticationPathSharing(t *testing.T, ss store.St
 	})
 	require.NoError(t, err, "AuthenticateDesktopAuthorization() beside another sign-in")
 	require.False(t, result.Denied, "AuthenticateDesktopAuthorization() beside another sign-in")
+	code := model.NewCredentialToken()
+	issueAudit := saveDesktopAuthorizationAudit(t, ctx, ss, institution.ID, user.ID, "issue-beside-another-sign-in")
+	_, err = ss.BrowserAuthentication().IssueCode(stepCtx, &store.DesktopAuthorizationCodeIssue{
+		BindingHash: model.HashToken(secondBinding), StateHash: model.HashToken(secondState),
+		CodeHash: model.HashToken(code), ExpectedUserID: user.ID, CodeLifetime: 45 * time.Second,
+		Capabilities: capabilities, AuditEventID: issueAudit.ID, AuditAt: DatabaseNow(t, ss),
+	})
+	require.NoError(t, err, "IssueCode() beside another sign-in")
+	exchangeAudit := saveDesktopAuthorizationAudit(t, ctx, ss, institution.ID, user.ID, "exchange-beside-another-sign-in")
+	exchanged, err := ss.BrowserAuthentication().Exchange(stepCtx,
+		desktopAuthorizationExchange(DatabaseNow(t, ss), code, secondState, secondVerifier, exchangeAudit))
+	require.NoError(t, err, "Exchange() beside another sign-in")
+	require.NotNil(t, exchanged.Session, "Exchange() beside another sign-in")
 }

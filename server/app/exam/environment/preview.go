@@ -10,6 +10,7 @@ package environment
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -277,16 +278,20 @@ func (c *PreviewConn) recordUsage() {
 	}
 }
 
-// Check ends the stream if live access or the original running grant is gone.
+// Check reports ErrAccessEnded once the candidate's access or the running grant
+// the stream was opened on is gone. Other errors mean neither could be judged.
 func (c *PreviewConn) Check(ctx context.Context) error {
 	access := c.previews.deps.Access
-	if _, err := access.verify(ctx, c.inv, c.access); err != nil {
-		return ErrTerminalAccessEnded
+	if err := access.recheck(ctx, c.inv, c.access); err != nil {
+		return err
 	}
 	row, err := access.environment(ctx, c.at.row.AttemptID)
-	if err != nil || row.Desired != model.AttemptEnvironmentDesiredRunning || row.State != model.AttemptEnvironmentRunning ||
+	if err != nil {
+		return fmt.Errorf("read the attempt environment: %w", err)
+	}
+	if row.Desired != model.AttemptEnvironmentDesiredRunning || row.State != model.AttemptEnvironmentRunning ||
 		row.GrantID != c.at.row.GrantID || row.Epoch != c.at.row.Epoch || row.Generation != c.at.row.Generation {
-		return ErrTerminalAccessEnded
+		return ErrAccessEnded
 	}
 	return nil
 }

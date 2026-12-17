@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -66,6 +67,21 @@ func NewAccess(environments store.AttemptEnvironmentStore, hosts Hosts, candidat
 
 func (a *Access) verify(ctx context.Context, inv invocation.Invocation, access CandidateAccess) (CandidateAttempt, error) {
 	return a.candidates.VerifyCandidate(ctx, inv, access)
+}
+
+// ErrAccessEnded reports that a connection to the machine may not go on: the
+// attempt is sealed, the participation ended, or the machine is another's.
+var ErrAccessEnded = errors.New("environment access ended")
+
+// recheck verifies the access a connection was opened with. Only a refusal is
+// ErrAccessEnded. Any other error means that access could not be judged, which
+// says nothing about whether the candidate still has it.
+func (a *Access) recheck(ctx context.Context, inv invocation.Invocation, access CandidateAccess) error {
+	_, err := a.verify(ctx, inv, access)
+	if err != nil && !apperror.Is(err, "exam.attempt.unavailable") {
+		return ErrAccessEnded
+	}
+	return err
 }
 
 func (a *Access) environment(ctx context.Context, id model.ExamAttemptID) (*model.AttemptEnvironment, error) {

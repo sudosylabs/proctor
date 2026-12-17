@@ -80,7 +80,7 @@ func servePreview(ctx context.Context, socket BinarySocket, conn previewStream, 
 			serverEOF = nil
 		case <-check.C:
 			if err := conn.Check(ctx); err != nil {
-				return websocket.BinarySocketAccessEnded
+				return accessCheckFailure(ctx, err)
 			}
 		case <-idle.C:
 			remaining := idleTimeout - (time.Since(start) - time.Duration(activity.Load()))

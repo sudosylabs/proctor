@@ -68,9 +68,14 @@ func (s *previewEnvironmentStore) AddPreviewUsage(_ context.Context, usage *stor
 type previewCandidate struct {
 	access  environment.CandidateAccess
 	revoked atomic.Bool
+	// unknown has the access check fail without an answer.
+	unknown atomic.Bool
 }
 
 func (c *previewCandidate) VerifyCandidate(_ context.Context, _ invocation.Invocation, access environment.CandidateAccess) (environment.CandidateAttempt, error) {
+	if c.unknown.Load() {
+		return environment.CandidateAttempt{}, apperror.New("exam.attempt.unavailable")
+	}
 	if c.revoked.Load() || c.access != access {
 		return environment.CandidateAttempt{}, apperror.New("resource.not_found")
 	}
@@ -148,9 +153,10 @@ func newMeteredPreviewFixture(t *testing.T, listener *net.TCPListener, usageFlus
 	require.NoError(t, err)
 	require.NoError(t, host.RegisterPortListener(env, listener, "terminal:1"))
 	environments := &previewEnvironmentStore{usage: make(chan previewUsageCall, environment.MaxPreviewConnections+1), row: model.AttemptEnvironment{
-		AttemptID: candidate.access.AttemptID, Host: "alpha", GrantID: string(env.ID()), Epoch: env.Epoch(), Image: string(spec.Image),
-		Network: model.EnvironmentNetworkNone, ControlFence: 1, Generation: 1,
-		Desired: model.AttemptEnvironmentDesiredRunning, State: model.AttemptEnvironmentRunning,
+		AttemptID: candidate.access.AttemptID, Image: string(spec.Image), Network: model.EnvironmentNetworkNone, Generation: 1,
+		Desired: model.AttemptEnvironmentDesiredRunning,
+		AttemptEnvironmentProgress: model.AttemptEnvironmentProgress{State: model.AttemptEnvironmentRunning,
+			Host: "alpha", GrantID: string(env.ID()), Epoch: env.Epoch(), ControlFence: 1},
 		Preview: model.PreviewPolicy{Enabled: true, Ports: []model.PortRange{{From: closedPort, To: closedPort}, {From: port, To: port}}},
 	}}
 	access, err := environment.NewAccess(environments, hosts, candidate)
@@ -260,6 +266,16 @@ func TestCandidatePreviewLimitsConnectionsAndEndsOnRevokedAccess(t *testing.T) {
 	var closed *gorilla.CloseError
 	require.ErrorAs(t, err, &closed)
 	require.Equal(t, websocket.CloseBinaryAccessEnded, closed.Code)
+}
+
+// Failing to look is not a refusal: the client may connect again.
+func TestCandidatePreviewFailsWhenAccessCannotBeChecked(t *testing.T) {
+	t.Parallel()
+	fixture := newPreviewFixture(t, false)
+	conn := fixture.dial(t)
+	fixture.candidate.unknown.Store(true)
+	_, _, err := conn.ReadMessage()
+	require.True(t, gorilla.IsCloseError(err, gorilla.CloseInternalServerErr), "%v", err)
 }
 
 func TestCandidatePreviewPropagatesHalfClose(t *testing.T) {

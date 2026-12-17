@@ -249,9 +249,9 @@ func TestTerminalsOverAnExecutionHost(t *testing.T) {
 	candidates.refuseWith("exam.attempt.unavailable")
 	require.True(t, apperror.Is(reattached.Check(ctx), "exam.attempt.unavailable"))
 	candidates.refuseWith("exam.attempt.invalid")
-	require.ErrorIs(t, reattached.Check(ctx), environment.ErrTerminalAccessEnded)
+	require.ErrorIs(t, reattached.Check(ctx), environment.ErrAccessEnded)
 	_, err = reattached.Write(ctx, uint64(len(line)), []byte("blocked"))
-	require.ErrorIs(t, err, environment.ErrTerminalAccessEnded)
+	require.ErrorIs(t, err, environment.ErrAccessEnded)
 
 	candidates.refuseWith("")
 	require.NoError(t, reattached.Check(ctx))
@@ -267,7 +267,7 @@ func TestTerminalsOverAnExecutionHost(t *testing.T) {
 	r.environments.desire(model.AttemptEnvironmentDesiredEnded)
 	r.poke()
 	require.Eventually(t, func() bool {
-		return errors.Is(reattached.Check(ctx), environment.ErrTerminalAccessEnded)
+		return errors.Is(reattached.Check(ctx), environment.ErrAccessEnded)
 	}, eventually, tick)
 }
 
@@ -490,7 +490,7 @@ func TestTerminalInputRechecksAccessAtMostOncePerSecond(t *testing.T) {
 	candidates.refuseWith("exam.attempt.invalid")
 	advance(time.Second)
 	_, err = session.Write(ctx, offset, []byte("c"))
-	require.ErrorIs(t, err, environment.ErrTerminalAccessEnded, "input stops within a second of access ending")
-	require.ErrorIs(t, session.Resize(ctx, environment.Window{Cols: 90, Rows: 30}), environment.ErrTerminalAccessEnded,
+	require.ErrorIs(t, err, environment.ErrAccessEnded, "input stops within a second of access ending")
+	require.ErrorIs(t, session.Resize(ctx, environment.Window{Cols: 90, Rows: 30}), environment.ErrAccessEnded,
 		"a failed check is not remembered as a pass")
 }

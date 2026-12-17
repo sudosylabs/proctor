@@ -91,7 +91,7 @@ paths:
         UTF-8 error code. Each direction can close independently. When the guest resets a connection,
         Proctor sends `exam.attempt.preview_connection_ended` and closes that WebSocket normally.
 
-        Proctor rechecks access every 15 seconds. Close code 4003 indicates lost access, a freeze or a seal.
+        Proctor rechecks access every 15 seconds. Close code 4003 indicates lost access, a freeze or a seal; 1011 indicates a server failure, such as access that could not be checked, and the client may connect again.
         A connection closes after 10 minutes without bytes in either direction. The local limit is 32
         connections per Attempt. Candidate content travels only in binary frames.
       x-proctor-auth: session_required

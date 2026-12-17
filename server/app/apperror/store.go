@@ -186,16 +186,19 @@ func Conflicts(entity string, codes map[string]Code) []StoreRule {
 
 // AdministrationStoreTable is the table for academic and account
 // administration: absence is the concealed resource.not_found, references
-// and rejected values are invalid, anything else is administration.unavailable,
-// and every failure names the resource.
+// and rejected values are invalid, authority that ended before the store's
+// recheck is authorization.denied (or authentication.token_invalid when only the
+// credential did), anything else is administration.unavailable, and every
+// failure names the resource.
 func AdministrationStoreTable(resource string, conflict, invalid Code, constraints map[string]Code) StoreTable {
 	return StoreTable{
-		Constraints: constraints,
-		NotFound:    "resource.not_found",
-		Conflict:    conflict,
-		Reference:   invalid,
-		Invalid:     invalid,
-		Unavailable: "administration.unavailable",
-		Fields:      map[string]string{"resource": resource},
+		Constraints:   constraints,
+		AuthorityLost: "authorization.denied",
+		NotFound:      "resource.not_found",
+		Conflict:      conflict,
+		Reference:     invalid,
+		Invalid:       invalid,
+		Unavailable:   "administration.unavailable",
+		Fields:        map[string]string{"resource": resource},
 	}
 }

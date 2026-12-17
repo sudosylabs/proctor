@@ -106,3 +106,14 @@ func TestAdministrationStoreTableNamesTheResource(t *testing.T) {
 		require.Equal(t, "class", got.Fields()["resource"], "Translate")
 	}
 }
+
+// A store that proves the caller's authority again reports its loss as a
+// conflict on "authorization"; administration answers it as a denial, or as
+// a spent credential the client can refresh and retry with.
+func TestAdministrationStoreTableAnswersLostAuthority(t *testing.T) {
+	t.Parallel()
+	table := apperror.AdministrationStoreTable("role_binding", "role_binding.conflict", "role_binding.invalid", nil)
+	require.True(t, apperror.Is(table.Translate(store.NewErrConflict("authorization", "authority", nil)), "authorization.denied"))
+	require.True(t, apperror.Is(table.Translate(store.NewErrConflict("authorization", "credential", nil)), "authentication.token_invalid"))
+	require.True(t, apperror.Is(table.Translate(store.NewErrConflict("role_binding", "other", nil)), "role_binding.conflict"))
+}

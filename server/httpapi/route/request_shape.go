@@ -33,11 +33,13 @@ import (
 //     json.RawMessage, whose handler sees the null;
 //   - member names match their tags exactly.
 //
-// A type with its own UnmarshalJSON owns its shape; the check stops there.
-// Optional and the policy documents check their contents by decoding them
-// through DecodeJSONObject, which applies these rules again, with paths
-// relative to the member. The check decodes such a member itself to report
-// those errors under the member's path.
+// A type with its own UnmarshalJSON owns its contents: the walk still checks
+// its syntax and duplicates, and refuses null unless the type allows it, but
+// applies no member rules inside it. Optional and the policy documents check
+// their contents by decoding them through DecodeJSONObject, which applies
+// these rules again, with paths relative to the member. The walk decodes such
+// a member itself to report those errors under the member's path, so an owned
+// member is read more than once: the walk is one pass over everything else.
 
 // MemberError names the member a request body got wrong.
 type MemberError struct {
@@ -198,6 +200,9 @@ func checkOwnedShape(value []byte, goType reflect.Type, path string) error {
 	}
 	if member.Path == "" {
 		return &MemberError{Path: path, Problem: member.Problem}
+	}
+	if strings.HasPrefix(member.Path, "[]") {
+		return &MemberError{Path: path + member.Path, Problem: member.Problem}
 	}
 	return &MemberError{Path: path + "." + member.Path, Problem: member.Problem}
 }

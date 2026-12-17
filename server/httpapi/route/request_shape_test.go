@@ -140,3 +140,20 @@ func TestDecodeJSONObjectRefusesADuplicateInsideAnOwnedValue(t *testing.T) {
 		})
 	}
 }
+
+// A list member reports its elements' paths the same way whether or not it
+// is wrapped in Optional, so a client matching on the field sees one form.
+func TestDecodeJSONObjectNamesListElementsAlikeInsideOptional(t *testing.T) {
+	t.Parallel()
+	var plain struct {
+		Notes []shapeNote `json:"notes"`
+	}
+	var optional struct {
+		Notes Optional[[]shapeNote] `json:"notes"`
+	}
+	for name, target := range map[string]any{"plain": &plain, "optional": &optional} {
+		var member *MemberError
+		require.ErrorAs(t, DecodeJSONObject([]byte(`{"notes":[{}]}`), target), &member, name)
+		require.Equal(t, "notes[].text", member.Path, name)
+	}
+}

@@ -69,7 +69,6 @@ func TestExamStarterWorkspaceNoOps(t *testing.T, ss store.Store) {
 		require.False(t, moved.Replayed)
 		require.Equal(t, int64(3), moved.DraftRevision)
 		require.Equal(t, before.entries[fileID], *moved.Entry, "the receipt shows the entry as it was")
-		require.Zero(t, moved.ReclaimableObject)
 		require.Equal(t, before, starterWorkspaceSnapshot(t, ctx, ss, examID, creator.ID), "the draft or an entry changed")
 		requireNoOpAudit(t, ctx, ss, input.AuditEventID, map[string]any{
 			"exam_id": examID.String(), "entry_id": fileID.String(), "operation": "entry_moved", "draft_revision": float64(3), "no_op": true})

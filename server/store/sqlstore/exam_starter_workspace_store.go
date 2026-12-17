@@ -268,15 +268,14 @@ func (s SQLExamStarterWorkspaceStore) RemoveEntry(
 // it left (none for a batch of moves), that entry's object, and what the audit
 // records about it. unchanged is set only when the workspace already held
 // what the command asked for; leaving it out moves the draft, so a forgotten
-// field errs toward a fence that moved. reclaimable names an object the
-// change stopped using.
+// field errs toward a fence that moved. A change marks any object it stops
+// using reclaimable itself.
 type starterWorkspaceChange struct {
-	entry       *model.StarterWorkspaceEntry
-	object      *model.StarterWorkspaceObject
-	operation   string
-	audit       map[string]any
-	reclaimable model.StarterWorkspaceObjectID
-	unchanged   bool
+	entry     *model.StarterWorkspaceEntry
+	object    *model.StarterWorkspaceObject
+	operation string
+	audit     map[string]any
+	unchanged bool
 }
 
 // changeEntry runs a command on one entry; see changeWorkspace.
@@ -356,9 +355,6 @@ func (s SQLExamStarterWorkspaceStore) changeWorkspace(
 		}
 
 		result := &store.ExamStarterWorkspaceMutationResult{Entry: done.entry, Object: done.object, Changed: !done.unchanged}
-		if result.Changed {
-			result.ReclaimableObject = done.reclaimable
-		}
 		audit := map[string]any{"operation": done.operation}
 		if done.entry != nil {
 			audit["entry_id"] = done.entry.ID.String()
@@ -918,7 +914,7 @@ func replaceStarterWorkspaceFile(
 	item.Entry.CurrentObjectID = object.ID
 	item.Entry.UpdatedAt = at
 	item.Entry.UpdatedByUserID = input.Authority.UserID()
-	return &starterWorkspaceChange{entry: &item.Entry, object: object, operation: "file_replaced", reclaimable: item.Object.ID}, nil
+	return &starterWorkspaceChange{entry: &item.Entry, object: object, operation: "file_replaced"}, nil
 }
 
 // restoreStarterWorkspaceFile makes the object a revision froze for the entry
@@ -1027,7 +1023,7 @@ func restoreStarterWorkspaceFile(
 	item.Entry.CurrentObjectID = object.ID
 	item.Entry.UpdatedAt = at
 	item.Entry.UpdatedByUserID = input.Authority.UserID()
-	return &starterWorkspaceChange{entry: &item.Entry, object: object, operation: "file_restored", reclaimable: item.Object.ID}, nil
+	return &starterWorkspaceChange{entry: &item.Entry, object: object, operation: "file_restored"}, nil
 }
 
 func removeStarterWorkspaceEntry(
@@ -1124,9 +1120,7 @@ func removeStarterWorkspaceEntry(
 		}
 	}
 
-	reclaimID := model.StarterWorkspaceObjectID("")
 	if item.Object != nil {
-		reclaimID = item.Object.ID
 		if _, err = tx.Exec(
 			ctx,
 			`UPDATE exam_starter_workspace_objects
@@ -1135,7 +1129,7 @@ func removeStarterWorkspaceEntry(
 				AND state = 'current'`,
 			at,
 			at.Add(model.StarterWorkspaceReclaimSafetyWindow),
-			reclaimID.String(),
+			item.Object.ID.String(),
 		); err != nil {
 			return nil, fmt.Errorf("retire removed Starter Workspace object: %w", err)
 		}
@@ -1144,7 +1138,7 @@ func removeStarterWorkspaceEntry(
 	item.Entry.ArchivedAt = model.OptionalTimeFrom(at)
 	item.Entry.UpdatedAt = at
 	item.Entry.UpdatedByUserID = input.Authority.UserID()
-	return &starterWorkspaceChange{entry: &item.Entry, object: item.Object, operation: "entry_removed", reclaimable: reclaimID}, nil
+	return &starterWorkspaceChange{entry: &item.Entry, object: item.Object, operation: "entry_removed"}, nil
 }
 
 func ensureStarterWorkspaceCapacity(
@@ -1630,11 +1624,15 @@ var _ store.ExamStarterWorkspaceStore = (*SQLExamStarterWorkspaceStore)(nil)
 // workspace command. A batch of moves leaves no single entry, so it records
 // only the revision and whether anything changed.
 type starterWorkspaceMutationOutcome struct {
-	Entry             *starterWorkspaceEntryDocument  `json:"entry,omitempty"`
-	Object            *starterWorkspaceObjectDocument `json:"object,omitempty"`
-	DraftRevision     int64                           `json:"draft_revision"`
-	ReclaimableObject model.StarterWorkspaceObjectID  `json:"reclaimable_object,omitempty"`
-	Changed           bool                            `json:"changed"`
+	Entry         *starterWorkspaceEntryDocument  `json:"entry,omitempty"`
+	Object        *starterWorkspaceObjectDocument `json:"object,omitempty"`
+	DraftRevision int64                           `json:"draft_revision"`
+	// ReclaimableObject is read and never written. Outcomes recorded before
+	// the result stopped naming the content a command retired carry it, and
+	// the outcome decoder refuses an unknown member; scheduled cleanup ends
+	// those outcomes, after which the member can go.
+	ReclaimableObject model.StarterWorkspaceObjectID `json:"reclaimable_object,omitempty"`
+	Changed           bool                           `json:"changed"`
 }
 
 func (starterWorkspaceMutationOutcome) outcomeDocument() {}
@@ -1669,7 +1667,7 @@ type starterWorkspaceObjectDocument struct {
 }
 
 func newStarterWorkspaceMutationOutcome(value *store.ExamStarterWorkspaceMutationResult) starterWorkspaceMutationOutcome {
-	outcome := starterWorkspaceMutationOutcome{DraftRevision: value.DraftRevision, ReclaimableObject: value.ReclaimableObject, Changed: value.Changed}
+	outcome := starterWorkspaceMutationOutcome{DraftRevision: value.DraftRevision, Changed: value.Changed}
 	if entry := value.Entry; entry != nil {
 		outcome.Entry = &starterWorkspaceEntryDocument{
 			ID:              entry.ID,
@@ -1707,7 +1705,7 @@ func newStarterWorkspaceMutationOutcome(value *store.ExamStarterWorkspaceMutatio
 }
 
 func (o starterWorkspaceMutationOutcome) result() *store.ExamStarterWorkspaceMutationResult {
-	value := &store.ExamStarterWorkspaceMutationResult{DraftRevision: o.DraftRevision, ReclaimableObject: o.ReclaimableObject, Changed: o.Changed}
+	value := &store.ExamStarterWorkspaceMutationResult{DraftRevision: o.DraftRevision, Changed: o.Changed}
 	if entry := o.Entry; entry != nil {
 		value.Entry = &model.StarterWorkspaceEntry{
 			ID:              entry.ID,

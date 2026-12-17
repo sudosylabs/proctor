@@ -45,14 +45,14 @@ type ExamStarterWorkspaceMutation struct {
 
 // ExamStarterWorkspaceMutationResult is the entry as the command left it.
 // Changed is false when the workspace already was as submitted, and then the
-// draft has not moved. ReclaimableObject is the content the command replaced.
+// draft has not moved. Content the command stopped using is marked
+// reclaimable inside the command; the result does not name it.
 type ExamStarterWorkspaceMutationResult struct {
-	Entry             *model.StarterWorkspaceEntry
-	Object            *model.StarterWorkspaceObject
-	DraftRevision     int64
-	ReclaimableObject model.StarterWorkspaceObjectID
-	Changed           bool
-	Replayed          bool
+	Entry         *model.StarterWorkspaceEntry
+	Object        *model.StarterWorkspaceObject
+	DraftRevision int64
+	Changed       bool
+	Replayed      bool
 }
 
 // ExamStarterWorkspaceStore persists a draft's starter workspace tree.

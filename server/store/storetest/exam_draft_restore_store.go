@@ -99,7 +99,6 @@ func TestExamDraftRestoreStore(t *testing.T, ss store.Store) {
 	require.Equal(t, frozenObject.ID, restoredFile.Object.ID)
 	require.Equal(t, model.StarterWorkspaceObjectCurrent, restoredFile.Object.State)
 	require.Equal(t, frozenObject.ContentVersion, restoredFile.Object.ContentVersion)
-	require.Equal(t, replaced.Object.ID, restoredFile.ReclaimableObject)
 	require.Equal(t, editor.ID, restoredFile.Entry.UpdatedByUserID)
 	stored, err := ss.ExamStarterWorkspace().GetFile(ctx, examID, fileID)
 	require.NoError(t, err)
@@ -130,4 +129,5 @@ func TestExamDraftRestoreStore(t *testing.T, ss store.Store) {
 	authoring, err := ss.ExamAuthoring().Get(ctx, examID, creator.ID)
 	require.NoError(t, err)
 	require.Equal(t, int64(11), authoring.Draft.Revision, "no refusal advanced the draft")
+	requireStarterWorkspaceObjectsReclaimed(t, ctx, ss, "restore-reclaim", replaced.Object.ID)
 }

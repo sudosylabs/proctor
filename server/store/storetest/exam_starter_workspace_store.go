@@ -107,7 +107,6 @@ func TestExamStarterWorkspaceStore(t *testing.T, ss store.Store, probes ...Start
 	require.Equal(t, creator.ID, replaced.Entry.UpdatedByUserID, "replacing content names its editor")
 	require.NotNil(t, replaced.Object)
 	require.NotEqual(t, oldObjectID, replaced.Object.ID)
-	require.Equal(t, oldObjectID, replaced.ReclaimableObject)
 	replacementReplay := reserveStarterWorkspaceObject(t, ctx, ss, examID, creator.ID, unit.ID, 5, fileID, "", at.Add(6*time.Second+time.Millisecond), 5)
 	replacementReplay.ExpectedContentVersion = fileResult.Object.ContentVersion
 	replayedReplacement, err := ss.ExamStarterWorkspace().ReplaceFile(ctx, replacementReplay, examCommand(creator.ID, "exam.starter_workspace.file.replace", "workspace-replace", "workspace-replace-command"))
@@ -163,7 +162,6 @@ func TestExamStarterWorkspaceStore(t *testing.T, ss store.Store, probes ...Start
 	require.NoError(t, err)
 	require.Equal(t, int64(8), removed.DraftRevision)
 	require.True(t, removed.Entry.ArchivedAt.Valid)
-	require.Equal(t, raceWinner.Object.ID, removed.ReclaimableObject)
 	for index, entryID := range []model.StarterWorkspaceEntryID{subdirectoryID, directoryID} {
 		revision := int64(8 + index)
 		remove := starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, revision, entryID, "")
@@ -227,6 +225,25 @@ func TestExamStarterWorkspaceStore(t *testing.T, ss store.Store, probes ...Start
 	require.NoError(t, err)
 	require.Empty(t, claimed)
 	testStarterWorkspaceRecursiveRemoval(t, ss, probes...)
+	requireStarterWorkspaceObjectsReclaimed(t, ctx, ss, "workspace-reclaim", oldObjectID, raceWinner.Object.ID)
+}
+
+// requireStarterWorkspaceObjectsReclaimed proves the commands marked the
+// objects they stopped using reclaimable: once the safety window has passed,
+// cleanup claims each of them. The claims are released again.
+func requireStarterWorkspaceObjectsReclaimed(t *testing.T, ctx context.Context, ss store.Store, token string, objects ...model.StarterWorkspaceObjectID) {
+	t.Helper()
+	AdvanceClockPast(t, ss, DatabaseNow(t, ss).Add(model.StarterWorkspaceReclaimSafetyWindow))
+	claimed, err := ss.ExamStarterWorkspace().ClaimObjectsForCleanup(ctx, &store.StarterWorkspaceCleanupClaim{Limit: 100, ClaimToken: token})
+	require.NoError(t, err)
+	found := make(map[model.StarterWorkspaceObjectID]bool, len(claimed))
+	for _, object := range claimed {
+		found[object.ID] = true
+		require.NoError(t, ss.ExamStarterWorkspace().ReleaseObjectCleanup(ctx, &store.StarterWorkspaceCleanupRelease{ObjectID: object.ID, ClaimToken: token}))
+	}
+	for _, id := range objects {
+		require.True(t, found[id], "object %s the command stopped using is not reclaimed", id)
+	}
 }
 
 func starterWorkspaceMutation(t *testing.T, ctx context.Context, ss store.Store, examID model.ExamID, actorID model.UserID,

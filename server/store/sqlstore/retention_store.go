@@ -149,8 +149,9 @@ func validRetentionMutation(input store.RetentionMutation, command *store.Comman
 		command.Batch == nil
 }
 
-// Current assurance comes from the locked session, not the request's earlier
-// Principal snapshot. Time is read after all potentially waiting row locks.
+// lockRetentionAuthority locks the retention policy and what lets the caller act
+// on it. Changing or cleaning up also takes a system administrator whose own
+// session signed in strongly and recently.
 func lockRetentionAuthority(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -160,7 +161,8 @@ func lockRetentionAuthority(
 	if err := lockSystemAdministratorAuthenticationPaths(ctx, tx); err != nil {
 		return nil, time.Time{}, err
 	}
-	if _, err := requireCurrentPrincipalCredential(ctx, tx, input.Principal); err != nil {
+	authority, err := lockAuthority(ctx, tx, input.Principal)
+	if err != nil {
 		return nil, time.Time{}, err
 	}
 
@@ -176,8 +178,7 @@ func lockRetentionAuthority(
 	if err != nil {
 		return nil, time.Time{}, err
 	}
-
-	if err = requirePrincipalActionAtScope(
+	if err = authority.lockAction(
 		ctx,
 		tx,
 		input.Principal,
@@ -189,62 +190,10 @@ func lockRetentionAuthority(
 	); err != nil {
 		return nil, time.Time{}, err
 	}
-
-	at, err = databaseWallTime(ctx, tx)
-	if err != nil {
+	if at, err = authority.requireNow(ctx, tx); err != nil {
 		return nil, time.Time{}, err
 	}
-
 	at = model.TimeUTC(at)
-	if err = requirePrincipalActionAtScope(
-		ctx,
-		tx,
-		input.Principal,
-		action,
-		model.RoleScopeInstitution,
-		policy.InstitutionID.String(),
-		at,
-		false,
-	); err != nil {
-		return nil, time.Time{}, err
-	}
-
-	var active bool
-	err = tx.Get(
-		ctx,
-		&active,
-		`SELECT true
-		FROM sessions s
-		JOIN session_credentials c ON c.session_id = s.id
-		WHERE s.id = ?
-			AND s.user_id = ?
-			AND c.id = ?
-			AND c.kind = 'access'
-			AND s.archived_at IS NULL
-			AND s.revoked_at IS NULL
-			AND c.archived_at IS NULL
-			AND c.revoked_at IS NULL
-			AND s.expires_at > ?
-			AND s.idle_expires_at > ?
-			AND c.expires_at > ?
-			AND NOT s.mfa_recovery_required
-			AND NOT s.mfa_enrollment_required
-			AND s.authentication_generation = COALESCE(
-				(SELECT generation FROM user_mfa_recovery WHERE user_id = s.user_id), 0
-			)`,
-		input.Principal.SessionID.String(),
-		input.Principal.UserID.String(),
-		input.Principal.CredentialID.String(),
-		at,
-		at,
-		at,
-	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, time.Time{}, store.NewErrConflict("authorization", "credential", nil)
-	}
-	if err != nil {
-		return nil, time.Time{}, err
-	}
 
 	if action == model.ActionRetentionCleanupManage || action == model.ActionRetentionPolicyManage {
 		admin, adminErr := isActiveSystemAdministrator(ctx, tx, input.Principal.UserID.String(), at)

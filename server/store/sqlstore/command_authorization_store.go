@@ -238,14 +238,6 @@ func lockPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, principal m
 	return expiresAt, nil
 }
 
-func requireCurrentPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, principal model.Principal) (time.Time, error) {
-	expiresAt, err := lockPrincipalCredential(ctx, tx, principal)
-	if err != nil {
-		return time.Time{}, err
-	}
-	return checkLockedPrincipalCredential(ctx, tx, expiresAt)
-}
-
 func checkLockedPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, expiresAt time.Time) (time.Time, error) {
 	at, err := databaseWallTime(ctx, tx)
 	if err != nil {

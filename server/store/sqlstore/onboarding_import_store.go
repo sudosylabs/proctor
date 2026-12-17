@@ -1341,7 +1341,7 @@ func lockOnboardingImportCommand(ctx context.Context, tx *sqlxTxWrapper, command
 		return err
 	}
 
-	at, err := requireCurrentPrincipalCredential(ctx, tx, value.Principal)
+	authority, err := lockAuthority(ctx, tx, value.Principal)
 	if err != nil {
 		return err
 	}
@@ -1379,7 +1379,7 @@ func lockOnboardingImportCommand(ctx context.Context, tx *sqlxTxWrapper, command
 		}
 	}
 
-	if err = requireOnboardingImportValueAuthorityAt(ctx, tx, value, at); err != nil {
+	if err = authority.lockOnboardingImport(ctx, tx, value); err != nil {
 		return err
 	}
 	if err = validateStudentProgressionTargets(ctx, tx, value); err != nil {
@@ -1416,6 +1416,11 @@ func lockOnboardingImportCommand(ctx context.Context, tx *sqlxTxWrapper, command
 		if err = validateStudentProgressionFrozenState(ctx, tx, value, row); err != nil {
 			return err
 		}
+	}
+
+	at, err := authority.requireNow(ctx, tx)
+	if err != nil {
+		return err
 	}
 
 	switch row.Status {
@@ -2232,61 +2237,46 @@ func requireOnboardingImportValueAuthority(ctx context.Context, tx *sqlxTxWrappe
 	if value == nil {
 		return store.NewErrInvalidInput("onboarding_import", "authority", nil)
 	}
-	at, err := requireCurrentPrincipalCredential(ctx, tx, value.Principal)
+	authority, err := lockAuthority(ctx, tx, value.Principal)
 	if err != nil {
 		return err
 	}
-	return requireOnboardingImportValueAuthorityAt(ctx, tx, value, at)
-}
-
-func requireOnboardingImportValueAuthorityAt(ctx context.Context, tx *sqlxTxWrapper, value *store.OnboardingImport, at time.Time) error {
-	if value == nil || value.Principal.Validate() != nil || at.IsZero() {
-		return store.NewErrInvalidInput("onboarding_import", "authority", nil)
-	}
-
-	if value.Mode != model.OnboardingImportStudentProgression {
-		if value.ScopeType == model.RoleScopeAcademicUnit || value.ScopeType == model.RoleScopeClass {
-			if err := lockAcademicUnitHierarchy(ctx, tx); err != nil {
-				return err
-			}
-		}
-
-		return requirePrincipalActionAtScope(
-			ctx,
-			tx,
-			value.Principal,
-			model.ActionOnboardingBatchManage,
-			value.ScopeType,
-			value.ScopeID,
-			at,
-			false,
-		)
-	}
-
-	if !value.SourceClassID.IsValid() || !value.DestinationClassID.IsValid() {
-		return store.NewErrInvalidInput("student_progression", "authority", nil)
-	}
-	if err := lockAcademicUnitHierarchy(ctx, tx); err != nil {
+	if err = authority.lockOnboardingImport(ctx, tx, value); err != nil {
 		return err
 	}
+	_, err = authority.requireNow(ctx, tx)
+	return err
+}
 
-	for _, classID := range []model.ClassID{value.SourceClassID, value.DestinationClassID} {
-		for _, action := range []model.Action{model.ActionAcademicProgressionManage, model.ActionClassMembersManage} {
-			if err := requirePrincipalActionAtScope(
-				ctx,
-				tx,
-				value.Principal,
-				action,
-				model.RoleScopeClass,
-				classID.String(),
-				at,
-				false,
-			); err != nil {
+// lockOnboardingImport adds what an import rests on: managing batches in its
+// scope or, for a student progression, managing progression and members in both
+// its classes.
+func (a *lockedAuthority) lockOnboardingImport(ctx context.Context, tx *sqlxTxWrapper, value *store.OnboardingImport) error {
+	scopeType, scopes, actions := value.ScopeType, []string{value.ScopeID}, []model.Action{model.ActionOnboardingBatchManage}
+	if value.Mode == model.OnboardingImportStudentProgression {
+		if !value.SourceClassID.IsValid() || !value.DestinationClassID.IsValid() {
+			return store.NewErrInvalidInput("student_progression", "authority", nil)
+		}
+		scopeType, scopes = model.RoleScopeClass, []string{value.SourceClassID.String(), value.DestinationClassID.String()}
+		actions = []model.Action{model.ActionAcademicProgressionManage, model.ActionClassMembersManage}
+	}
+
+	if scopeType == model.RoleScopeAcademicUnit || scopeType == model.RoleScopeClass {
+		if err := lockAcademicUnitHierarchy(ctx, tx); err != nil {
+			return err
+		}
+	}
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+	for _, scopeID := range scopes {
+		for _, action := range actions {
+			if err := a.lockAction(ctx, tx, value.Principal, action, scopeType, scopeID, at, false); err != nil {
 				return err
 			}
 		}
 	}
-
 	return nil
 }
 

@@ -870,7 +870,9 @@ func openReconnectConnection(
 }
 
 // activateReadyExamAttempt returns a ready attempt to active and revokes the
-// candidate's other interactive sessions.
+// candidate's other interactive sessions. Ready to active is this guarded
+// UPDATE alone: the attempt is never loaded, and its time may only move
+// forward.
 func activateReadyExamAttempt(
 	ctx context.Context,
 	tx *sqlxTxWrapper,

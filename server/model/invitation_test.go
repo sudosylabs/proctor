@@ -439,3 +439,23 @@ func TestInvitationLifetimeIsBoundedToOneThroughThirtyDays(t *testing.T) {
 		})
 	}
 }
+
+// An invitation whose packaged relationship has already ended cannot be
+// claimed, even while its claim lifetime runs: being pending means the same
+// window that accepting and expiring read.
+func TestInvitationIsPendingOnlyWhileItsRelationshipCanStillStart(t *testing.T) {
+	issuedAt := time.UnixMilli(1_800_000_000_000).UTC()
+	endsAt := issuedAt.Add(time.Hour)
+	classID := NewClassID()
+	invitation, err := NewStudentClassInvitation(StudentClassInvitationInput{ID: NewInvitationID(), TargetEmail: "student@example.edu",
+		ClassID: classID, AcademicPeriodID: NewAcademicPeriodID(), IntendedStartsAt: issuedAt,
+		IntendedEndsAt: OptionalTimeFrom(endsAt),
+		InviterUserID:  NewUserID(), ScopeType: RoleScopeClass, ScopeID: classID.String(),
+		ClaimHash: HashInvitationClaim(NewCredentialToken()), IssuedAt: issuedAt})
+	require.NoError(t, err)
+	require.True(t, endsAt.Before(invitation.ExpiresAt), "the relationship ends before the claim lifetime")
+
+	require.True(t, invitation.IsPendingAt(endsAt.Add(-time.Nanosecond)))
+	require.False(t, invitation.IsPendingAt(endsAt), "pending after its relationship ended")
+	require.NoError(t, invitation.Expire(endsAt), "the same instant is when it may expire")
+}

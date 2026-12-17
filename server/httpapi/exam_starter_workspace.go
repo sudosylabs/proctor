@@ -37,14 +37,14 @@ type examStarterWorkspaceFileUploadMetadata struct {
 	ExpectedDraftRevision int64  `json:"expected_revision"`
 	Path                  string `json:"path"`
 	MediaType             string `json:"media_type"`
-	Size                  *int64 `json:"size"`
+	Size                  int64  `json:"size"`
 	SHA256                string `json:"sha256"`
 }
 type examStarterWorkspaceFileReplacementMetadata struct {
 	ExpectedDraftRevision  int64  `json:"expected_revision"`
 	ExpectedContentVersion string `json:"expected_content_version"`
 	MediaType              string `json:"media_type"`
-	Size                   *int64 `json:"size"`
+	Size                   int64  `json:"size"`
 	SHA256                 string `json:"sha256"`
 }
 type moveExamStarterWorkspaceEntryRequest struct {
@@ -454,10 +454,6 @@ func (h examStarterWorkspaceHandlers) createFile(request route.Request) (route.P
 	if err != nil {
 		return route.ProtocolResult{}, route.InvalidRequest(err)
 	}
-	if metadata.Size == nil {
-		return route.ProtocolResult{}, route.InvalidRequest(errors.New("metadata size is required"))
-	}
-
 	result, err := h.app.CreateExamStarterWorkspaceFile(request.Context, request.Invocation(), workspace.CreateFileCommand{
 		ExamID:                examID,
 		ExpectedDraftRevision: metadata.ExpectedDraftRevision,
@@ -465,7 +461,7 @@ func (h examStarterWorkspaceHandlers) createFile(request route.Request) (route.P
 		MediaType:             metadata.MediaType,
 		ExpectedSHA256:        metadata.SHA256,
 		Body:                  content,
-		Size:                  *metadata.Size,
+		Size:                  metadata.Size,
 		IdempotencyKey:        request.IdempotencyKey,
 	})
 	if err != nil {
@@ -583,10 +579,6 @@ func (h examStarterWorkspaceHandlers) replaceFile(request route.Request) (route.
 	if err != nil {
 		return route.ProtocolResult{}, route.InvalidRequest(err)
 	}
-	if metadata.Size == nil {
-		return route.ProtocolResult{}, route.InvalidRequest(errors.New("metadata size is required"))
-	}
-
 	expectedContentVersion, err := model.ParseWorkspaceContentVersion(metadata.ExpectedContentVersion)
 	if err != nil {
 		return route.ProtocolResult{}, route.InvalidRequest(err)
@@ -600,7 +592,7 @@ func (h examStarterWorkspaceHandlers) replaceFile(request route.Request) (route.
 		MediaType:              metadata.MediaType,
 		ExpectedSHA256:         metadata.SHA256,
 		Body:                   content,
-		Size:                   *metadata.Size,
+		Size:                   metadata.Size,
 		IdempotencyKey:         request.IdempotencyKey,
 	})
 	if err != nil {

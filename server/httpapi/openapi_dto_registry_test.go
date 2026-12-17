@@ -633,13 +633,6 @@ var openAPIDTOExceptions = map[string]dtoSchemaException{
 		Required:    []string{"expected_revision", "expected_review_revision", "expected_discrepancy_count"},
 		NonNullable: []string{"expected_delivery_inventory_revision"},
 	},
-	// Multipart metadata carries *int64 so the handler can reject a missing
-	// size rather than read it as zero.
-	"ExamResourceUploadMetadata":                  {Required: []string{"size"}},
-	"ExamResourceContentReplacementMetadata":      {Required: []string{"size"}},
-	"ExamSittingCorrectionResourceStageMetadata":  {Required: []string{"size"}},
-	"ExamStarterWorkspaceFileReplacementMetadata": {Required: []string{"size"}},
-	"ExamStarterWorkspaceFileUploadMetadata":      {Required: []string{"size"}},
 	// Presence-aware members that may be omitted but never cleared.
 	"ApplyExamSittingCorrectionRequest": {NonNullable: []string{"instructions_markdown", "browser_policy"}},
 	"ArchiveAcademicRequest":            {NonNullable: []string{"expected_revision"}},

@@ -85,10 +85,11 @@ func TestExamResourceHTTPRejectsDuplicateOrMissingMultipartMetadata(t *testing.T
 	for _, test := range []struct {
 		name     string
 		metadata string
+		field    string
 	}{
 		{name: "duplicate expected revision", metadata: `{"expected_revision":1,"expected_revision":2,"display_name":"Reference","media_type":"text/plain","size":5,"sha256":"` + checksum + `"}`},
 		{name: "duplicate checksum", metadata: `{"expected_revision":1,"display_name":"Reference","media_type":"text/plain","size":5,"sha256":"` + checksum + `","sha256":"` + checksum + `"}`},
-		{name: "missing size", metadata: `{"expected_revision":1,"display_name":"Reference","media_type":"text/plain","sha256":"` + checksum + `"}`},
+		{name: "missing size", metadata: `{"expected_revision":1,"display_name":"Reference","media_type":"text/plain","sha256":"` + checksum + `"}`, field: "metadata.size"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f, api := newExamResourceAPI(t)
@@ -100,6 +101,9 @@ func TestExamResourceHTTPRejectsDuplicateOrMissingMultipartMetadata(t *testing.T
 			response := httptest.NewRecorder()
 			api.ServeHTTP(response, request)
 			require.Equal(t, http.StatusBadRequest, response.Code, "status=%d body=%s", response.Code, response.Body.String())
+			if test.field != "" {
+				require.Contains(t, response.Body.String(), `"`+test.field+`"`, "the problem names the member")
+			}
 			require.Empty(t, f.resourceStore.reservations, "a rejected upload reached the Exam Resource Store")
 			require.Empty(t, f.resourceFiles.stored, "a rejected upload reached the file store")
 		})

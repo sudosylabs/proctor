@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -22,8 +23,8 @@ import (
 // and matches member names regardless of case. A PUT that forgot a member
 // would then erase what it held, and a "Notes" member would write notes.
 //
-// The rules, which the document's derivation in the OpenAPI agreement test
-// follows too (jsonFieldRequired), are:
+// The rules, which the OpenAPI agreement test reads through RequestMembers,
+// are:
 //   - a member is required unless its tag has omitempty, its type is a
 //     pointer or Optional, or it is promoted from an embedded pointer;
 //   - null is allowed only for a pointer, an interface, an Optional or a
@@ -151,6 +152,31 @@ func checkMember(value json.RawMessage, goType reflect.Type, path string) error 
 		return &MemberError{Path: path, Problem: "must not be null"}
 	}
 	return checkShape(value, goType, path)
+}
+
+// RequestMember is one member a request body of a struct type accepts, as
+// DecodeJSON enforces it. The OpenAPI agreement test derives the document's
+// request members and required lists from RequestMembers, so the published
+// contract and the decoder share this one definition.
+type RequestMember struct {
+	Name     string
+	Type     reflect.Type
+	Required bool
+}
+
+// RequestMembers lists the members a request body of goType accepts, in name
+// order. goType is a struct, or a pointer to one.
+func RequestMembers(goType reflect.Type) []RequestMember {
+	for goType.Kind() == reflect.Pointer {
+		goType = goType.Elem()
+	}
+	fields := shapeFields(goType, false)
+	members := make([]RequestMember, 0, len(fields))
+	for name, field := range fields {
+		members = append(members, RequestMember{Name: name, Type: field.goType, Required: field.required})
+	}
+	slices.SortFunc(members, func(a, b RequestMember) int { return strings.Compare(a.Name, b.Name) })
+	return members
 }
 
 type shapeField struct {

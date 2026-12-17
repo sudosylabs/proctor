@@ -36,13 +36,13 @@ type examResourceUploadMetadata struct {
 	DisplayName           string `json:"display_name"`
 	DescriptionMarkdown   string `json:"description_markdown,omitempty"`
 	MediaType             string `json:"media_type"`
-	Size                  *int64 `json:"size"`
+	Size                  int64  `json:"size"`
 	SHA256                string `json:"sha256"`
 }
 type examResourceContentReplacementMetadata struct {
 	ExpectedDraftRevision int64  `json:"expected_revision"`
 	MediaType             string `json:"media_type"`
-	Size                  *int64 `json:"size"`
+	Size                  int64  `json:"size"`
 	SHA256                string `json:"sha256"`
 }
 type editExamResourceMetadataRequest struct {
@@ -382,10 +382,6 @@ func (h examResourceHandlers) create(request route.Request) (route.ProtocolResul
 	if err != nil {
 		return route.ProtocolResult{}, route.InvalidRequest(err)
 	}
-	if metadata.Size == nil {
-		return route.ProtocolResult{}, route.InvalidRequest(errors.New("size is required"))
-	}
-
 	result, err := h.app.CreateExamResource(request.Context, request.Invocation(), resource.CreateCommand{
 		ExamID:                examID,
 		ExpectedDraftRevision: metadata.ExpectedDraftRevision,
@@ -393,7 +389,7 @@ func (h examResourceHandlers) create(request route.Request) (route.ProtocolResul
 		DescriptionMarkdown:   metadata.DescriptionMarkdown,
 		MediaType:             model.ExamResourceMediaType(metadata.MediaType),
 		Body:                  content,
-		Size:                  *metadata.Size,
+		Size:                  metadata.Size,
 		ExpectedSHA256:        metadata.SHA256,
 		IdempotencyKey:        request.IdempotencyKey,
 	})
@@ -414,17 +410,13 @@ func (h examResourceHandlers) replaceContent(request route.Request) (route.Proto
 	if err != nil {
 		return route.ProtocolResult{}, route.InvalidRequest(err)
 	}
-	if metadata.Size == nil {
-		return route.ProtocolResult{}, route.InvalidRequest(errors.New("size is required"))
-	}
-
 	result, err := h.app.ReplaceExamResourceContent(request.Context, request.Invocation(), resource.ReplaceContentCommand{
 		ExamID:                examID,
 		ResourceID:            resourceID,
 		ExpectedDraftRevision: metadata.ExpectedDraftRevision,
 		MediaType:             model.ExamResourceMediaType(metadata.MediaType),
 		Body:                  content,
-		Size:                  *metadata.Size,
+		Size:                  metadata.Size,
 		ExpectedSHA256:        metadata.SHA256,
 		IdempotencyKey:        request.IdempotencyKey,
 	})
@@ -656,6 +648,14 @@ func decodeExamResourceMultipart[T any](request *http.Request, target *T) (io.Re
 		return nil, errors.New("metadata is invalid")
 	}
 	if err = route.DecodeJSONObject(raw, target); err != nil {
+		var member *route.MemberError
+		if errors.As(err, &member) {
+			path := "metadata"
+			if member.Path != "" {
+				path += "." + member.Path
+			}
+			return nil, &route.MemberError{Path: path, Problem: member.Problem}
+		}
 		return nil, errors.New("metadata is invalid")
 	}
 

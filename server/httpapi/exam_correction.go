@@ -31,7 +31,7 @@ type examSittingCorrectionStageMetadata struct {
 	TargetKind         string `json:"target_kind"`
 	ReplacesResourceID string `json:"replaces_resource_id,omitempty"`
 	MediaType          string `json:"media_type"`
-	Size               *int64 `json:"size"`
+	Size               int64  `json:"size"`
 	SHA256             string `json:"sha256"`
 }
 
@@ -186,10 +186,6 @@ func (h examSittingCorrectionHandlers) stage(request route.Request) (route.Proto
 	if err != nil {
 		return route.ProtocolResult{}, route.InvalidRequest(err)
 	}
-	if metadata.Size == nil {
-		return route.ProtocolResult{}, route.InvalidRequest(errors.New("size is required"))
-	}
-
 	baseRevisionID, err := model.ParseExamRevisionID(metadata.BaseRevisionID)
 	if err != nil {
 		return route.ProtocolResult{}, route.InvalidRequest(err)
@@ -226,7 +222,7 @@ func (h examSittingCorrectionHandlers) stage(request route.Request) (route.Proto
 			ResourceID:     resourceID,
 			MediaType:      model.ExamResourceMediaType(metadata.MediaType),
 			Body:           content,
-			Size:           *metadata.Size,
+			Size:           metadata.Size,
 			ExpectedSHA256: metadata.SHA256,
 			IdempotencyKey: request.IdempotencyKey,
 		},

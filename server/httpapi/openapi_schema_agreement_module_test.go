@@ -42,7 +42,7 @@ type dtoSchemaException struct {
 
 // evaluateDTOSchemaAgreement compares a registered DTO with its component
 // schema. Member names, required members, and nullability are derived from
-// the DTO's JSON tags and Go types (see jsonFieldRequired and
+// the DTO's JSON tags and Go types (see schemaMembers and
 // evaluateOpenAPIShapeAgreement); exception records only what they cannot
 // show.
 func evaluateDTOSchemaAgreement(
@@ -71,26 +71,26 @@ func evaluateDTOSchemaAgreement(
 	for dto.Kind() == reflect.Pointer {
 		dto = dto.Elem()
 	}
+	members := schemaMembers(dto, request)
 	gotProperties := sortedMapKeys(schema.Properties)
-	wantProperties := jsonFieldNames(dto)
+	wantProperties := schemaMemberNames(members)
 	if !reflect.DeepEqual(gotProperties, wantProperties) {
 		violations = appendAgreementViolation(violations, target, "fields", fmt.Sprintf("got %v, want DTO fields %v", gotProperties, wantProperties))
 	}
-	required := func(member jsonMember) bool {
-		name := jsonFieldName(member.StructField)
+	required := func(member schemaMember) bool {
 		switch {
-		case slices.Contains(exception.Required, name):
+		case slices.Contains(exception.Required, member.Name):
 			return true
-		case slices.Contains(exception.Optional, name):
+		case slices.Contains(exception.Optional, member.Name):
 			return false
 		default:
-			return jsonFieldRequired(member, request)
+			return member.Required
 		}
 	}
 	wantRequired := make([]string, 0)
-	for _, member := range jsonMembers(dto) {
+	for _, member := range members {
 		if required(member) {
-			wantRequired = append(wantRequired, jsonFieldName(member.StructField))
+			wantRequired = append(wantRequired, member.Name)
 		}
 	}
 	gotRequired := sortedStrings(schema.Required)
@@ -98,10 +98,10 @@ func evaluateDTOSchemaAgreement(
 	if !slices.Equal(gotRequired, wantRequired) {
 		violations = appendAgreementViolation(violations, target, "required fields", fmt.Sprintf("got %v, DTO requires %v", gotRequired, wantRequired))
 	}
-	for _, member := range jsonMembers(dto) {
-		name := jsonFieldName(member.StructField)
+	for _, member := range members {
+		name := member.Name
 		raw, exists := schema.Properties[name]
-		if name == "" || !exists {
+		if !exists {
 			continue
 		}
 		var shape openAPISchemaShape
@@ -127,6 +127,51 @@ func evaluateDTOSchemaAgreement(
 	return violations
 }
 
+// schemaMember is one member of an object schema's Go type. A request
+// member is what route.DecodeJSON accepts, from route.RequestMembers, so the
+// document is held to the decoder's own rule; a response member is what
+// encoding/json writes.
+type schemaMember struct {
+	Name     string
+	Type     reflect.Type
+	Required bool
+}
+
+func schemaMembers(goType reflect.Type, request bool) []schemaMember {
+	var members []schemaMember
+	if request {
+		for _, member := range route.RequestMembers(goType) {
+			members = append(members, schemaMember(member))
+		}
+		return members
+	}
+	for _, member := range jsonMembers(goType) {
+		if name := jsonFieldName(member.StructField); name != "" {
+			members = append(members, schemaMember{Name: name, Type: member.Type, Required: jsonFieldRequired(member)})
+		}
+	}
+	slices.SortFunc(members, func(a, b schemaMember) int { return strings.Compare(a.Name, b.Name) })
+	return members
+}
+
+func schemaMemberNames(members []schemaMember) []string {
+	names := make([]string, 0, len(members))
+	for _, member := range members {
+		names = append(names, member.Name)
+	}
+	return names
+}
+
+func schemaMemberRequired(members []schemaMember) []string {
+	names := make([]string, 0, len(members))
+	for _, member := range members {
+		if member.Required {
+			names = append(names, member.Name)
+		}
+	}
+	return names
+}
+
 // jsonMember is a serialized struct field. Promoted marks a field promoted
 // from an embedded pointer, which encoding/json omits with a nil embedding.
 type jsonMember struct {
@@ -134,16 +179,12 @@ type jsonMember struct {
 	Promoted bool
 }
 
-// jsonFieldRequired derives whether a member is always present. A member is
-// optional when omitempty can leave it out or a nil embedded pointer drops
-// it; a request member is also optional when its pointer or Optional type
-// observes absence.
-func jsonFieldRequired(member jsonMember, request bool) bool {
+// jsonFieldRequired derives whether a response member is always present. It
+// is optional when omitempty can leave it out or a nil embedded pointer drops
+// it.
+func jsonFieldRequired(member jsonMember) bool {
 	parts := strings.Split(member.Tag.Get("json"), ",")
-	if parts[0] == "" || parts[0] == "-" || member.Promoted || slices.Contains(parts[1:], "omitempty") {
-		return false
-	}
-	return !request || !presenceAwareType(member.Type)
+	return parts[0] != "" && parts[0] != "-" && !member.Promoted && !slices.Contains(parts[1:], "omitempty")
 }
 
 func presenceAwareType(goType reflect.Type) bool {
@@ -312,27 +353,27 @@ func evaluateOpenAPIShapeAgreement(
 		return violations
 	}
 
+	members := schemaMembers(goType, requestSchema)
 	gotProperties := sortedMapKeys(shape.Properties)
-	wantProperties := jsonFieldNames(goType)
+	wantProperties := schemaMemberNames(members)
 	if !reflect.DeepEqual(gotProperties, wantProperties) {
 		violations = appendAgreementViolation(violations, target, "fields", fmt.Sprintf("got %v, want Go fields %v", gotProperties, wantProperties))
 	}
 	gotRequired := sortedStrings(shape.Required)
-	wantRequired := requiredJSONFieldNames(goType, requestSchema)
-	for _, member := range jsonMembers(goType) {
-		name := jsonFieldName(member.StructField)
-		if slices.Contains(requiredPaths, name) && !slices.Contains(wantRequired, name) {
-			wantRequired = append(wantRequired, name)
+	wantRequired := schemaMemberRequired(members)
+	for _, member := range members {
+		if slices.Contains(requiredPaths, member.Name) && !slices.Contains(wantRequired, member.Name) {
+			wantRequired = append(wantRequired, member.Name)
 		}
 	}
 	sort.Strings(wantRequired)
 	if !slices.Equal(gotRequired, wantRequired) {
 		violations = appendAgreementViolation(violations, target, "required fields", fmt.Sprintf("got %v, Go JSON tags require %v", gotRequired, wantRequired))
 	}
-	for _, member := range jsonMembers(goType) {
-		name := jsonFieldName(member.StructField)
+	for _, member := range members {
+		name := member.Name
 		raw, exists := shape.Properties[name]
-		if name == "" || !exists {
+		if !exists {
 			continue
 		}
 		var property openAPISchemaShape
@@ -379,28 +420,6 @@ func sortedStrings(values []string) []string {
 	result := append([]string(nil), values...)
 	sort.Strings(result)
 	return result
-}
-
-func jsonFieldNames(dto reflect.Type) []string {
-	fields := make([]string, 0, dto.NumField())
-	for _, member := range jsonMembers(dto) {
-		if name := jsonFieldName(member.StructField); name != "" {
-			fields = append(fields, name)
-		}
-	}
-	sort.Strings(fields)
-	return fields
-}
-
-func requiredJSONFieldNames(dto reflect.Type, request bool) []string {
-	fields := make([]string, 0, dto.NumField())
-	for _, member := range jsonMembers(dto) {
-		if jsonFieldRequired(member, request) {
-			fields = append(fields, jsonFieldName(member.StructField))
-		}
-	}
-	sort.Strings(fields)
-	return fields
 }
 
 func nestedAgreementPaths(values []string, field string) []string {

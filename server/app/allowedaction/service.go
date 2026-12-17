@@ -69,7 +69,7 @@ type Dependencies struct {
 	Users       store.UserStore
 	Invitations store.InvitationStore
 	// MFAEnabled answers whether this deployment offers MFA now, a setting
-	// that can change while it runs; without it an MFA reset is refused.
+	// that can change while it runs. Required.
 	MFAEnabled func() bool
 }
 
@@ -80,6 +80,9 @@ type Service struct {
 
 // New builds a Service from deps.
 func New(deps Dependencies) *Service {
+	if deps.MFAEnabled == nil {
+		panic("allowedaction: MFAEnabled is required")
+	}
 	return &Service{deps: deps}
 }
 

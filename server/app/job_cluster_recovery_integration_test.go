@@ -281,5 +281,20 @@ func openClusteredJobIntegrationStore(t *testing.T) *sqlstore.SQLStore {
 	require.NoError(t, err)
 	_, err = persistence.GetMaster().Exec(context.Background(), `INSERT INTO mfa_key_state(singleton, required_primary_key_id, active_rekey_job_id, updated_at) VALUES (TRUE, NULL, NULL, clock_timestamp())`)
 	require.NoError(t, err)
+	// Truncating institutions cascades to the access policy, which every
+	// session the suites create is checked against. A second node opening
+	// the same database finds it already there.
+	policy := model.NewInitialAccessPolicy(model.NewAccessPolicyID(), model.NowUTC())
+	_, err = persistence.GetMaster().Exec(context.Background(), `INSERT INTO access_policies (
+		singleton, id, revision, created_at, updated_at, local_login_enabled,
+		public_registration_enabled, invitation_admission_enabled,
+		invitation_local_credential_enabled, desktop_authorization_enabled,
+		provider_admissions
+	) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}'::jsonb)
+	ON CONFLICT (singleton) DO NOTHING`, policy.ID.String(), policy.Revision,
+		policy.CreatedAt, policy.UpdatedAt, policy.LocalLoginEnabled,
+		policy.PublicRegistrationEnabled, policy.InvitationAdmissionEnabled,
+		policy.InvitationLocalCredentialEnabled, policy.DesktopAuthorizationEnabled)
+	require.NoError(t, err)
 	return persistence
 }

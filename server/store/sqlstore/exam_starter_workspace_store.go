@@ -1707,7 +1707,7 @@ func newStarterWorkspaceMutationOutcome(value *store.ExamStarterWorkspaceMutatio
 }
 
 func (o starterWorkspaceMutationOutcome) result() *store.ExamStarterWorkspaceMutationResult {
-	value := &store.ExamStarterWorkspaceMutationResult{DraftRevision: o.DraftRevision, ReclaimableObject: o.ReclaimableObject}
+	value := &store.ExamStarterWorkspaceMutationResult{DraftRevision: o.DraftRevision, ReclaimableObject: o.ReclaimableObject, Changed: o.Changed}
 	if entry := o.Entry; entry != nil {
 		value.Entry = &model.StarterWorkspaceEntry{
 			ID:              entry.ID,

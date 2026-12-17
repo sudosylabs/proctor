@@ -73,6 +73,7 @@ func TestExamStarterWorkspaceMovesStore(t *testing.T, ss store.Store) {
 	replay, err := move(4, "moves-swap", swap...)
 	require.NoError(t, err)
 	require.True(t, replay.Replayed)
+	require.True(t, replay.Changed, "a replay reports what the first submission did")
 	require.Equal(t, int64(5), replay.DraftRevision)
 
 	// A directory carries what it holds.

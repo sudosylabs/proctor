@@ -108,6 +108,7 @@ func TestExamDraftRestoreStore(t *testing.T, ss store.Store) {
 	replay, err := restoreFile(9, fileID, "restore-file-content")
 	require.NoError(t, err)
 	require.True(t, replay.Replayed)
+	require.True(t, replay.Changed, "a replay reports what the first submission did")
 	require.Equal(t, int64(10), replay.DraftRevision)
 
 	// Refusals change nothing.

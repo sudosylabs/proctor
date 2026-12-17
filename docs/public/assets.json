@@ -1128,8 +1128,8 @@
       ],
       "visual_review": {
         "status": "approved",
-        "source_sha256": "07f7072f732977b13b70f82e6d5962c9fa6da3a0d3f012249f6cca868d3077bb",
-        "reviewed": "2026-11-15",
+        "source_sha256": "e4ba65300f21c0119adc4c3ed99b98d16f4b125b771cbea4c86b1c67cd6f563d",
+        "reviewed": "2026-12-17",
         "method": "Chromium review of the rendered diagram on its documentation pages and on a review page, in the light and dark themes, at 1440x1024 (736px column, side by side) and 390x844 (stacked); print colours come from the print tokens in the component stylesheet. Checked text containment, arrow and connector endpoints, label fit in the arrow gaps, stacked order and source labels, and no horizontal overflow.",
         "checks": [
           "text_containment",

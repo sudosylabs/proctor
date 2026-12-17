@@ -17,6 +17,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/invocation"
@@ -24,6 +25,16 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
+
+// desktopRefreshRetryGrace is how long a Desktop client may present a
+// refresh token again after its rotation, when it never received the reply,
+// and get a fresh pair instead of having its session revoked as a token
+// thief would. A Desktop token is bound to the device's key and every refresh
+// proves that key, so the retry comes from the same holder; a web session's
+// Bearer token has no such proof and gets no grace. A minute covers a
+// dropped connection and the client's retry, while a copy of the device that
+// keeps refreshing is still caught as soon as both use their tokens.
+const desktopRefreshRetryGrace = time.Minute
 
 // RefreshSessionCommand rotates access/refresh credentials for a valid refresh token.
 type RefreshSessionCommand struct {
@@ -87,6 +98,11 @@ func (s *Service) RefreshSession(
 		return nil, nil, err
 	}
 
+	var retryGrace time.Duration
+	if session.ClientType == model.SessionClientDesktop {
+		retryGrace = desktopRefreshRetryGrace
+	}
+
 	accessToken := s.newCredential()
 	refreshToken := s.newCredential()
 	rotation, err := s.sessionCredentials.RotateRefresh(
@@ -97,6 +113,7 @@ func (s *Service) RefreshSession(
 			Refresh:   &model.SessionCredential{TokenHash: model.HashToken(refreshToken)},
 			AccessTTL: settings.AccessTTL, RefreshTTL: settings.RefreshTTL, IdleTTL: lifetimes.Idle,
 			MFARequiredByPolicy: mfaRequired,
+			RetryGrace:          retryGrace,
 		},
 	)
 	if err != nil {

@@ -44,6 +44,7 @@ func TestSessionStores(t *testing.T, ss store.Store) {
 		testSessionDisabledMailRecordsTerminalAdministrativeNotice(t, ss)
 	})
 	t.Run("RotateAndDetectReplay", func(t *testing.T) { testSessionRotateAndDetectReplay(t, ss) })
+	t.Run("RefreshRetryGrace", func(t *testing.T) { testSessionRefreshRetryGrace(t, ss) })
 	t.Run("RotateEnforcesSessionExpiry", func(t *testing.T) { testSessionRotateEnforcesSessionExpiry(t, ss) })
 	t.Run("ConcurrentRefreshReplay", func(t *testing.T) { testSessionConcurrentRefreshReplay(t, ss) })
 	t.Run("ConcurrentRefreshAndRevokeAll", func(t *testing.T) {
@@ -687,6 +688,78 @@ func saveSessionAuditAttempt(t *testing.T, ctx context.Context, ss store.Store, 
 	})
 	require.NoError(t, err)
 	return attempt
+}
+
+// testSessionRefreshRetryGrace presents a key-bound session's refresh token
+// again, as a client does when the reply to its refresh was lost. Within the
+// grace, and while the replacement it never received is unused, the retry
+// rotates that replacement; anything else is reuse and revokes the session.
+func testSessionRefreshRetryGrace(t *testing.T, ss store.Store) {
+	ctx := context.Background()
+	institution := saveInstitution(t, ctx, ss)
+	publicJWK, _ := storetestDesktopAuthorizationKey()
+	rotate := func(refreshHash string, grace time.Duration) (*store.SessionRotation, string) {
+		t.Helper()
+		next := model.HashToken(model.NewCredentialToken())
+		rotation, err := ss.SessionCredential().RotateRefresh(ctx, &store.SessionRefreshRotation{TokenHash: refreshHash,
+			Access:    &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())},
+			Refresh:   &model.SessionCredential{TokenHash: next},
+			AccessTTL: 15 * time.Minute, RefreshTTL: 24 * time.Hour, IdleTTL: time.Hour, RetryGrace: grace})
+		require.NoError(t, err)
+		return rotation, next
+	}
+	const grace = time.Minute
+
+	t.Run("RetryRotatesTheUnreceivedReplacement", func(t *testing.T) {
+		session, _, first := signInDesktopTokens(t, ctx, ss, saveUser(t, ctx, ss).ID, institution.ID, publicJWK)
+		rotation, unreceived := rotate(first, grace)
+		require.False(t, rotation.ReplayDetected)
+		retry, received := rotate(first, grace)
+		require.False(t, retry.ReplayDetected, "a retry within the grace is not reuse")
+		require.Equal(t, rotation.RefreshCredential.ID, retry.RefreshCredential.ParentID, "the retry rotates the unreceived replacement")
+		require.Equal(t, rotation.RefreshCredential.FamilyID, retry.RefreshCredential.FamilyID)
+		require.Contains(t, retry.RevokedAccessHashes, rotation.AccessCredential.TokenHash, "the unreceived access token is revoked")
+		replaced, _, err := ss.SessionCredential().GetSessionByTokenHash(ctx, unreceived, model.SessionCredentialRefresh)
+		require.NoError(t, err)
+		require.Equal(t, retry.RefreshCredential.ID, replaced.ReplacedByID)
+		live, err := ss.Session().Get(ctx, session.ID)
+		require.NoError(t, err)
+		require.False(t, live.RevokedAt.Valid)
+
+		// The client went on with what it received, so the replacement it was
+		// handed earlier is spent: presenting either older token now is reuse.
+		next, _ := rotate(received, grace)
+		require.False(t, next.ReplayDetected)
+		reuse, _ := rotate(unreceived, grace)
+		require.True(t, reuse.ReplayDetected, "a replacement whose own successor was used is reuse")
+	})
+	t.Run("UsedReplacementMakesTheRetryReuse", func(t *testing.T) {
+		_, _, first := signInDesktopTokens(t, ctx, ss, saveUser(t, ctx, ss).ID, institution.ID, publicJWK)
+		_, second := rotate(first, grace)
+		rotation, _ := rotate(second, grace)
+		require.False(t, rotation.ReplayDetected)
+		reuse, _ := rotate(first, grace)
+		require.True(t, reuse.ReplayDetected)
+	})
+	t.Run("AfterTheGraceItIsReuse", func(t *testing.T) {
+		_, _, first := signInDesktopTokens(t, ctx, ss, saveUser(t, ctx, ss).ID, institution.ID, publicJWK)
+		rotate(first, grace)
+		AdvanceClock(t, ss, grace)
+		reuse, _ := rotate(first, grace)
+		require.True(t, reuse.ReplayDetected)
+	})
+	t.Run("NoGraceWithoutAKey", func(t *testing.T) {
+		_, _, raw := saveSession(t, ctx, ss, saveUser(t, ctx, ss).ID.String(), 10)
+		rotate(model.HashToken(raw.refresh), grace)
+		reuse, _ := rotate(model.HashToken(raw.refresh), grace)
+		require.True(t, reuse.ReplayDetected, "a bearer session gets no grace")
+	})
+	t.Run("NoGraceUnlessAsked", func(t *testing.T) {
+		_, _, first := signInDesktopTokens(t, ctx, ss, saveUser(t, ctx, ss).ID, institution.ID, publicJWK)
+		rotate(first, 0)
+		reuse, _ := rotate(first, 0)
+		require.True(t, reuse.ReplayDetected)
+	})
 }
 
 func testSessionRotateAndDetectReplay(t *testing.T, ss store.Store) {

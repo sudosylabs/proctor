@@ -202,6 +202,27 @@ func testDesktopAuthorizationRotatingSession(t *testing.T, development bool) {
 	require.NotEqual(t, exchanged.Tokens.RefreshToken, rotated.RefreshToken, "desktop refresh did not use ordinary rotation: session=%#v tokens=%#v", rotatedSession, rotated)
 	_, err = primary.App.Identity.AuthenticateAccess(ctx, exchanged.Tokens.AccessToken)
 	require.True(t, apperror.Is(err, "authentication.token_invalid"), "old desktop access after rotation error = %v", err)
+
+	// The client never received that reply, so it presents its refresh token
+	// again with a fresh proof. The session survives and the retry gets the
+	// pair; the pair it never received is dead.
+	retryProof := integrationDesktopDPoPProof(t, privateKey, publicJWK, map[string]any{
+		"jti": model.NewCredentialToken(), "htm": "POST",
+		"htu": origin + "/api/v1/auth/refresh",
+		"iat": time.Now().Unix(), "nonce": refreshNonce,
+	})
+	retriedSession, retried, err := secondary.App.Identity.RefreshSession(ctx, invocation.Invocation{}, identity.RefreshSessionCommand{
+		RefreshToken: exchanged.Tokens.RefreshToken,
+		DPoP:         &identity.DPoPRequestProof{Proof: retryProof, Method: "POST", Path: "/api/v1/auth/refresh"},
+	})
+	require.NoError(t, err, "a retried Desktop refresh is not token reuse")
+	require.Equal(t, exchanged.Session.ID, retriedSession.ID)
+	require.NotEqual(t, rotated.RefreshToken, retried.RefreshToken)
+	_, err = primary.App.Identity.AuthenticateAccess(ctx, rotated.AccessToken)
+	require.True(t, apperror.Is(err, "authentication.token_invalid"), "unreceived access token after the retry: %v", err)
+	retriedSessionState, err := primaryStore.Session().Get(ctx, exchanged.Session.ID)
+	require.NoError(t, err)
+	require.False(t, retriedSessionState.RevokedAt.Valid, "the retry kept the session")
 }
 
 func integrationDesktopDPoPKey(t *testing.T) (*ecdsa.PrivateKey, model.DesktopPublicJWK) {

@@ -15,6 +15,7 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -177,6 +178,15 @@ func rotateRefreshCredential(
 	}
 
 	if current.UsedAt.Valid || !current.ReplacedByID.IsZero() {
+		successor, retryErr := lockUnusedRefreshSuccessor(ctx, tx, session, current, now, input.RetryGrace)
+		if retryErr != nil {
+			return nil, retryErr
+		}
+		if successor != nil {
+			current = successor
+		}
+	}
+	if current.UsedAt.Valid || !current.ReplacedByID.IsZero() {
 		hashes, fenced, revokeErr := revokeReplayedSession(ctx, tx, session, now)
 		if revokeErr != nil {
 			return nil, revokeErr
@@ -235,6 +245,46 @@ func rotateRefreshCredential(
 		RefreshCredential:   newRefresh,
 		RevokedAccessHashes: revokedHashes,
 	}, nil
+}
+
+// lockUnusedRefreshSuccessor returns the refresh credential that current was
+// rotated into when current was presented again within grace of its use and
+// the successor was never used, revoked or replaced: the client asked again
+// because it never received the successor. Otherwise it returns nil, and the
+// presentation is reuse.
+func lockUnusedRefreshSuccessor(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	session *model.Session,
+	current *model.SessionCredential,
+	now time.Time,
+	grace time.Duration,
+) (*model.SessionCredential, error) {
+	if grace <= 0 || !current.UsedAt.Valid || current.ReplacedByID.IsZero() || current.RevokedAt.Valid ||
+		!now.Before(current.UsedAt.Time.Add(grace)) || !model.IsValidDPoPKeyThumbprint(session.DPoPKeyThumbprint) {
+		return nil, nil
+	}
+
+	var row sessionCredentialRow
+	err := tx.Get(ctx, &row, `SELECT id, created_at, updated_at, archived_at, session_id, kind,
+			token_hash, family_id, parent_id, replaced_by_id, expires_at, used_at, revoked_at
+		FROM session_credentials
+		WHERE id = ? AND session_id = ? AND kind = ? AND parent_id = ? AND archived_at IS NULL
+		FOR UPDATE`, current.ReplacedByID.String(), session.ID.String(), string(model.SessionCredentialRefresh), current.ID.String())
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("lock refresh successor: %w", err)
+	}
+	successor, err := row.model()
+	if err != nil {
+		return nil, err
+	}
+	if successor.UsedAt.Valid || !successor.ReplacedByID.IsZero() || successor.RevokedAt.Valid {
+		return nil, nil
+	}
+	return successor, nil
 }
 
 // lockRefreshCredentialSession takes the per-user fence, then locks the User,

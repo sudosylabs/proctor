@@ -1545,6 +1545,16 @@ func signInDesktop(t *testing.T, ctx context.Context, ss store.Store, userID mod
 	institutionID model.InstitutionID, publicJWK model.DesktopPublicJWK,
 ) (*model.Session, string) {
 	t.Helper()
+	session, accessTokenHash, _ := signInDesktopTokens(t, ctx, ss, userID, institutionID, publicJWK)
+	return session, accessTokenHash
+}
+
+// signInDesktopTokens returns the session with the hashes of its access and
+// refresh tokens.
+func signInDesktopTokens(t *testing.T, ctx context.Context, ss store.Store, userID model.UserID,
+	institutionID model.InstitutionID, publicJWK model.DesktopPublicJWK,
+) (*model.Session, string, string) {
+	t.Helper()
 	now := DatabaseNow(t, ss)
 	transaction, handle, proof, state, verifier := newDesktopAuthorizationTransaction(institutionID)
 	thumbprint, err := publicJWK.Thumbprint()
@@ -1571,7 +1581,7 @@ func signInDesktop(t *testing.T, ctx context.Context, ss store.Store, userID mod
 	require.NotNil(t, result.Registration)
 	require.Equal(t, result.Registration.ID, result.Session.DesktopRegistrationID)
 	require.NotEmpty(t, result.Session.DPoPKeyThumbprint)
-	return result.Session, exchange.AccessTokenHash
+	return result.Session, exchange.AccessTokenHash, exchange.RefreshTokenHash
 }
 
 func testConcurrentExamAttemptAdmission(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture) {

@@ -72,8 +72,15 @@ type ExamStarterWorkspaceMutationResult struct {
 // the replaced one becomes reclaimable; it refuses an entry the revision lacks
 // or holds as a directory. Retained outcomes and published or admitted content
 // keep objects from cleanup.
+//
+// Committed reports whether an outcome is recorded under a command's key, so
+// that a file upload can answer a retry before it reserves or stages anything.
+// Replay returns that outcome under the same lock and audit as the command
+// itself, and refuses with a conflict when none is recorded.
 type ExamStarterWorkspaceStore interface {
 	List(context.Context, model.ExamID) ([]ExamStarterWorkspaceItem, error)
+	Committed(context.Context, *CommandIdempotency) (bool, error)
+	Replay(context.Context, ExamDraftContentChange, *CommandIdempotency) (*ExamStarterWorkspaceMutationResult, error)
 	GetFile(context.Context, model.ExamID, model.StarterWorkspaceEntryID) (*ExamStarterWorkspaceItem, error)
 	ReserveObject(context.Context, *ExamStarterWorkspaceReservation) (*model.StarterWorkspaceObject, error)
 	CreateDirectory(context.Context, *ExamStarterWorkspaceMutation, *CommandIdempotency) (*ExamStarterWorkspaceMutationResult, error)

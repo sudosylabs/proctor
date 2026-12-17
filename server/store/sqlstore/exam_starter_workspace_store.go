@@ -375,6 +375,37 @@ func (s SQLExamStarterWorkspaceStore) changeWorkspace(
 	})
 }
 
+// Committed reports whether an outcome is recorded under the command's key.
+func (s SQLExamStarterWorkspaceStore) Committed(ctx context.Context, command *store.CommandIdempotency) (bool, error) {
+	if !isPlainCommand(command) {
+		return false, store.NewErrInvalidInput("exam_starter_workspace", "command", nil)
+	}
+	return runSQLTransaction(ctx, s.GetMaster().Begin, "Starter Workspace command lookup", func(
+		ctx context.Context,
+		tx *sqlxTxWrapper,
+	) (bool, error) {
+		if err := lockCommandIdempotency(ctx, tx, command); err != nil {
+			return false, err
+		}
+		earlier, err := findCommandOutcome(ctx, tx, command)
+		return earlier != nil, err
+	})
+}
+
+// Replay goes through changeWorkspace so that it replays under the same lock
+// and audit as every other starter workspace command. Its change runs only
+// when nothing committed under the key, which Committed has just ruled out.
+func (s SQLExamStarterWorkspaceStore) Replay(
+	ctx context.Context,
+	input store.ExamDraftContentChange,
+	command *store.CommandIdempotency,
+) (*store.ExamStarterWorkspaceMutationResult, error) {
+	return s.changeWorkspace(ctx, "Starter Workspace replay", input, command,
+		func(context.Context, *sqlxTxWrapper, time.Time) (*starterWorkspaceChange, error) {
+			return nil, store.NewErrConflict("command_outcome", "command_outcome_missing", nil)
+		})
+}
+
 // replayStarterWorkspaceCommand returns the outcome of the submission that
 // committed first, as it was then. It reads no entry and rechecks no
 // authority: the application has just authorized this submission to change

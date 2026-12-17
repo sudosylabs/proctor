@@ -3353,6 +3353,18 @@ func (s *timedExamStarterWorkspaceStore) List(arg0 context.Context, arg1 model.E
 	})
 }
 
+func (s *timedExamStarterWorkspaceStore) Committed(arg0 context.Context, arg1 *store.CommandIdempotency) (bool, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamStarterWorkspace, methodCommitted), func(callCtx context.Context) (bool, error) {
+		return s.next.Committed(callCtx, arg1)
+	})
+}
+
+func (s *timedExamStarterWorkspaceStore) Replay(arg0 context.Context, arg1 store.ExamDraftContentChange, arg2 *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamStarterWorkspace, methodReplay), func(callCtx context.Context) (*store.ExamStarterWorkspaceMutationResult, error) {
+		return s.next.Replay(callCtx, arg1, arg2)
+	})
+}
+
 func (s *timedExamStarterWorkspaceStore) GetFile(arg0 context.Context, arg1 model.ExamID, arg2 model.StarterWorkspaceEntryID) (*store.ExamStarterWorkspaceItem, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamStarterWorkspace, methodGetFile), func(callCtx context.Context) (*store.ExamStarterWorkspaceItem, error) {
 		return s.next.GetFile(callCtx, arg1, arg2)

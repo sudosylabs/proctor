@@ -112,6 +112,32 @@ func TestExamStarterWorkspaceStore(t *testing.T, ss store.Store, probes ...Start
 	replayedReplacement, err := ss.ExamStarterWorkspace().ReplaceFile(ctx, replacementReplay, examCommand(creator.ID, "exam.starter_workspace.file.replace", "workspace-replace", "workspace-replace-command"))
 	require.NoError(t, err)
 	require.True(t, replayedReplacement.Replayed)
+
+	// A file upload asks whether its key already committed before it stages any
+	// bytes, and then replays the outcome without an object of its own.
+	replaceCommand := examCommand(creator.ID, "exam.starter_workspace.file.replace", "workspace-replace", "workspace-replace-command")
+	committed, err := ss.ExamStarterWorkspace().Committed(ctx, replaceCommand)
+	require.NoError(t, err)
+	require.True(t, committed)
+	replayOnly, err := ss.ExamStarterWorkspace().Replay(ctx,
+		starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 5, fileID, "").ExamDraftContentChange, replaceCommand)
+	require.NoError(t, err)
+	require.True(t, replayOnly.Replayed)
+	require.Equal(t, replaced.DraftRevision, replayOnly.DraftRevision)
+	require.Equal(t, replaced.Object.ID, replayOnly.Object.ID)
+	require.Equal(t, replaced.Entry.ID, replayOnly.Entry.ID)
+	otherRequest := examCommand(creator.ID, "exam.starter_workspace.file.replace", "workspace-replace", "another-request")
+	_, err = ss.ExamStarterWorkspace().Committed(ctx, otherRequest)
+	var reused *store.ErrIdempotencyConflict
+	require.ErrorAs(t, err, &reused, "a key reused for another request is refused, not reported uncommitted")
+	unknown := examCommand(creator.ID, "exam.starter_workspace.file.replace", "workspace-never-sent", "workspace-never-sent")
+	committed, err = ss.ExamStarterWorkspace().Committed(ctx, unknown)
+	require.NoError(t, err)
+	require.False(t, committed)
+	_, err = ss.ExamStarterWorkspace().Replay(ctx,
+		starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 6, fileID, "").ExamDraftContentChange, unknown)
+	require.ErrorAs(t, err, &conflict, "nothing to replay changes nothing")
+	require.Equal(t, "command_outcome_missing", conflict.Constraint)
 	require.Equal(t, int64(6), replayedReplacement.DraftRevision)
 	require.NotNil(t, replayedReplacement.Object)
 	require.Equal(t, replaced.Object.ID, replayedReplacement.Object.ID)

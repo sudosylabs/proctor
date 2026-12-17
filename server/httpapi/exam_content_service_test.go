@@ -372,6 +372,11 @@ func (s *starterWorkspaceLedger) GetFile(_ context.Context, examID model.ExamID,
 	return &item, nil
 }
 
+// Committed reports no outcome: the ledger keeps none, so every upload runs.
+func (s *starterWorkspaceLedger) Committed(context.Context, *store.CommandIdempotency) (bool, error) {
+	return false, nil
+}
+
 func (s *starterWorkspaceLedger) ReserveObject(_ context.Context, input *store.ExamStarterWorkspaceReservation) (*model.StarterWorkspaceObject, error) {
 	s.reservations = append(s.reservations, input)
 	object := *input.Object

@@ -98,6 +98,11 @@ type fakeWorkspaceStore struct {
 	committed     *store.ExamStarterWorkspaceMutationResult
 	finalizeCalls int
 	idempotency   *store.CommandIdempotency
+	// concurrentCommit hides the committed outcome from Committed, as when
+	// another submission of the command commits while this one uploads.
+	concurrentCommit bool
+	lookupErr        error
+	replays          int
 }
 
 // fakeWorkspaceAccess serves the Exam access snapshot of a fakeWorkspaceStore.
@@ -127,6 +132,19 @@ var storeTime = time.Date(2026, 8, 14, 10, 0, 1, 123456000, time.UTC)
 
 func (f *fakeWorkspaceStore) GetFile(context.Context, model.ExamID, model.StarterWorkspaceEntryID) (*store.ExamStarterWorkspaceItem, error) {
 	return nil, store.NewErrNotFound("entry", "")
+}
+func (f *fakeWorkspaceStore) Committed(context.Context, *store.CommandIdempotency) (bool, error) {
+	return f.committed != nil && !f.concurrentCommit, f.lookupErr
+}
+func (f *fakeWorkspaceStore) Replay(_ context.Context, _ store.ExamDraftContentChange, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
+	f.idempotency = command
+	f.replays++
+	if f.committed == nil {
+		return nil, store.NewErrConflict("command_outcome", "command_outcome_missing", nil)
+	}
+	replayed := *f.committed
+	replayed.Replayed = true
+	return &replayed, nil
 }
 func (f *fakeWorkspaceStore) ReserveObject(_ context.Context, input *store.ExamStarterWorkspaceReservation) (*model.StarterWorkspaceObject, error) {
 	f.reservation = input

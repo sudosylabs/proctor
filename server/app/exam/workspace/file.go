@@ -185,6 +185,11 @@ func (s *Service) stageAndFinalize(
 	effectOperation ChangeOperation,
 	run mutationRunner,
 ) (Result, error) {
+	if result, replayed, err := s.replayUpload(ctx, inv, authorization, examID, entryID, expectedRevision,
+		commandIdempotency, auditOperation, effectOperation); replayed || err != nil {
+		return result, err
+	}
+
 	at := model.TimeUTC(s.now())
 	if entryID.IsZero() {
 		entryID = s.newEntryID()
@@ -250,6 +255,49 @@ func (s *Service) stageAndFinalize(
 	}
 
 	return result, nil
+}
+
+// replayUpload answers a submission whose key already has an outcome: with
+// the committed result, or with the refusal when the key was used for another
+// request. Its bool reports that it answered; with nothing committed under the
+// key it answers nothing, and the upload goes ahead. It runs before anything is
+// reserved or staged, so a retry whose reply was lost depends neither on
+// storage accepting uploads (during a storage move it refuses them) nor on
+// storing the bytes again. The caller has already authorized this submission
+// to change the exam's starter workspace.
+func (s *Service) replayUpload(
+	ctx context.Context,
+	inv invocation.Invocation,
+	authorization authorizationDecision,
+	examID model.ExamID,
+	entryID model.StarterWorkspaceEntryID,
+	expectedRevision int64,
+	commandIdempotency *store.CommandIdempotency,
+	auditOperation string,
+	effectOperation ChangeOperation,
+) (Result, bool, error) {
+	committed, lookupErr := s.workspaces.Committed(ctx, commandIdempotency)
+	if lookupErr == nil && !committed {
+		return Result{}, false, nil
+	}
+	// A replay, and a refusal such as a key reused for another request, is
+	// audited like the command itself.
+	replay := &store.ExamStarterWorkspaceMutation{
+		ExamDraftContentChange: contentChange(inv, authorization, examID, expectedRevision),
+		EntryID:                entryID,
+	}
+	result, err := s.runMutation(ctx, inv, authorization, auditOperation, effectOperation, replay, commandIdempotency,
+		func(
+			ctx context.Context,
+			mutation *store.ExamStarterWorkspaceMutation,
+			command *store.CommandIdempotency,
+		) (*store.ExamStarterWorkspaceMutationResult, error) {
+			if lookupErr != nil {
+				return nil, lookupErr
+			}
+			return s.workspaces.Replay(ctx, mutation.ExamDraftContentChange, command)
+		})
+	return result, true, err
 }
 
 func validSHA256(value string) bool {

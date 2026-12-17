@@ -93,7 +93,9 @@ func (r *transactionRetrier) again(ctx context.Context, attempt int, delay *time
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
-		return false, fmt.Errorf("wait to run a rolled-back transaction again (%v): %w", err, context.Cause(ctx))
+		// The failure's text, not the failure: wrapped, it would still read
+		// as transient to every caller that asks.
+		return false, fmt.Errorf("wait to run a rolled-back transaction again (%s): %w", err.Error(), context.Cause(ctx))
 	case <-timer.C:
 	}
 	r.retried.Add(1)

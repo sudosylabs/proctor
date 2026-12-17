@@ -10,6 +10,7 @@ package route
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -31,7 +32,9 @@ import (
 //
 // A type with its own UnmarshalJSON owns its shape; the check stops there.
 // Optional and the policy documents check their contents by decoding them
-// through DecodeJSONObject, which applies these rules again.
+// through DecodeJSONObject, which applies these rules again, with paths
+// relative to the member. The check decodes such a member itself to report
+// those errors under the member's path.
 
 // MemberError names the member a request body got wrong.
 type MemberError struct {
@@ -65,8 +68,11 @@ func checkShape(value json.RawMessage, goType reflect.Type, path string) error {
 	for goType.Kind() == reflect.Pointer {
 		goType = goType.Elem()
 	}
-	if ownsShape(goType) || isNull(value) {
+	if isNull(value) {
 		return nil
+	}
+	if ownsShape(goType) {
+		return checkOwnedShape(value, goType, path)
 	}
 	switch goType.Kind() {
 	case reflect.Struct:
@@ -119,6 +125,22 @@ func checkObjectShape(value json.RawMessage, goType reflect.Type, path string) e
 		}
 	}
 	return nil
+}
+
+// checkOwnedShape reports a member error from a member that decodes itself
+// under the member's path. Any other failure is the decoder's to report.
+func checkOwnedShape(value json.RawMessage, goType reflect.Type, path string) error {
+	if path == "" {
+		return nil // the body itself: its own paths are already complete
+	}
+	var member *MemberError
+	if !errors.As(json.Unmarshal(value, reflect.New(goType).Interface()), &member) {
+		return nil
+	}
+	if member.Path == "" {
+		return &MemberError{Path: path, Problem: member.Problem}
+	}
+	return &MemberError{Path: path + "." + member.Path, Problem: member.Problem}
 }
 
 func checkMember(value json.RawMessage, goType reflect.Type, path string) error {

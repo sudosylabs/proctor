@@ -88,7 +88,20 @@ func TestDecodeJSONObjectChecksOptionalContents(t *testing.T) {
 	err := DecodeJSONObject([]byte(`{"note":{}}`), &decoded)
 	var member *MemberError
 	require.ErrorAs(t, err, &member)
-	require.Equal(t, "text", member.Path)
+	require.Equal(t, "note.text", member.Path, "the path names the member from the body down")
+	require.Equal(t, "note.text is required", member.Error())
+}
+
+func TestDecodeJSONObjectNamesAMemberInsideAnOptionalElement(t *testing.T) {
+	t.Parallel()
+	var decoded struct {
+		Notes []Optional[shapeNote] `json:"notes"`
+	}
+	err := DecodeJSONObject([]byte(`{"notes":[{"text":"a"},{"text":"b","extra":1}]}`), &decoded)
+	var member *MemberError
+	require.ErrorAs(t, err, &member)
+	require.Equal(t, "notes[].extra", member.Path)
+	require.Equal(t, "is not a member", member.Problem)
 }
 
 func TestDecodeJSONRefusesANullBody(t *testing.T) {

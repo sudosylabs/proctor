@@ -37732,7 +37732,7 @@
       },
       "RetentionProposedPolicy": {
         "additionalProperties": false,
-        "description": "Optional settings to preview before saving them, with the same members as the Retention Policy PUT body except `expected_revision`. Every member must be present and not null, or the request is refused with `request.invalid`. The preview counts the current records under these settings and is marked `proposed`.",
+        "description": "Optional settings to preview before saving them, with the same members as the Retention Policy PUT body except `expected_revision`, and the same rules: every retention period must be present and not null, and `candidate_notices` may be left out, which means false, but not sent as null. Otherwise the request is refused with `request.invalid`. The preview counts the current records under these settings and is marked `proposed`.",
         "properties": {
           "audit_retention_days": {
             "minimum": 0,
@@ -37743,6 +37743,7 @@
             "type": "integer"
           },
           "candidate_notices": {
+            "default": false,
             "type": "boolean"
           },
           "deletion_grace_days": {
@@ -37773,8 +37774,7 @@
           "security_operational_retention_days",
           "audit_retention_days",
           "export_retention_days",
-          "deletion_grace_days",
-          "candidate_notices"
+          "deletion_grace_days"
         ],
         "type": "object"
       },

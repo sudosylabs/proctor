@@ -18,13 +18,13 @@ import (
 
 type retentionPolicyRequest struct {
 	ExpectedRevision                 int64                `json:"expected_revision"`
-	SubmissionRetentionDays          route.Optional[int]  `json:"submission_retention_days"`
-	IntegrityRetentionDays           route.Optional[int]  `json:"integrity_retention_days"`
-	BrowserActivityRetentionDays     route.Optional[int]  `json:"browser_activity_retention_days"`
-	SecurityOperationalRetentionDays route.Optional[int]  `json:"security_operational_retention_days"`
-	AuditRetentionDays               route.Optional[int]  `json:"audit_retention_days"`
-	ExportRetentionDays              route.Optional[int]  `json:"export_retention_days"`
-	DeletionGraceDays                route.Optional[int]  `json:"deletion_grace_days"`
+	SubmissionRetentionDays          int                  `json:"submission_retention_days"`
+	IntegrityRetentionDays           int                  `json:"integrity_retention_days"`
+	BrowserActivityRetentionDays     int                  `json:"browser_activity_retention_days"`
+	SecurityOperationalRetentionDays int                  `json:"security_operational_retention_days"`
+	AuditRetentionDays               int                  `json:"audit_retention_days"`
+	ExportRetentionDays              int                  `json:"export_retention_days"`
+	DeletionGraceDays                int                  `json:"deletion_grace_days"`
 	CandidateNotices                 route.Optional[bool] `json:"candidate_notices"`
 }
 
@@ -144,26 +144,13 @@ func requiredRetentionPolicySettings(body retentionPolicyRequest) (model.Retenti
 	if value := body.CandidateNotices.ValuePointer(); value != nil {
 		settings.CandidateNotices = *value
 	}
-	fields := []struct {
-		name        string
-		source      route.Optional[int]
-		destination *int
-	}{
-		{"submission_retention_days", body.SubmissionRetentionDays, &settings.SubmissionRetentionDays},
-		{"integrity_retention_days", body.IntegrityRetentionDays, &settings.IntegrityRetentionDays},
-		{"browser_activity_retention_days", body.BrowserActivityRetentionDays, &settings.BrowserActivityRetentionDays},
-		{"security_operational_retention_days", body.SecurityOperationalRetentionDays, &settings.SecurityOperationalRetentionDays},
-		{"audit_retention_days", body.AuditRetentionDays, &settings.AuditRetentionDays},
-		{"export_retention_days", body.ExportRetentionDays, &settings.ExportRetentionDays},
-		{"deletion_grace_days", body.DeletionGraceDays, &settings.DeletionGraceDays},
-	}
-	for _, field := range fields {
-		value := field.source.ValuePointer()
-		if value == nil {
-			return model.RetentionPolicySettings{}, apperror.New("request.invalid").WithField("field", field.name)
-		}
-		*field.destination = *value
-	}
+	settings.SubmissionRetentionDays = body.SubmissionRetentionDays
+	settings.IntegrityRetentionDays = body.IntegrityRetentionDays
+	settings.BrowserActivityRetentionDays = body.BrowserActivityRetentionDays
+	settings.SecurityOperationalRetentionDays = body.SecurityOperationalRetentionDays
+	settings.AuditRetentionDays = body.AuditRetentionDays
+	settings.ExportRetentionDays = body.ExportRetentionDays
+	settings.DeletionGraceDays = body.DeletionGraceDays
 	return settings, nil
 }
 

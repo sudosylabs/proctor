@@ -598,41 +598,19 @@ var openAPIDTOExceptions = map[string]dtoSchemaException{
 		Required:    []string{"from_session_start"},
 		NonNullable: []string{"from_session_start"},
 	},
-	// PUT-style replacements: Optional detects an omitted setting so the
-	// handler can name it, and every member must be supplied and non-null,
-	// except a Session length, whose null keeps the deployment default.
-	"AccessPolicySettingsRequest": {Required: []string{
-		"revoke_existing_sessions", "local_login_enabled", "public_registration_enabled", "invitation_admission_enabled",
-		"invitation_local_credential_enabled", "desktop_authorization_enabled", "provider_admissions", "role_holder_mfa_required",
-		"session_idle_minutes", "session_absolute_minutes",
-	}, Nullable: []string{"session_idle_minutes", "session_absolute_minutes"}},
-	"DesktopCompatibilityPolicyRequest": {
-		Required:    []string{"minimum_desktop_release", "revoked_desktop_builds", "administrator_message", "availability"},
-		NonNullable: []string{"retry_at"},
+	// A Session length is required but may be null, which keeps the
+	// deployment default.
+	"AccessPolicySettingsRequest": {
+		Required: []string{"session_idle_minutes", "session_absolute_minutes"},
+		Nullable: []string{"session_idle_minutes", "session_absolute_minutes"},
 	},
-	"PluginSettingsRequest": {Required: []string{"enabled", "settings"}},
-	"RetentionProposedPolicy": {Required: []string{
-		"submission_retention_days", "integrity_retention_days", "browser_activity_retention_days",
-		"security_operational_retention_days", "audit_retention_days", "export_retention_days", "deletion_grace_days",
-		"candidate_notices",
-	}},
-	"RetentionPolicyRequest": {
-		Required: []string{
-			"submission_retention_days", "integrity_retention_days", "browser_activity_retention_days",
-			"security_operational_retention_days", "audit_retention_days", "export_retention_days", "deletion_grace_days",
-		},
-		NonNullable: []string{"candidate_notices"},
-	},
-	"BootstrapInstallationRequest": {Required: []string{"institution", "administrator"}},
-	"CompleteExamRecordsRequest":   {Required: []string{"expected_revision", "acknowledged_evidence_revision"}},
-	"ReleaseRetentionHoldRequest": {
-		Required:    []string{"expected_revision"},
-		NonNullable: []string{"exam_sitting_id", "submission_id"},
-	},
-	"WaiveSubmissionReviewRequest": {
-		Required:    []string{"expected_revision", "expected_review_revision", "expected_discrepancy_count"},
-		NonNullable: []string{"expected_delivery_inventory_revision"},
-	},
+	// Optional members the handler refuses as null.
+	"DesktopCompatibilityPolicyRequest": {NonNullable: []string{"retry_at"}},
+	"RetentionProposedPolicy":           {NonNullable: []string{"candidate_notices"}},
+	"RetentionPolicyRequest":            {NonNullable: []string{"candidate_notices"}},
+	"BootstrapInstallationRequest":      {Required: []string{"institution", "administrator"}},
+	"ReleaseRetentionHoldRequest":       {NonNullable: []string{"exam_sitting_id", "submission_id"}},
+	"WaiveSubmissionReviewRequest":      {NonNullable: []string{"expected_delivery_inventory_revision"}},
 	// Presence-aware members that may be omitted but never cleared.
 	"ApplyExamSittingCorrectionRequest": {NonNullable: []string{"instructions_markdown", "browser_policy"}},
 	"ArchiveAcademicRequest":            {NonNullable: []string{"expected_revision"}},
@@ -640,25 +618,12 @@ var openAPIDTOExceptions = map[string]dtoSchemaException{
 	// size is a pointer so the handler can tell a file mutation that omits it.
 	"CandidateWorkspaceBatchMutation": {NonNullable: []string{"size"}},
 	"CreateRetentionHoldRequest":      {NonNullable: []string{"exam_sitting_id", "submission_id", "until"}},
-	"RetentionPreviewRequest": {
-		Required: []string{
-			"proposed_policy.submission_retention_days", "proposed_policy.integrity_retention_days",
-			"proposed_policy.browser_activity_retention_days", "proposed_policy.security_operational_retention_days",
-			"proposed_policy.audit_retention_days", "proposed_policy.export_retention_days",
-			"proposed_policy.deletion_grace_days", "proposed_policy.candidate_notices",
-		},
-		NonNullable: append([]string{"proposed_policy"}, []string{
-			"proposed_policy.submission_retention_days", "proposed_policy.integrity_retention_days",
-			"proposed_policy.browser_activity_retention_days", "proposed_policy.security_operational_retention_days",
-			"proposed_policy.audit_retention_days", "proposed_policy.export_retention_days",
-			"proposed_policy.deletion_grace_days", "proposed_policy.candidate_notices",
-		}...),
-	},
-	"UpdateAcademicPeriodRequest": {NonNullable: []string{"expected_revision", "start_at", "end_at"}},
-	"UpdateAcademicUnitRequest":   {NonNullable: []string{"expected_revision"}},
-	"UpdateClassRequest":          {NonNullable: []string{"expected_revision"}},
-	"UpdateProgrammeRequest":      {NonNullable: []string{"expected_revision"}},
-	"UpdateProgrammeLevelRequest": {NonNullable: []string{"expected_revision"}},
+	"RetentionPreviewRequest":         {NonNullable: []string{"proposed_policy", "proposed_policy.candidate_notices"}},
+	"UpdateAcademicPeriodRequest":     {NonNullable: []string{"expected_revision", "start_at", "end_at"}},
+	"UpdateAcademicUnitRequest":       {NonNullable: []string{"expected_revision"}},
+	"UpdateClassRequest":              {NonNullable: []string{"expected_revision"}},
+	"UpdateProgrammeRequest":          {NonNullable: []string{"expected_revision"}},
+	"UpdateProgrammeLevelRequest":     {NonNullable: []string{"expected_revision"}},
 	"UpdateExamSittingScheduleRequest": {NonNullable: []string{
 		"exam_revision_id", "class_id", "scheduled_start_at", "scheduled_end_at",
 		"join_window", "join_window.opens_at", "join_window.closes_at",

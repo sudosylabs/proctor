@@ -22,12 +22,12 @@ import (
 )
 
 type desktopCompatibilityPolicyRequest struct {
-	ExpectedRevision      int64                                           `json:"expected_revision"`
-	MinimumDesktopRelease route.Optional[string]                          `json:"minimum_desktop_release"`
-	RevokedDesktopBuilds  route.Optional[[]desktopBuildRevocationRequest] `json:"revoked_desktop_builds"`
-	AdministratorMessage  route.Optional[string]                          `json:"administrator_message"`
-	Availability          route.Optional[string]                          `json:"availability"`
-	RetryAt               route.Optional[string]                          `json:"retry_at"`
+	ExpectedRevision      int64                           `json:"expected_revision"`
+	MinimumDesktopRelease string                          `json:"minimum_desktop_release"`
+	RevokedDesktopBuilds  []desktopBuildRevocationRequest `json:"revoked_desktop_builds"`
+	AdministratorMessage  string                          `json:"administrator_message"`
+	Availability          string                          `json:"availability"`
+	RetryAt               route.Optional[string]          `json:"retry_at"`
 }
 
 type desktopBuildRevocationRequest struct {
@@ -265,34 +265,6 @@ func (h desktopCompatibilityPolicyHandlers) replace(
 func requiredDesktopCompatibilityPolicySettings(
 	body desktopCompatibilityPolicyRequest,
 ) (model.DesktopCompatibilityPolicySettings, error) {
-	minimumRelease := body.MinimumDesktopRelease.ValuePointer()
-	if minimumRelease == nil {
-		return model.DesktopCompatibilityPolicySettings{}, apperror.New(
-			"request.invalid",
-		).WithField("field", "minimum_desktop_release")
-	}
-
-	revokedBuilds := body.RevokedDesktopBuilds.ValuePointer()
-	if revokedBuilds == nil {
-		return model.DesktopCompatibilityPolicySettings{}, apperror.New(
-			"request.invalid",
-		).WithField("field", "revoked_desktop_builds")
-	}
-
-	message := body.AdministratorMessage.ValuePointer()
-	if message == nil {
-		return model.DesktopCompatibilityPolicySettings{}, apperror.New(
-			"request.invalid",
-		).WithField("field", "administrator_message")
-	}
-
-	availability := body.Availability.ValuePointer()
-	if availability == nil {
-		return model.DesktopCompatibilityPolicySettings{}, apperror.New(
-			"request.invalid",
-		).WithField("field", "availability")
-	}
-
 	if body.RetryAt.IsNull() {
 		return model.DesktopCompatibilityPolicySettings{}, apperror.New(
 			"request.invalid",
@@ -311,8 +283,8 @@ func requiredDesktopCompatibilityPolicySettings(
 		retryAt = model.OptionalTimeFrom(parsed)
 	}
 
-	canonicalBuilds := make([]model.DesktopBuildRevocationRequest, 0, len(*revokedBuilds))
-	for _, revocation := range *revokedBuilds {
+	canonicalBuilds := make([]model.DesktopBuildRevocationRequest, 0, len(body.RevokedDesktopBuilds))
+	for _, revocation := range body.RevokedDesktopBuilds {
 		canonicalBuilds = append(canonicalBuilds, model.DesktopBuildRevocationRequest{
 			BuildID: revocation.BuildID, Reason: strings.TrimSpace(revocation.Reason),
 		})
@@ -321,10 +293,10 @@ func requiredDesktopCompatibilityPolicySettings(
 		return strings.Compare(left.BuildID, right.BuildID)
 	})
 	return model.DesktopCompatibilityPolicySettings{
-		MinimumDesktopRelease: *minimumRelease,
+		MinimumDesktopRelease: body.MinimumDesktopRelease,
 		RevokedDesktopBuilds:  canonicalBuilds,
-		AdministratorMessage:  strings.TrimSpace(*message),
-		Availability:          model.DesktopAvailability(*availability),
+		AdministratorMessage:  strings.TrimSpace(body.AdministratorMessage),
+		Availability:          model.DesktopAvailability(body.Availability),
 		RetryAt:               retryAt,
 	}, nil
 }

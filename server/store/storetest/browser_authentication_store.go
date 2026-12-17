@@ -551,15 +551,16 @@ func TestDesktopAuthorizationAuthenticationPathSharing(t *testing.T, ss store.St
 	binding := bindDesktopAuthorization(t, ctx, ss.BrowserAuthentication(), handle, proof, state)
 
 	// A writer in flight holds every step of a sign-in.
+	authentication := &store.DesktopAuthorizationAuthentication{
+		BindingHash: model.HashToken(binding), UserID: user.ID, AuthenticationMethod: "password",
+		PasswordProof:          testPasswordProof(t, ctx, ss, user.ID),
+		AuthenticationStrength: model.AuthenticationSingleFactor, AuthenticatedAt: DatabaseNow(t, ss),
+		Capabilities: capabilities,
+	}
 	writerPID, releaseWriter := probe.HoldExclusive(t, ctx)
 	authenticated := make(chan error, 1)
 	go func() {
-		result, authenticateErr := ss.BrowserAuthentication().AuthenticateDesktopAuthorization(ctx, &store.DesktopAuthorizationAuthentication{
-			BindingHash: model.HashToken(binding), UserID: user.ID, AuthenticationMethod: "password",
-			PasswordProof:          testPasswordProof(t, ctx, ss, user.ID),
-			AuthenticationStrength: model.AuthenticationSingleFactor, AuthenticatedAt: DatabaseNow(t, ss),
-			Capabilities: capabilities,
-		})
+		result, authenticateErr := ss.BrowserAuthentication().AuthenticateDesktopAuthorization(ctx, authentication)
 		if authenticateErr == nil && (result == nil || result.Denied) {
 			authenticateErr = errors.New("sign-in was denied")
 		}

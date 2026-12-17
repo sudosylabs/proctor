@@ -29,7 +29,8 @@ import (
 // The zero value runs every transaction once. Tests leave it so, which keeps
 // a lock-order test failing on its first deadlock instead of retrying past
 // it. To check that bodies really can run twice, run the integration suite
-// with PROCTOR_TEST_REHEARSE_RETRIES set: see rehearsedDeadlock.
+// with PROCTOR_TEST_REHEARSE_RETRIES set: see rehearsedDeadlock. That run
+// still fails on a real deadlock, so lock-order tests keep their meaning.
 type TransactionRetry struct {
 	// Attempts counts the first run; 1 or less runs once.
 	Attempts       int
@@ -68,10 +69,12 @@ type transactionRetrier struct {
 }
 
 // rehearsedDeadlock is the failure a rehearsing retrier gives a first
-// attempt. It is what PostgreSQL would report had the deadlock struck as the
-// body finished, the latest moment it can, when the body has done all it
-// would do outside the transaction: a test suite run this way shows whether
-// every body really can run twice.
+// attempt. It is what PostgreSQL would report had a deadlock struck after the
+// body finished and before COMMIT, when the body has done all it would do
+// outside the transaction: a test suite run this way shows whether every body
+// really can run twice. It does not rehearse a failure raised by COMMIT itself
+// or one in the middle of a body. Only the rehearsal is retried: a real
+// deadlock under rehearsal fails as it would in any test.
 var rehearsedDeadlock = &pq.Error{Code: postgresDeadlockDetected, Message: "rehearsed deadlock: the transaction runs again"}
 
 // TransactionRetryCounts is how many transactions this Store ran again, and
@@ -93,6 +96,11 @@ func (ss *SQLStore) TransactionRetries() TransactionRetryCounts {
 // reported as a deadlock. A nil retrier runs once.
 func (r *transactionRetrier) again(ctx context.Context, attempt int, delay *time.Duration, err error) (bool, error) {
 	if r == nil || r.policy.Attempts <= 1 || !IsTransientError(err) {
+		return false, err
+	}
+	// A rehearsing test Store retries only its own rehearsal, so a real
+	// deadlock still fails a lock-order test on its first occurrence.
+	if r.rehearse && err != rehearsedDeadlock { //nolint:errorlint // the rehearsal's own value, never wrapped
 		return false, err
 	}
 	if attempt >= r.policy.Attempts {

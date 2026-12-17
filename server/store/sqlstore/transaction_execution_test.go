@@ -306,4 +306,15 @@ func TestRehearsedRetryRunsEveryBodyTwiceAndCommitsOnce(t *testing.T) {
 		"the first attempt runs its whole body, then rolls back before commit")
 	require.Equal(t, []string{"begin", "body", "commit", "rollback"}, run(true),
 		"a body that must run once is not rehearsed")
+
+	var attempts int
+	_, err := runSQLTransaction(context.Background(), func(context.Context) (*transactionTestTx, error) {
+		var events []string
+		return &transactionTestTx{events: &events, retry: retrier}, nil
+	}, "attempt", func(context.Context, *transactionTestTx) (string, error) {
+		attempts++
+		return "", &pq.Error{Code: postgresDeadlockDetected}
+	})
+	require.Error(t, err)
+	require.Equal(t, 1, attempts, "a real deadlock is not retried while rehearsing")
 }

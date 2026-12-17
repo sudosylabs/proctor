@@ -320,7 +320,7 @@ func requireDesktopAuthorizationAuthenticationPath(
 	tx *sqlxTxWrapper,
 	input *store.DesktopAuthorizationAuthentication,
 ) error {
-	if err := lockSystemAdministratorAuthenticationPaths(ctx, tx); err != nil {
+	if err := lockSystemAdministratorAuthenticationPathsShared(ctx, tx); err != nil {
 		return err
 	}
 
@@ -884,7 +884,7 @@ func (s SQLBrowserAuthenticationStore) IssueCode(
 		// Whichever mutation commits first is therefore authoritative: a later
 		// IssueCode observes the disabled user, while a later disablement follows
 		// and invalidates the already-issued code path before exchange.
-		if err := lockSystemAdministratorAuthenticationPaths(ctx, tx); err != nil {
+		if err := lockSystemAdministratorAuthenticationPathsShared(ctx, tx); err != nil {
 			return nil, err
 		}
 

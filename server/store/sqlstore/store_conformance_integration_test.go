@@ -54,6 +54,36 @@ func TestBrowserAuthenticationStore(t *testing.T) {
 	storetest.TestBrowserAuthenticationStore(t, sqlStore, peer.BrowserAuthentication())
 }
 
+func TestDesktopAuthorizationAuthenticationPathSharing(t *testing.T) {
+	t.Parallel()
+	sqlStore := openTestStore(t)
+	resetTestStore(t, sqlStore)
+	storetest.TestDesktopAuthorizationAuthenticationPathSharing(t, sqlStore, storetest.DesktopAuthorizationPathLockProbe{
+		HoldShared: func(t *testing.T, ctx context.Context) func() {
+			t.Helper()
+			connection, err := sqlStore.GetMaster().DB().Conn(ctx)
+			require.NoError(t, err)
+			_, err = connection.ExecContext(ctx, `SELECT pg_advisory_lock_shared(hashtextextended($1, 0))`, systemAdministratorAuthenticationPathLock)
+			if err != nil {
+				_ = connection.Close()
+				require.NoError(t, err)
+			}
+			return func() {
+				_, _ = connection.ExecContext(context.Background(), `SELECT pg_advisory_unlock_shared(hashtextextended($1, 0))`, systemAdministratorAuthenticationPathLock)
+				_ = connection.Close()
+			}
+		},
+		HoldExclusive: func(t *testing.T, ctx context.Context) (int, func()) {
+			t.Helper()
+			return holdSystemAdministratorAuthenticationPathFence(t, ctx, sqlStore)
+		},
+		WaitForBlocked: func(t *testing.T, ctx context.Context, blockerPID, want int) {
+			t.Helper()
+			waitForBlockedSystemAdministratorAuthenticationPathTransactions(t, ctx, sqlStore, blockerPID, want)
+		},
+	})
+}
+
 func TestBrowserAuthenticationMaintenance(t *testing.T) {
 	t.Parallel()
 	StoreTest(t, storetest.TestBrowserAuthenticationMaintenance)

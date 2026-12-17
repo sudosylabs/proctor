@@ -78,7 +78,7 @@ func exchangeDesktopAuthorizationCode(
 	tx *sqlxTxWrapper,
 	input *store.DesktopAuthorizationExchange,
 ) (*store.DesktopAuthorizationExchangeResult, error) {
-	if err := lockSystemAdministratorAuthenticationPaths(ctx, tx); err != nil {
+	if err := lockSystemAdministratorAuthenticationPathsShared(ctx, tx); err != nil {
 		return nil, err
 	}
 

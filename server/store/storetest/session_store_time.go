@@ -158,3 +158,34 @@ func minTime(a, b time.Time) time.Time {
 	}
 	return b
 }
+
+// A node whose clock leads the database dates the proof it hands to Save.
+// Every later check of the session (recent authentication for MFA setup, the
+// Desktop handover) judges by the database clock, so the issued session must
+// not look authenticated in the future.
+func testSessionIssuedByTheDatabaseClock(t *testing.T, ss store.Store) {
+	ctx := context.Background()
+	user := saveUser(t, ctx, ss)
+	before := DatabaseNow(t, ss)
+	nodeNow := before.Add(2 * time.Second)
+	session, credentials, _ := newSessionAt(user.ID.String(), nodeNow)
+	session.AuthenticatedAt = nodeNow
+	session.AuthenticationStrength = model.AuthenticationMultiFactor
+	session.MFACompletedAt = model.OptionalTimeFrom(nodeNow)
+	session.LastActivityAt = nodeNow
+	saved, savedCredentials, err := SaveSession(ctx, ss, testSessionCreation(t, ctx, ss, session, credentials, 10))
+	require.NoError(t, err)
+	after := DatabaseNow(t, ss)
+
+	require.False(t, saved.CreatedAt.Before(model.TimeUTC(before)) || saved.CreatedAt.After(after),
+		"issued at %v, database clock %v..%v", saved.CreatedAt, before, after)
+	require.True(t, saved.AuthenticatedAt.Equal(saved.CreatedAt), "authenticated at %v, issued at %v", saved.AuthenticatedAt, saved.CreatedAt)
+	require.True(t, saved.MFACompletedAt.Time.Equal(saved.CreatedAt), "second factor at %v, issued at %v", saved.MFACompletedAt.Time, saved.CreatedAt)
+	require.True(t, saved.LastActivityAt.Equal(saved.CreatedAt), "activity at %v, issued at %v", saved.LastActivityAt, saved.CreatedAt)
+	stored, err := ss.Session().Get(ctx, saved.ID)
+	require.NoError(t, err)
+	require.True(t, stored.AuthenticatedAt.Equal(saved.AuthenticatedAt), "stored proof %v, returned %v", stored.AuthenticatedAt, saved.AuthenticatedAt)
+	principal := sessionPrincipal(stored, savedCredentials[0])
+	require.True(t, principal.IsRecentlyAuthenticated(after, time.Minute),
+		"a session issued a moment ago is not recently authenticated by the database clock")
+}

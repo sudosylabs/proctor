@@ -140,8 +140,47 @@ func (s SQLSessionStore) Save(
 		return nil, nil, store.NewErrInvalidInput("session", "maximum_active", maximumActive)
 	}
 
+	result, err := runSQLTransaction(ctx, s.GetMaster().Begin, "session save", func(
+		ctx context.Context,
+		tx *sqlxTxWrapper,
+	) (*sessionSaveTransactionResult, error) {
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		candidate, prepared, err := prepareIssuedSession(session, credentials, at)
+		if err != nil {
+			return nil, err
+		}
+		return saveSession(ctx, tx, input, candidate, prepared, maximumActive)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return result.session, result.credentials, nil
+}
+
+// prepareIssuedSession dates a new session by the database, like every later
+// check of it. The node dated its proof by its own clock, so a proof the node
+// says came after the issuing instant is recorded at that instant: a fresh
+// session must never look authenticated in the future, which the recent
+// authentication and Desktop handover checks would refuse.
+func prepareIssuedSession(
+	session *model.Session,
+	credentials []*model.SessionCredential,
+	at time.Time,
+) (*model.Session, []*model.SessionCredential, error) {
 	candidate := *session
-	at := model.NowUTC()
+	at = UTCTime(at)
+	if candidate.AuthenticatedAt.After(at) {
+		candidate.AuthenticatedAt = at
+	}
+	if candidate.MFACompletedAt.Valid && candidate.MFACompletedAt.Time.After(at) {
+		candidate.MFACompletedAt = model.OptionalTimeFrom(at)
+	}
+	if candidate.LastActivityAt.After(at) {
+		candidate.LastActivityAt = at
+	}
 	candidate.PrepareCreate(model.NewSessionID(), at)
 	if err := candidate.Validate(); err != nil {
 		return nil, nil, err
@@ -150,17 +189,7 @@ func (s SQLSessionStore) Save(
 	if err != nil {
 		return nil, nil, err
 	}
-
-	result, err := runSQLTransaction(ctx, s.GetMaster().Begin, "session save", func(
-		ctx context.Context,
-		tx *sqlxTxWrapper,
-	) (*sessionSaveTransactionResult, error) {
-		return saveSession(ctx, tx, input, &candidate, prepared, maximumActive)
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return result.session, result.credentials, nil
+	return &candidate, prepared, nil
 }
 
 func saveSession(

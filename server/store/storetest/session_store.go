@@ -33,6 +33,7 @@ func TestSessionStores(t *testing.T, ss store.Store) {
 	t.Run("UpdateActivity", func(t *testing.T) { testSessionUpdateActivity(t, ss) })
 	t.Run("EnforceExpiry", func(t *testing.T) { testSessionEnforceExpiry(t, ss) })
 	t.Run("NativeTimeBoundaries", func(t *testing.T) { testSessionNativeTimeBoundaries(t, ss) })
+	t.Run("IssuedByTheDatabaseClock", func(t *testing.T) { testSessionIssuedByTheDatabaseClock(t, ss) })
 	t.Run("Revoke", func(t *testing.T) { testSessionRevoke(t, ss) })
 	t.Run("Revoke", func(t *testing.T) { testSessionRevokeWithAudit(t, ss) })
 	t.Run("SelfRevocationWithAudit", func(t *testing.T) { testSelfSessionRevocationsWithAudit(t, ss) })

@@ -169,18 +169,23 @@ func (h mailDeliveryHandler) send(ctx context.Context, execution job.Execution, 
 	h.recordAttempt(ctx, sending)
 	message, err := mail.OpenDelivery(h.sealer, sending)
 	if err != nil {
+		code := model.MailPayloadUnavailableCode
 		if errors.Is(err, mail.ErrInvalidMessage) {
-			return h.fail(ctx, sending, model.MailMessageInvalidCode, err)
+			code = model.MailMessageInvalidCode
 		}
-		return h.fail(ctx, sending, model.MailPayloadUnavailableCode, err)
+		settle, cancel := afterSend(ctx)
+		defer cancel()
+		return h.fail(settle, sending, code, err)
 	}
 
 	classification, err := h.sender.Send(ctx, message)
+	settle, cancel := afterSend(ctx)
+	defer cancel()
 	if err != nil {
-		return h.transportFailed(ctx, execution, sending, classification, err)
+		return h.transportFailed(settle, execution, sending, classification, err)
 	}
 
-	accepted, err := h.recordAcceptance(ctx, sending)
+	accepted, err := h.recordAcceptance(settle, sending)
 	if err != nil {
 		return mailDeliveryDependencyOutcome(err)
 	}
@@ -192,9 +197,16 @@ func (h mailDeliveryHandler) send(ctx context.Context, execution job.Execution, 
 	return mailDeliverySucceeded(accepted)
 }
 
+// afterSend is the context for writing what became of a delivery that is
+// Sending. It is not cancelled with the run when the node is stopping. A delivery
+// left Sending is failed as uncertain by the next attempt, since only it
+// knows nothing of whether the relay took the message; a failure that
+// certainly reached no relay must be recorded as such.
+func afterSend(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+}
+
 func (h mailDeliveryHandler) recordAcceptance(ctx context.Context, sending *model.MailDelivery) (*model.MailDelivery, error) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-	defer cancel()
 	completion := &store.MailDeliveryCompletion{DeliveryID: sending.ID, ExpectedRevision: sending.Revision,
 		Kind: store.MailDeliveryCompletionAccepted, At: model.TimeUTC(h.now())}
 	var lastErr error

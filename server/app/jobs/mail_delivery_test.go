@@ -450,6 +450,37 @@ func TestMailDeliveryHandlerClassifiesRetryableAndPermanentFailures(t *testing.T
 	}
 }
 
+// cancelledWritesMailStore refuses writes once their context is cancelled,
+// as a database does.
+type cancelledWritesMailStore struct{ *mailStoreFake }
+
+func (s cancelledWritesMailStore) CompleteDelivery(ctx context.Context, completion *store.MailDeliveryCompletion) (*model.MailDelivery, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return s.mailStoreFake.CompleteDelivery(ctx, completion)
+}
+
+// A node stopping mid-send cancels the run. A send that certainly reached no
+// relay must go back to the queue: left Sending, the next attempt would fail
+// it for good as possibly delivered.
+func TestMailDeliveryRequeuesASendCancelledByShutdown(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 8, 17, 12, 0, 0, 0, time.UTC)
+	sealer, record, delivery := mailDeliveryHandlerFixture(t, at, time.Hour)
+	persistence := &mailStoreFake{delivery: delivery}
+	ctx, stop := context.WithCancel(context.Background())
+	sender := &mailSenderFake{enabled: true, outcome: mail.TransportTemporary, err: context.Canceled, afterSend: stop}
+	descriptor := NewMailDelivery(MailDeliveryDependencies{
+		Deliveries: cancelledWritesMailStore{persistence}, Sender: sender, Sealer: sealer, Relevance: mail.DeliveryIsRelevant,
+		Now: func() time.Time { return at.Add(time.Second) },
+	}).Descriptor
+	outcome := descriptor.Handler.Run(ctx, job.NewExecution(record, nil, nil, nil))
+	require.Equal(t, job.OutcomeRetryableFailure, outcome.Kind, "%#v", outcome)
+	require.Equal(t, model.MailDeliveryQueued, persistence.delivery.State)
+	require.Equal(t, "mail.transport.temporary", persistence.delivery.PublicFailureCode)
+}
+
 func TestMailDeliveryHandlerFailsTemporaryFailureOnLastJobAttempt(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 8, 17, 12, 0, 0, 0, time.UTC)

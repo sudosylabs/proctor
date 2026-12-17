@@ -20,6 +20,9 @@ import (
 )
 
 const (
+	// ExamPolicySchemaVersion is the shape of the policy documents this code
+	// writes. Each published revision stores the version it was published
+	// with; see DecodeExamPolicySet before changing the shape.
 	ExamPolicySchemaVersion = 3
 	ExamPolicySetMaxBytes   = 64 * 1024
 )
@@ -293,14 +296,34 @@ func EncodeExamPolicySet(policy ExamPolicySet) ([]byte, error) {
 	return data, nil
 }
 
-// DecodeExamPolicySet reads a stored policy document and refuses one that
-// lacks any member: a missing member is never read as its default, so an
-// exam cannot quietly change policy when the code's defaults change.
+// DecodeExamPolicySet reads a policy document of the current schema version
+// and refuses one that lacks any member: a missing member is never read as its
+// default, so an exam cannot quietly change policy when the code's defaults
+// change.
 //
-// The documents live in exam_drafts.policy and exam_revisions.policy_document,
-// and published revisions are never rewritten by the product. A release that
-// adds a member therefore ships a migration writing that member's default into
-// every stored document, or every existing exam stops loading.
+// Changing the shape (adding, removing or reinterpreting a member) affects two
+// kinds of stored document differently:
+//
+//   - A draft's policy (exam_drafts.policy) is editable and has no digest. The
+//     release migrates every draft, writing the value the new member should
+//     have for an exam that predates it.
+//   - A published revision is immutable. Its policy_canonical bytes, their
+//     policy_digest and its policy_schema_version also feed the revision's
+//     content_digest, which attempts, deliveries and integrity evidence refer
+//     to. Never rewrite them, nor policy_document: a revision must keep its
+//     original bytes, identity and meaning. Instead, raise
+//     ExamPolicySchemaVersion for new publications and keep reading the
+//     earlier version: verify the stored digest over the stored bytes, and
+//     interpret that version as it was meant (a member it lacks means the
+//     behaviour before the member existed, which need not be the new
+//     default).
+//
+// Today the revision reader decodes stored canonical bytes with this function
+// and re-encodes them, which is right only while one version exists. The
+// first change of shape must therefore also teach the reader the earlier
+// version. TestPublishedExamPolicyKeepsItsBytesAndDigest fails until it does.
+// The Browser Policy frozen beside it (browser_policy_canonical and its digest)
+// follows the same rule.
 func DecodeExamPolicySet(data []byte) (ExamPolicySet, error) {
 	if len(data) == 0 || len(data) > ExamPolicySetMaxBytes {
 		return ExamPolicySet{}, invalidModelError("DecodeExamPolicySet", "exam_policy", "", "exam policy document size is invalid", "")

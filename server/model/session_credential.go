@@ -18,8 +18,11 @@ const (
 
 // SessionCredential is one hashed opaque credential of a session. Refresh
 // credentials form a rotation family: UsedAt, ParentID and ReplacedByID let
-// app detect replay and revoke the whole family. TokenHash is never in JSON
-// and must never be logged or audited.
+// app detect replay and revoke the whole family. A refresh credential is live
+// (neither set), used (both set: its holder rotated it), or superseded
+// (replaced, never used: a retry of the refresh before it replaced it, because
+// its client never received it). TokenHash is never in JSON and must never be
+// logged or audited.
 type SessionCredential struct {
 	ID           SessionCredentialID
 	CreatedAt    time.Time
@@ -174,16 +177,6 @@ func (sc *SessionCredential) validateRefreshRotation(details string) error {
 			"session_credential",
 			"replaced_by_id",
 			"must not reference the credential itself",
-			details,
-		)
-	}
-
-	if !sc.ReplacedByID.IsZero() && !sc.UsedAt.Valid {
-		return invalidModelError(
-			where,
-			"session_credential",
-			"replaced_by_id",
-			"requires used_at to be set",
 			details,
 		)
 	}

@@ -177,13 +177,14 @@ func rotateRefreshCredential(
 		return nil, err
 	}
 
+	retried := false
 	if current.UsedAt.Valid || !current.ReplacedByID.IsZero() {
-		successor, retryErr := lockUnusedRefreshSuccessor(ctx, tx, session, current, now, input.RetryGrace)
+		live, retryErr := lockRetriedRefreshCredential(ctx, tx, session, current, now, input.RetryGrace)
 		if retryErr != nil {
 			return nil, retryErr
 		}
-		if successor != nil {
-			current = successor
+		if live != nil {
+			current, retried = live, true
 		}
 	}
 	if current.UsedAt.Valid || !current.ReplacedByID.IsZero() {
@@ -231,7 +232,7 @@ func rotateRefreshCredential(
 		return nil, err
 	}
 
-	revokedHashes, err := replaceRefreshCredential(ctx, tx, session, current, newAccess, newRefresh, now)
+	revokedHashes, err := replaceRefreshCredential(ctx, tx, session, current, newAccess, newRefresh, now, retried)
 	if err != nil {
 		return nil, err
 	}
@@ -247,12 +248,22 @@ func rotateRefreshCredential(
 	}, nil
 }
 
-// lockUnusedRefreshSuccessor returns the refresh credential that current was
-// rotated into when current was presented again within grace of its use and
-// the successor was never used, revoked or replaced: the client asked again
-// because it never received the successor. Otherwise it returns nil, and the
-// presentation is reuse.
-func lockUnusedRefreshSuccessor(
+// maximumRefreshRetries bounds how many retries of one refresh are answered.
+const maximumRefreshRetries = 8
+
+// lockRetriedRefreshCredential answers a refresh token presented again within
+// grace of its use, by a client that never received the reply. It follows the
+// rotation from current past every credential an earlier retry superseded
+// (replaced, never used) to the one still live, and returns that live
+// credential for the retry to rotate. It returns nil, making the presentation
+// reuse, when current was not itself used by a rotation, the grace has run,
+// the session's tokens are not key-bound, or any credential on the way was
+// used or revoked: the client did receive a reply and went on with it.
+//
+// A credential superseded by a retry is left replaced and unused, never
+// revoked, so presenting it reaches reuse detection rather than an ordinary
+// refusal: a client still holding it is a second copy of the session.
+func lockRetriedRefreshCredential(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	session *model.Session,
@@ -265,26 +276,33 @@ func lockUnusedRefreshSuccessor(
 		return nil, nil
 	}
 
-	var row sessionCredentialRow
-	err := tx.Get(ctx, &row, `SELECT id, created_at, updated_at, archived_at, session_id, kind,
-			token_hash, family_id, parent_id, replaced_by_id, expires_at, used_at, revoked_at
-		FROM session_credentials
-		WHERE id = ? AND session_id = ? AND kind = ? AND parent_id = ? AND archived_at IS NULL
-		FOR UPDATE`, current.ReplacedByID.String(), session.ID.String(), string(model.SessionCredentialRefresh), current.ID.String())
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+	parent := current
+	for range maximumRefreshRetries {
+		var row sessionCredentialRow
+		err := tx.Get(ctx, &row, `SELECT id, created_at, updated_at, archived_at, session_id, kind,
+				token_hash, family_id, parent_id, replaced_by_id, expires_at, used_at, revoked_at
+			FROM session_credentials
+			WHERE id = ? AND session_id = ? AND kind = ? AND parent_id = ? AND archived_at IS NULL
+			FOR UPDATE`, parent.ReplacedByID.String(), session.ID.String(), string(model.SessionCredentialRefresh), parent.ID.String())
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("lock refresh successor: %w", err)
+		}
+		successor, err := row.model()
+		if err != nil {
+			return nil, err
+		}
+		if successor.UsedAt.Valid || successor.RevokedAt.Valid {
+			return nil, nil
+		}
+		if successor.ReplacedByID.IsZero() {
+			return successor, nil
+		}
+		parent = successor
 	}
-	if err != nil {
-		return nil, fmt.Errorf("lock refresh successor: %w", err)
-	}
-	successor, err := row.model()
-	if err != nil {
-		return nil, err
-	}
-	if successor.UsedAt.Valid || !successor.ReplacedByID.IsZero() || successor.RevokedAt.Valid {
-		return nil, nil
-	}
-	return successor, nil
+	return nil, nil
 }
 
 // lockRefreshCredentialSession takes the per-user fence, then locks the User,
@@ -441,13 +459,17 @@ func prepareRotatedSessionCredentials(
 	return &newAccess, &newRefresh, nil
 }
 
-// replaceRefreshCredential revokes the session's access credentials, inserts the replacements and marks the current refresh credential used.
+// replaceRefreshCredential revokes the session's access credentials, inserts
+// the replacements and marks the current refresh credential replaced: used,
+// or, when a retry supersedes a credential its client never received, left
+// unused (see lockRetriedRefreshCredential).
 func replaceRefreshCredential(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	session *model.Session,
 	current, newAccess, newRefresh *model.SessionCredential,
 	now time.Time,
+	superseded bool,
 ) ([]string, error) {
 	revokedHashes, err := selectActiveAccessHashes(ctx, tx, session.ID.String())
 	if err != nil {
@@ -483,10 +505,11 @@ func replaceRefreshCredential(
 		`
 		UPDATE session_credentials
 		   SET updated_at = GREATEST(updated_at, ?),
-		       used_at = GREATEST(created_at, ?),
+		       used_at = CASE WHEN ? THEN NULL ELSE GREATEST(created_at, ?) END,
 		       replaced_by_id = ?
 		 WHERE id = ? AND used_at IS NULL AND replaced_by_id IS NULL`,
 		now,
+		superseded,
 		now,
 		newRefresh.ID.String(),
 		current.ID.String(),

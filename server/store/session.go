@@ -274,10 +274,11 @@ type SessionRefreshRotation struct {
 	MFARequiredByPolicy bool
 	// RetryGrace, when positive, answers a refresh token presented again
 	// within this long of its rotation as a retry of a lost reply rather than
-	// as reuse, provided the replacement it was rotated into has never been
-	// used. The retry rotates that unused replacement instead. Set it only
-	// for a session whose tokens are bound to a key the caller has just
-	// proven, so presenting the token again proves the same holder.
+	// as reuse, provided nothing it was rotated into has been used. The retry
+	// supersedes the replacement the client never received and issues a new
+	// one; presenting a superseded token is reuse. Set it only for a session
+	// whose tokens are bound to a key the caller has just proven, so
+	// presenting the token again proves the same holder.
 	RetryGrace time.Duration
 }
 

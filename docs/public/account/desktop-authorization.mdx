@@ -81,7 +81,9 @@ A refresh credential works once, and sending a used one again revokes the
 Session as a stolen credential would. Because only the registered key can use
 a Desktop's credentials, a Desktop whose refresh reply was lost may retry: for
 a minute, and as long as it never used the credentials it missed, the retry
-gets a fresh pair instead.
+gets a fresh pair instead. Whoever still holds the pair the retry replaced
+reveals a second copy of the Session the moment they use it, and the Session
+is revoked.
 
 ## Compatibility is checked separately
 

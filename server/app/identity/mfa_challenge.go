@@ -105,7 +105,7 @@ func (s *Service) ChallengeMFA(
 
 	// The Session lives on with stronger assurance; its connections reconnect
 	// to be authorized at that strength.
-	s.security.InvalidateAuthorization(ctx, principal.UserID)
+	s.security.InvalidateSessionAuthorization(ctx, principal.UserID, principal.SessionID)
 	return result.Session, nil
 }
 

@@ -82,6 +82,17 @@ func (s *SecurityChanges) InvalidateAuthorization(ctx context.Context, userID mo
 	if userID == "" {
 		return
 	}
+	s.authorizationChanged(ctx, userID)
+}
+
+// InvalidateSessionAuthorization reconnects one Session's connections before
+// refreshing its user's views, which show that Session's assurance.
+func (s *SecurityChanges) InvalidateSessionAuthorization(ctx context.Context, userID model.UserID, sessionID model.SessionID) {
+	s.invalidator.InvalidateSessionAuthorization(ctx, userID, sessionID)
+	s.authorizationChanged(ctx, userID)
+}
+
+func (s *SecurityChanges) authorizationChanged(ctx context.Context, userID model.UserID) {
 	userID, err := model.ParseUserID(userID.String())
 	if err == nil {
 		err = errors.Join(realtime.PublishCurrentUserContextChanged(ctx, s.publisher, userID),

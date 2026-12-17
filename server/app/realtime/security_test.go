@@ -82,19 +82,22 @@ func TestAuthenticationAndAuthorizationInvalidationPreserveWireFixtures(t *testi
 	require.NoError(t, service.SetSink(sink))
 	require.NoError(t, service.SetClusterFanout(fanout))
 
+	sessionID := model.SessionID("cccccccccccccccccccccccccc")
 	service.SessionsRevoked(context.Background(), userID, nil)
+	service.SessionsRevoked(context.Background(), userID, []model.SessionID{sessionID})
 	service.InvalidateAuthorization(context.Background(), userID)
 	service.InvalidateAuthorization(context.Background(), "")
 
 	want := []peerBroadcast{
-		{event: clusterEventSessionRevoked, data: []byte(`{"user_id":"bbbbbbbbbbbbbbbbbbbbbbbbbb","session_ids":null}`)},
+		{event: clusterEventSessionRevoked, data: []byte(`{"user_id":"bbbbbbbbbbbbbbbbbbbbbbbbbb","session_ids":["cccccccccccccccccccccccccc"]}`)},
 		{event: clusterEventAuthorizationInvalidated, data: []byte(`{"user_id":"bbbbbbbbbbbbbbbbbbbbbbbbbb"}`)},
 		{event: clusterEventAuthorizationInvalidated, data: []byte(`{}`)},
 	}
 	got := fanout.broadcasts
 	require.Equal(t, want, got, "security wire fixtures\n got")
 	require.Equal(t, 1, invalidator.activityCalls(), "session revocation local effects: activity")
-	require.Equal(t, 2, sink.userCloseCount(), "session revocation and authorization local closes: user")
+	require.Equal(t, 1, sink.sessionCloseCount(), "session revocation local closes: session")
+	require.Equal(t, 1, sink.userCloseCount(), "an empty revocation closes nothing; authorization closes the user")
 	require.Equal(t, 1, sink.allCloseCount(), "authorization local closes: all")
 
 	for _, broadcast := range append([]peerBroadcast(nil), fanout.broadcasts...) {
@@ -127,6 +130,8 @@ func TestSecurityPropagationRejectsInvalidPeerAndLocalInputWithoutLeaks(t *testi
 	require.NotContains(t, logs.String(), sensitive, "diagnostics count/text")
 
 	require.Error(t, fanout.handler(clusterEventSessionRevoked)(context.Background(), []byte(`{"user_id":"invalid","session_ids":[]}`)), "invalid peer session revocation was accepted")
+	require.Error(t, fanout.handler(clusterEventSessionRevoked)(context.Background(), []byte(`{"user_id":"bbbbbbbbbbbbbbbbbbbbbbbbbb"}`)), "a peer revocation naming nothing was accepted")
+	require.Error(t, fanout.handler(clusterEventSessionRevoked)(context.Background(), []byte(`{"user_id":"bbbbbbbbbbbbbbbbbbbbbbbbbb","session_ids":["cccccccccccccccccccccccccc"],"all_sessions":true}`)), "a peer revocation naming sessions and all sessions was accepted")
 	require.Error(t, fanout.handler(clusterEventAuthorizationInvalidated)(context.Background(), []byte(`{"user_id":"invalid"}`)), "invalid peer authorization invalidation was accepted")
 	require.Empty(t, fanout.broadcasts, "invalid peer input produced effects")
 	require.Equal(t, 0, invalidator.activityCalls(), "invalid peer input produced effects")
@@ -203,7 +208,7 @@ func TestSessionRevocationBeyondMessageBoundClosesEveryUserConnection(t *testing
 	require.Equal(t, []ConnectionCloseReason{ConnectionCloseSessionRevoked}, sink.userCloseReasons(), "local user close reason")
 	require.Zero(t, sink.sessionCloseCount(), "local session closes")
 	require.Equal(t, [][]model.SessionID{revoked}, invalidator.activitySnapshot(), "local activity invalidation")
-	want := []peerBroadcast{{event: clusterEventSessionRevoked, data: []byte(`{"user_id":"bbbbbbbbbbbbbbbbbbbbbbbbbb","session_ids":null}`)}}
+	want := []peerBroadcast{{event: clusterEventSessionRevoked, data: []byte(`{"user_id":"bbbbbbbbbbbbbbbbbbbbbbbbbb","all_sessions":true}`)}}
 	require.Equal(t, want, fanout.broadcasts, "peer revocation")
 
 	peer := &securityRecordingSink{}
@@ -213,6 +218,41 @@ func TestSessionRevocationBeyondMessageBoundClosesEveryUserConnection(t *testing
 	require.NoError(t, peerService.SetClusterFanout(peerFanout))
 	require.NoError(t, peerFanout.handler(clusterEventSessionRevoked)(context.Background(), fanout.broadcasts[0].data))
 	require.Equal(t, []string{userID}, peer.closedUsers(), "peer user close")
+}
+
+// A step-up reconnects only the stepped-up Session's connections, here and on
+// peers; the user's other Sessions and viewers of the user stay connected.
+func TestSessionAuthorizationInvalidationClosesOnlyThatSession(t *testing.T) {
+	t.Parallel()
+
+	const userID, sessionID = "bbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccccccccccccc"
+	sink := &securityRecordingSink{}
+	fanout := &recordingFanout{}
+	service := mustNewDelivery(t, &recordingInvalidator{}, newDiscardLogger(t))
+	require.NoError(t, service.SetSink(sink))
+	require.NoError(t, service.SetClusterFanout(fanout))
+
+	service.InvalidateSessionAuthorization(context.Background(), userID, sessionID)
+	service.InvalidateSessionAuthorization(context.Background(), userID, "")
+	require.Equal(t, []string{sessionID}, sink.sessions, "local session close")
+	require.Equal(t, []ConnectionCloseReason{ConnectionCloseAuthorizationChanged}, sink.sessionWhy, "local session close reason")
+	require.Zero(t, sink.userCloseCount(), "the user's other connections were closed")
+	require.Zero(t, sink.allCloseCount(), "every connection was closed")
+	want := []peerBroadcast{{event: clusterEventAuthorizationInvalidated, data: []byte(`{"user_id":"bbbbbbbbbbbbbbbbbbbbbbbbbb","session_id":"cccccccccccccccccccccccccc"}`)}}
+	require.Equal(t, want, fanout.broadcasts, "peer invalidation")
+
+	peer := &securityRecordingSink{}
+	peerService := mustNewDelivery(t, &recordingInvalidator{}, newDiscardLogger(t))
+	peerFanout := &recordingFanout{}
+	require.NoError(t, peerService.SetSink(peer))
+	require.NoError(t, peerService.SetClusterFanout(peerFanout))
+	handler := peerFanout.handler(clusterEventAuthorizationInvalidated)
+	require.NoError(t, handler(context.Background(), fanout.broadcasts[0].data))
+	require.Equal(t, []string{sessionID}, peer.sessions, "peer session close")
+	require.Zero(t, peer.userCloseCount(), "peer closed the user's other connections")
+	require.Error(t, handler(context.Background(), []byte(`{"session_id":"cccccccccccccccccccccccccc"}`)), "a session without its user was accepted")
+	require.Error(t, handler(context.Background(), []byte(`{"user_id":"bbbbbbbbbbbbbbbbbbbbbbbbbb","session_id":"invalid"}`)), "an invalid session was accepted")
+	require.Len(t, peer.sessions, 1, "an invalid peer message closed a session")
 }
 
 func TestCompleteHandlerRegistrationFailureIsTerminal(t *testing.T) {
@@ -318,6 +358,7 @@ func (i *recordingInvalidator) activitySnapshot() [][]model.SessionID {
 type securityRecordingSink struct {
 	mu          sync.Mutex
 	sessions    []string
+	sessionWhy  []ConnectionCloseReason
 	users       []string
 	userReasons []ConnectionCloseReason
 	all         int
@@ -327,9 +368,10 @@ type securityRecordingSink struct {
 func (*securityRecordingSink) PublishLocal(context.Context, Event) {}
 func (*securityRecordingSink) Unbind(string, string)               {}
 
-func (s *securityRecordingSink) CloseSession(value string, _ ConnectionCloseReason) {
+func (s *securityRecordingSink) CloseSession(value string, reason ConnectionCloseReason) {
 	s.mu.Lock()
 	s.sessions = append(s.sessions, value)
+	s.sessionWhy = append(s.sessionWhy, reason)
 	s.mu.Unlock()
 	if s.order != nil {
 		s.order.add("close-session")

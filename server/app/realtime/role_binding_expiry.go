@@ -31,7 +31,9 @@ func (s *Service) NewRoleBindingExpiryTask(bindings store.RoleBindingStore) job.
 		// Closing a socket a few seconds after its binding ended is soon
 		// enough, and every node runs this scan.
 		Interval: 15 * time.Second,
-		Runner:   &roleBindingExpiry{bindings: bindings, closeUser: s.deps.Delivery.applyAuthorizationInvalidation},
+		Runner: &roleBindingExpiry{bindings: bindings, closeUser: func(userID string) {
+			s.deps.Delivery.applyAuthorizationInvalidation(authorizationInvalidationMessage{UserID: userID})
+		}},
 	}
 }
 

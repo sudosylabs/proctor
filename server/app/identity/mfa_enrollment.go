@@ -339,9 +339,9 @@ func (s *Service) ActivateMFA(
 		return nil, s.failMFAMutation(ctx, auditID, err)
 	}
 
-	// Activation changes the assurance of the user's Sessions, which live on;
-	// their connections reconnect to be authorized again.
-	s.security.InvalidateAuthorization(ctx, principal.UserID)
+	// Activation verified a code in this Session, which lives on with
+	// stronger assurance; its connections reconnect to be authorized again.
+	s.security.InvalidateSessionAuthorization(ctx, principal.UserID, principal.SessionID)
 	s.publishUserChanged(ctx, principal.UserID)
 	return &MFAActivation{RecoveryCodes: rawCodes}, nil
 }

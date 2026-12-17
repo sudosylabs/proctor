@@ -39,3 +39,8 @@ func (s *Effects) SessionsRevoked(
 func (s *Effects) InvalidateAuthorization(ctx context.Context, userID model.UserID) {
 	s.delivery.InvalidateAuthorization(ctx, userID)
 }
+
+// InvalidateSessionAuthorization invalidates one Session's connections.
+func (s *Effects) InvalidateSessionAuthorization(ctx context.Context, userID model.UserID, sessionID model.SessionID) {
+	s.delivery.InvalidateSessionAuthorization(ctx, userID, sessionID)
+}

@@ -90,16 +90,17 @@ func TestMFASecurityTransitionsPrepareOneOrdinaryNoticeWithoutSecrets(t *testing
 	_, err = application.RegenerateMFARecoveryCodes(context.Background(), inv)
 	require.NoError(t, err)
 	require.NoError(t, application.DisableMFA(context.Background(), inv))
-	// Activation and disablement change the assurance of Sessions that live
-	// on, so they invalidate the user's authorization rather than revoke.
+	// Activation raises the acting Session's assurance and disablement lowers
+	// every Session's; the Sessions live on, so nothing is revoked.
 	var security []realtimetest.Call
 	for _, call := range effects.Calls() {
-		if call.Method == realtimetest.SessionsRevoked || call.Method == realtimetest.InvalidateAuthorization {
+		switch call.Method {
+		case realtimetest.SessionsRevoked, realtimetest.InvalidateAuthorization, realtimetest.InvalidateSessionAuthorization:
 			security = append(security, call)
 		}
 	}
 	require.Equal(t, []realtimetest.Call{
-		{Method: realtimetest.InvalidateAuthorization, UserID: principal.UserID},
+		{Method: realtimetest.InvalidateSessionAuthorization, UserID: principal.UserID, SessionIDs: []model.SessionID{principal.SessionID}},
 		{Method: realtimetest.InvalidateAuthorization, UserID: principal.UserID},
 	}, security)
 	// The real Composer rendered exactly one notice per transition, and each

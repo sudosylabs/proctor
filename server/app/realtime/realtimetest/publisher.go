@@ -26,6 +26,8 @@ const (
 	Unbind                  Method = "Unbind"
 	SessionsRevoked         Method = "SessionsRevoked"
 	InvalidateAuthorization Method = "InvalidateAuthorization"
+	// InvalidateSessionAuthorization records UserID and the one SessionID.
+	InvalidateSessionAuthorization Method = "InvalidateSessionAuthorization"
 
 	Report Method = "Report"
 )
@@ -109,6 +111,11 @@ func (p *Publisher) SessionsRevoked(
 // InvalidateAuthorization records the user.
 func (p *Publisher) InvalidateAuthorization(_ context.Context, userID model.UserID) {
 	_ = p.record(Call{Method: InvalidateAuthorization, UserID: userID})
+}
+
+// InvalidateSessionAuthorization records the user and session.
+func (p *Publisher) InvalidateSessionAuthorization(_ context.Context, userID model.UserID, sessionID model.SessionID) {
+	_ = p.record(Call{Method: InvalidateSessionAuthorization, UserID: userID, SessionIDs: []model.SessionID{sessionID}})
 }
 
 // Report records the operation and the error it failed with.

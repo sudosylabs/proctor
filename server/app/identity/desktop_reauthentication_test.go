@@ -264,8 +264,9 @@ func TestDesktopReauthenticationCompletesFromTheSameDesktopSession(t *testing.T)
 	harness.service.security = effects
 	result, err := harness.service.CompleteDesktopReauthentication(context.Background(), invocation.New(desktop, model.RequestMetadata{}), command)
 	require.NoError(t, err)
-	// The single-factor Session came back multi-factor and lives on.
-	require.Equal(t, []realtimetest.Call{{Method: realtimetest.InvalidateAuthorization, UserID: harness.user.ID}}, effects.Calls())
+	// The single-factor Session came back multi-factor and lives on; only its
+	// connections reconnect.
+	require.Equal(t, []realtimetest.Call{{Method: realtimetest.InvalidateSessionAuthorization, UserID: harness.user.ID, SessionIDs: []model.SessionID{desktop.SessionID}}}, effects.Calls())
 	require.True(t, result.RecentlyAuthenticatedUntil.Equal(reauthenticatedAt.Add(15*time.Minute)))
 	require.Equal(t, model.AuthenticationMultiFactor, result.AuthenticationStrength)
 	completion := harness.transactions.completion

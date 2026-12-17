@@ -346,8 +346,9 @@ func (s *Service) recoverInvitationAdministrationOutcome(
 		return InvitationAdministrationView{}, true, err
 	}
 
-	view, err := s.administrationReply(ctx, attempt.Invocation, replayed)
-	return view, true, err
+	view := invitationAdministrationView(replayed.Record)
+	view.Replayed = true
+	return view, true, nil
 }
 
 // InvitationBatchErrorCodes is the closed set of codes a batch item reports;

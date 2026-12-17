@@ -79,14 +79,26 @@ const (
 	invitationOutcomeKindNoOp       = "no_op"
 )
 
-// invitationCommandOutcome names the invitation a command left. It holds no
-// description of it: a repeat reads the invitation as it is now.
 type invitationCommandOutcome struct {
-	Kind         string `json:"kind"`
-	InvitationID string `json:"invitation_id,omitempty"`
+	Kind         string                      `json:"kind"`
+	InvitationID string                      `json:"invitation_id,omitempty"`
+	Delivery     *invitationDeliveryDocument `json:"delivery,omitempty"`
 }
 
 func (invitationCommandOutcome) outcomeDocument() {}
+
+// invitationDeliveryDocument spells store.InvitationDeliverySummary inside a
+// persisted outcome; the two convert directly.
+type invitationDeliveryDocument struct {
+	TemplateKey       model.MailTemplateKey   `json:"template_key"`
+	State             model.MailDeliveryState `json:"state"`
+	MaskedRecipient   string                  `json:"masked_recipient"`
+	CreatedAt         time.Time               `json:"created_at"`
+	UpdatedAt         time.Time               `json:"updated_at"`
+	Deadline          time.Time               `json:"deadline"`
+	AcceptedAt        model.OptionalTime      `json:"accepted_at"`
+	PublicFailureCode string                  `json:"public_failure_code,omitempty"`
+}
 
 func encodeInvitationCommandOutcome(result *store.InvitationCommandResult) ([]byte, error) {
 	if result != nil && result.NoOp && (result.Invitation == nil || result.Invitation.ID.IsValid()) {

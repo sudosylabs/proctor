@@ -48,7 +48,6 @@ type Settings struct {
 	// or for a new connection.
 	ControlConnections int
 	QueryTimeout       time.Duration
-	MigrationTimeout   time.Duration
 	// ReadOnly opens every session with default_transaction_read_only, so
 	// PostgreSQL itself rejects any write, DDL, or sequence advance the
 	// holder attempts. Operator inspection commands open the store this way.
@@ -70,7 +69,6 @@ func SettingsFromConfig(dataSource string, cfg config.Database) Settings {
 		ConnectionMaxIdleTime: cfg.ConnectionMaxIdleTime.Duration,
 		ControlConnections:    cfg.ControlConnections,
 		QueryTimeout:          cfg.QueryTimeout.Duration,
-		MigrationTimeout:      cfg.MigrationTimeout.Duration,
 	}
 }
 
@@ -99,8 +97,7 @@ func (s Settings) validate() error {
 	}
 	if s.ConnectionMaxLifetime <= 0 ||
 		s.ConnectionMaxIdleTime <= 0 ||
-		s.QueryTimeout <= 0 ||
-		s.MigrationTimeout <= 0 {
+		s.QueryTimeout <= 0 {
 		return errors.New("database timeouts and connection lifetimes must be greater than zero")
 	}
 	return nil

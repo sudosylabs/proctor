@@ -180,7 +180,6 @@ func databaseSettings(dataSource string) Settings {
 		ConnectionMaxLifetime: time.Minute,
 		ConnectionMaxIdleTime: time.Minute,
 		QueryTimeout:          10 * time.Second,
-		MigrationTimeout:      time.Minute,
 	}
 }
 

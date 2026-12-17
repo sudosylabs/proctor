@@ -5894,14 +5894,6 @@
     "translation": "Open connections"
   },
   {
-    "id": "settings.schema.fields.database.migration_timeout.help",
-    "translation": "How long a server waits for database upgrades when it starts."
-  },
-  {
-    "id": "settings.schema.fields.database.migration_timeout.label",
-    "translation": "Migration timeout"
-  },
-  {
     "id": "settings.schema.fields.database.query_timeout.label",
     "translation": "Query timeout"
   },

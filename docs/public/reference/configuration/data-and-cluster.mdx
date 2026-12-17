@@ -28,7 +28,6 @@ you change anything on this page.
 | `Database.ConnectionMaxIdleTime`<br />Default: `10m` | The longest a pooled connection can stay idle. Must be greater than zero. |
 | `Database.ControlConnections`<br />Default: `2` | The size of a second pool that stays open and serves only the serving-node lease, so ordinary load can't delay the renewal that keeps this node serving. Must be between `2` and `4`. |
 | `Database.QueryTimeout`<br />Default: `10s` | The default deadline for ordinary database operations, when the caller doesn't set a shorter one. Must be greater than zero. |
-| `Database.MigrationTimeout`<br />Default: `1m` | The deadline for migrations at startup, including waiting for their lock. Must be greater than zero. |
 | `Database.SlowOperationThreshold`<br />Default: `0s` | Logs a `slow store operation` warning for every store operation that takes at least this long. The warning records only the operation name and how long it took. `0s` turns the warning off. Negative values are rejected. |
 
 Proctor checks the shape of the URL and the limits. It doesn't connect to

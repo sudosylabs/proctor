@@ -155,30 +155,6 @@ func (e *lockedExam) requireActive() error {
 	return nil
 }
 
-// changeExamDraft changes a part of an active exam's draft that has rows of its
-// own, if the draft is still at the revision the author saw. The change is made
-// at the instant it is given.
-func changeExamDraft[T any](
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	examID model.ExamID,
-	actor store.ExamAuthority,
-	expectedRevision int64,
-	change func(at time.Time) (T, error),
-) (T, error) {
-	return changeActiveExam(ctx, tx, examID, actor, lockExamToChange, func(exam *lockedExam) (T, error) {
-		var none T
-		draft, err := lockExamDraft(ctx, tx, examID, lockExamToChange)
-		if err != nil {
-			return none, err
-		}
-		if draft.DraftRevision != expectedRevision {
-			return none, store.NewErrConflict("exam_draft", "exam_draft_revision", nil)
-		}
-		return change(exam.at)
-	})
-}
-
 // lockExamDraft locks the draft of an exam that the transaction holds.
 func lockExamDraft(ctx context.Context, tx *sqlxTxWrapper, examID model.ExamID, lock examLock) (examDraftRow, error) {
 	var row examDraftRow

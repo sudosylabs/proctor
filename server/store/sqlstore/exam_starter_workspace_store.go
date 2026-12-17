@@ -12,6 +12,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -190,7 +191,7 @@ func (s SQLExamStarterWorkspaceStore) CreateDirectory(
 	input *store.ExamStarterWorkspaceMutation,
 	command *store.CommandIdempotency,
 ) (*store.ExamStarterWorkspaceMutationResult, error) {
-	return s.runMutation(ctx, "create Starter Workspace directory", input, command, createStarterWorkspaceDirectory)
+	return s.changeEntry(ctx, "create Starter Workspace directory", input, command, createStarterWorkspaceDirectory)
 }
 
 func (s SQLExamStarterWorkspaceStore) CreateFile(
@@ -198,7 +199,7 @@ func (s SQLExamStarterWorkspaceStore) CreateFile(
 	input *store.ExamStarterWorkspaceMutation,
 	command *store.CommandIdempotency,
 ) (*store.ExamStarterWorkspaceMutationResult, error) {
-	return s.runMutation(ctx, "create Starter Workspace file", input, command, createStarterWorkspaceFile)
+	return s.changeEntry(ctx, "create Starter Workspace file", input, command, createStarterWorkspaceFile)
 }
 
 func (s SQLExamStarterWorkspaceStore) MoveEntry(
@@ -206,7 +207,7 @@ func (s SQLExamStarterWorkspaceStore) MoveEntry(
 	input *store.ExamStarterWorkspaceMutation,
 	command *store.CommandIdempotency,
 ) (*store.ExamStarterWorkspaceMutationResult, error) {
-	return s.runMutation(ctx, "move Starter Workspace entry", input, command, moveStarterWorkspaceEntry)
+	return s.changeEntry(ctx, "move Starter Workspace entry", input, command, moveStarterWorkspaceEntry)
 }
 
 func (s SQLExamStarterWorkspaceStore) MoveEntries(
@@ -225,52 +226,15 @@ func (s SQLExamStarterWorkspaceStore) MoveEntries(
 			return nil, store.NewErrInvalidInput("exam_starter_workspace", "moves", nil)
 		}
 	}
-	if command == nil {
-		return nil, store.NewErrInvalidInput("exam_starter_workspace", "idempotency", nil)
-	}
 
-	result, err := runIdempotentMutation(ctx, s.SQLStore, "move Starter Workspace entries", idempotentMutation[*store.ExamStarterWorkspaceMovesResult]{
-		command:      command,
-		auditEventID: input.AuditEventID,
-		execute: func(ctx context.Context, tx *sqlxTxWrapper) (*store.ExamStarterWorkspaceMovesResult, error) {
-			return changeExamDraft(ctx, tx, input.ExamID, input.Authority, input.ExpectedDraftRevision,
-				func(at time.Time) (*store.ExamStarterWorkspaceMovesResult, error) {
-					return moveStarterWorkspaceEntries(ctx, tx, input, at)
-				})
-		},
-		encode: func(value *store.ExamStarterWorkspaceMovesResult) ([]byte, error) {
-			return encodeOutcome(starterWorkspaceMovesOutcome{DraftRevision: value.DraftRevision, Changed: value.Changed})
-		},
-		decode: func(data []byte) (*store.ExamStarterWorkspaceMovesResult, error) {
-			var outcome starterWorkspaceMovesOutcome
-			if decodeErr := decodeOutcome(data, &outcome); decodeErr != nil {
-				return nil, decodeErr
-			}
-			if outcome.DraftRevision < 1 {
-				return nil, fmt.Errorf("invalid Starter Workspace moves outcome")
-			}
-			return &store.ExamStarterWorkspaceMovesResult{DraftRevision: outcome.DraftRevision, Changed: outcome.Changed}, nil
-		},
-		completeReplay: func(
-			ctx context.Context,
-			tx *sqlxTxWrapper,
-			value *store.ExamStarterWorkspaceMovesResult,
-			originalAuditID string,
-		) error {
-			return completeCommandAuditNow(ctx, tx, input.AuditEventID, commandAudit{result: map[string]any{
-				"exam_id":                 input.ExamID.String(),
-				"draft_revision":          value.DraftRevision,
-				"idempotency_replayed":    true,
-				"original_audit_event_id": originalAuditID,
-			}})
-		},
-	})
+	result, err := s.changeWorkspace(ctx, "move Starter Workspace entries", input.ExamDraftContentChange, command,
+		func(ctx context.Context, tx *sqlxTxWrapper, at time.Time) (*starterWorkspaceChange, error) {
+			return moveStarterWorkspaceEntries(ctx, tx, input, at)
+		})
 	if err != nil {
 		return nil, err
 	}
-
-	result.Value.Replayed = result.Replayed
-	return result.Value, nil
+	return &store.ExamStarterWorkspaceMovesResult{DraftRevision: result.DraftRevision, Changed: result.Changed, Replayed: result.Replayed}, nil
 }
 
 func (s SQLExamStarterWorkspaceStore) ReplaceFile(
@@ -278,7 +242,7 @@ func (s SQLExamStarterWorkspaceStore) ReplaceFile(
 	input *store.ExamStarterWorkspaceMutation,
 	command *store.CommandIdempotency,
 ) (*store.ExamStarterWorkspaceMutationResult, error) {
-	return s.runMutation(ctx, "replace Starter Workspace file", input, command, replaceStarterWorkspaceFile)
+	return s.changeEntry(ctx, "replace Starter Workspace file", input, command, replaceStarterWorkspaceFile)
 }
 
 func (s SQLExamStarterWorkspaceStore) RestoreFile(
@@ -289,7 +253,7 @@ func (s SQLExamStarterWorkspaceStore) RestoreFile(
 	if input == nil || !input.FromRevisionID.IsValid() {
 		return nil, store.NewErrInvalidInput("exam_starter_workspace", "from_revision_id", nil)
 	}
-	return s.runMutation(ctx, "restore Starter Workspace file", input, command, restoreStarterWorkspaceFile)
+	return s.changeEntry(ctx, "restore Starter Workspace file", input, command, restoreStarterWorkspaceFile)
 }
 
 func (s SQLExamStarterWorkspaceStore) RemoveEntry(
@@ -297,98 +261,153 @@ func (s SQLExamStarterWorkspaceStore) RemoveEntry(
 	input *store.ExamStarterWorkspaceMutation,
 	command *store.CommandIdempotency,
 ) (*store.ExamStarterWorkspaceMutationResult, error) {
-	return s.runMutation(ctx, "remove Starter Workspace entry", input, command, removeStarterWorkspaceEntry)
+	return s.changeEntry(ctx, "remove Starter Workspace entry", input, command, removeStarterWorkspaceEntry)
 }
 
-// starterWorkspaceMutationFunc makes one change to the workspace under the
-// locks runMutation holds and reports what it did. It never moves the draft
-// revision or closes the audit: closeStarterWorkspaceCommand does both for
-// every starter workspace command, so no change can skip either.
-type starterWorkspaceMutationFunc func(
-	context.Context,
-	*sqlxTxWrapper,
-	*store.ExamStarterWorkspaceMutation,
-	time.Time,
-) (*starterWorkspaceChange, error)
-
-// starterWorkspaceChange is what one mutation did. unchanged is set only when
-// the workspace already held what the command asked for; leaving it out moves
-// the draft, so a forgotten field errs toward a fence that moved.
+// starterWorkspaceChange is what one command did to the workspace: the entry
+// it left (none for a batch of moves), that entry's object, and what the audit
+// records about it. unchanged is set only when the workspace already held
+// what the command asked for; leaving it out moves the draft, so a forgotten
+// field errs toward a fence that moved. reclaimable names an object the
+// change stopped using.
 type starterWorkspaceChange struct {
 	entry       *model.StarterWorkspaceEntry
 	object      *model.StarterWorkspaceObject
 	operation   string
+	audit       map[string]any
 	reclaimable model.StarterWorkspaceObjectID
 	unchanged   bool
 }
 
-func (s SQLExamStarterWorkspaceStore) runMutation(
+// changeEntry runs a command on one entry; see changeWorkspace.
+func (s SQLExamStarterWorkspaceStore) changeEntry(
 	ctx context.Context,
 	label string,
 	input *store.ExamStarterWorkspaceMutation,
 	command *store.CommandIdempotency,
-	execute starterWorkspaceMutationFunc,
+	change func(context.Context, *sqlxTxWrapper, *store.ExamStarterWorkspaceMutation, time.Time) (*starterWorkspaceChange, error),
 ) (*store.ExamStarterWorkspaceMutationResult, error) {
 	if err := validateStarterWorkspaceMutation(input); err != nil {
 		return nil, err
 	}
-	if command == nil {
-		return nil, store.NewErrInvalidInput("exam_starter_workspace", "idempotency", nil)
+	return s.changeWorkspace(ctx, label, input.ExamDraftContentChange, command,
+		func(ctx context.Context, tx *sqlxTxWrapper, at time.Time) (*starterWorkspaceChange, error) {
+			return change(ctx, tx, input, at)
+		})
+}
+
+// changeWorkspace runs one starter workspace command, in this order: a
+// command already committed under the same key returns its outcome;
+// otherwise the actor's authority, the exam and its draft are locked, the
+// draft must be at the revision the author saw, change alters the workspace
+// rows, and then the draft revision, the audit and the outcome follow from
+// what change says it did. Every starter workspace command goes through here,
+// so no entry can move without the draft revision moving too, and change
+// itself never moves the draft or closes the audit.
+//
+// change may lock rows of its own (an uploaded object, a published revision),
+// so the authority is checked again once it returns.
+func (s SQLExamStarterWorkspaceStore) changeWorkspace(
+	ctx context.Context,
+	label string,
+	input store.ExamDraftContentChange,
+	command *store.CommandIdempotency,
+	change func(ctx context.Context, tx *sqlxTxWrapper, at time.Time) (*starterWorkspaceChange, error),
+) (*store.ExamStarterWorkspaceMutationResult, error) {
+	if !input.IsValid() || !isPlainCommand(command) {
+		return nil, store.NewErrInvalidInput("exam_starter_workspace", "command", nil)
 	}
+	return runSQLTransaction(ctx, s.GetMaster().Begin, label, func(
+		ctx context.Context,
+		tx *sqlxTxWrapper,
+	) (*store.ExamStarterWorkspaceMutationResult, error) {
+		if err := lockCommandIdempotency(ctx, tx, command); err != nil {
+			return nil, err
+		}
+		earlier, err := findCommandOutcome(ctx, tx, command)
+		if err != nil {
+			return nil, err
+		}
+		if earlier != nil {
+			return replayStarterWorkspaceCommand(ctx, tx, input, earlier)
+		}
 
-	result, err := runIdempotentMutation(ctx, s.SQLStore, label, idempotentMutation[*store.ExamStarterWorkspaceMutationResult]{
-		command:      command,
-		auditEventID: input.AuditEventID,
-		execute: func(ctx context.Context, tx *sqlxTxWrapper) (*store.ExamStarterWorkspaceMutationResult, error) {
-			return changeExamDraft(ctx, tx, input.ExamID, input.Authority, input.ExpectedDraftRevision,
-				func(at time.Time) (*store.ExamStarterWorkspaceMutationResult, error) {
-					change, executeErr := execute(ctx, tx, input, at)
-					if executeErr != nil {
-						return nil, executeErr
-					}
-					return finishStarterWorkspaceChange(ctx, tx, input, at, change)
-				})
-		},
-		encode: func(value *store.ExamStarterWorkspaceMutationResult) ([]byte, error) {
-			return encodeOutcome(newStarterWorkspaceMutationOutcome(value))
-		},
-		decode: func(data []byte) (*store.ExamStarterWorkspaceMutationResult, error) {
-			var outcome starterWorkspaceMutationOutcome
-			if decodeErr := decodeOutcome(data, &outcome); decodeErr != nil {
-				return nil, decodeErr
-			}
+		exam, err := lockExam(ctx, tx, input.ExamID, input.Authority, lockExamToChange)
+		if err != nil {
+			return nil, err
+		}
+		if err = exam.requireActive(); err != nil {
+			return nil, err
+		}
+		draft, err := lockExamDraft(ctx, tx, input.ExamID, lockExamToChange)
+		if err != nil {
+			return nil, err
+		}
+		if draft.DraftRevision != input.ExpectedDraftRevision {
+			return nil, store.NewErrConflict("exam_draft", "exam_draft_revision", nil)
+		}
 
-			value := outcome.result()
-			if value.DraftRevision < 1 ||
-				value.Entry == nil ||
-				value.Entry.Validate() != nil ||
-				value.Object != nil && value.Object.Validate() != nil {
-				return nil, fmt.Errorf("invalid Starter Workspace command outcome")
-			}
+		done, err := change(ctx, tx, exam.at)
+		if err != nil {
+			return nil, err
+		}
+		if _, err = exam.authority.requireNow(ctx, tx); err != nil {
+			return nil, err
+		}
 
-			return value, nil
-		},
-		completeReplay: func(
-			ctx context.Context,
-			tx *sqlxTxWrapper,
-			value *store.ExamStarterWorkspaceMutationResult,
-			originalAuditID string,
-		) error {
-			return completeCommandAuditNow(ctx, tx, input.AuditEventID, commandAudit{result: map[string]any{
-				"exam_id":                 value.Entry.ExamID.String(),
-				"entry_id":                value.Entry.ID.String(),
-				"draft_revision":          value.DraftRevision,
-				"idempotency_replayed":    true,
-				"original_audit_event_id": originalAuditID,
-			}})
-		},
+		result := &store.ExamStarterWorkspaceMutationResult{Entry: done.entry, Object: done.object, Changed: !done.unchanged}
+		if result.Changed {
+			result.ReclaimableObject = done.reclaimable
+		}
+		audit := map[string]any{"operation": done.operation}
+		if done.entry != nil {
+			audit["entry_id"] = done.entry.ID.String()
+		}
+		maps.Copy(audit, done.audit)
+		if result.DraftRevision, err = closeStarterWorkspaceCommand(ctx, tx, input.ExamID, input.Authority.UserID(),
+			input.ExpectedDraftRevision, input.AuditEventID, exam.at, result.Changed, audit); err != nil {
+			return nil, err
+		}
+		encoded, err := encodeOutcome(newStarterWorkspaceMutationOutcome(result))
+		if err != nil {
+			return nil, err
+		}
+		if err = recordCommandOutcome(ctx, tx, command, input.AuditEventID, encoded); err != nil {
+			return nil, err
+		}
+		return result, nil
 	})
-	if err != nil {
+}
+
+// replayStarterWorkspaceCommand returns the outcome of the submission that
+// committed first, as it was then. It reads no entry and rechecks no
+// authority: the application has just authorized this submission to change
+// the exam's starter workspace.
+func replayStarterWorkspaceCommand(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	input store.ExamDraftContentChange,
+	earlier *commandOutcomeRow,
+) (*store.ExamStarterWorkspaceMutationResult, error) {
+	var outcome starterWorkspaceMutationOutcome
+	if err := decodeOutcome([]byte(earlier.Outcome), &outcome); err != nil {
+		return nil, invalidPersistedState("command_outcome", "outcome", err)
+	}
+	result := outcome.result()
+	if result.DraftRevision < 1 ||
+		result.Entry != nil && result.Entry.Validate() != nil ||
+		result.Object != nil && result.Object.Validate() != nil {
+		return nil, invalidPersistedState("command_outcome", "outcome", errors.New("invalid starter workspace outcome"))
+	}
+	audit := map[string]any{"exam_id": input.ExamID.String(), "draft_revision": result.DraftRevision}
+	if result.Entry != nil {
+		audit["entry_id"] = result.Entry.ID.String()
+	}
+	if err := completeCommandAuditNow(ctx, tx, input.AuditEventID, commandAudit{result: markReplayAudit(audit, earlier)}); err != nil {
 		return nil, err
 	}
-
-	result.Value.Replayed = result.Replayed
-	return result.Value, nil
+	result.Replayed = true
+	return result, nil
 }
 
 // MarkObjectReclaimable marks an unreferenced starter workspace object reclaimable from the input instant.
@@ -687,7 +706,7 @@ func moveStarterWorkspaceEntries(
 	tx *sqlxTxWrapper,
 	input *store.ExamStarterWorkspaceMoves,
 	at time.Time,
-) (*store.ExamStarterWorkspaceMovesResult, error) {
+) (*starterWorkspaceChange, error) {
 	entries, err := loadActiveStarterWorkspaceEntries(ctx, tx, input.ExamID, true)
 	if err != nil {
 		return nil, err
@@ -703,13 +722,11 @@ func moveStarterWorkspaceEntries(
 		return nil, err
 	}
 
-	changed := !slices.Equal(before, starterWorkspacePaths(entries))
-	revision, err := closeStarterWorkspaceCommand(ctx, tx, input.ExamID, input.Authority.UserID(), input.ExpectedDraftRevision,
-		input.AuditEventID, at, changed, map[string]any{"operation": "entries_moved", "moves": len(input.Moves)})
-	if err != nil {
-		return nil, err
-	}
-	return &store.ExamStarterWorkspaceMovesResult{DraftRevision: revision, Changed: changed}, nil
+	return &starterWorkspaceChange{
+		operation: "entries_moved",
+		audit:     map[string]any{"moves": len(input.Moves)},
+		unchanged: slices.Equal(before, starterWorkspacePaths(entries)),
+	}, nil
 }
 
 // planStarterWorkspaceMove moves one entry, and everything under a
@@ -1342,32 +1359,6 @@ func insertStarterWorkspaceEntry(ctx context.Context, tx *sqlxTxWrapper, entry *
 	return nil
 }
 
-// finishStarterWorkspaceChange closes one entry's mutation.
-func finishStarterWorkspaceChange(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	input *store.ExamStarterWorkspaceMutation,
-	at time.Time,
-	change *starterWorkspaceChange,
-) (*store.ExamStarterWorkspaceMutationResult, error) {
-	changed := !change.unchanged
-	revision, err := closeStarterWorkspaceCommand(ctx, tx, input.ExamID, input.Authority.UserID(), input.ExpectedDraftRevision,
-		input.AuditEventID, at, changed, map[string]any{"entry_id": change.entry.ID.String(), "operation": change.operation})
-	if err != nil {
-		return nil, err
-	}
-	result := &store.ExamStarterWorkspaceMutationResult{
-		Entry:         change.entry,
-		Object:        change.object,
-		DraftRevision: revision,
-		Changed:       changed,
-	}
-	if changed {
-		result.ReclaimableObject = change.reclaimable
-	}
-	return result, nil
-}
-
 // closeStarterWorkspaceCommand is the one place a starter workspace command
 // ends: it moves the draft past a change, leaves it at expected when nothing
 // changed, and closes the audit with the revision it left. Every mutation,
@@ -1635,18 +1626,11 @@ func optionalTime(value sql.NullTime) model.OptionalTime {
 
 var _ store.ExamStarterWorkspaceStore = (*SQLExamStarterWorkspaceStore)(nil)
 
-// starterWorkspaceMovesOutcome is the persisted outcome of a batch move.
-type starterWorkspaceMovesOutcome struct {
-	DraftRevision int64 `json:"draft_revision"`
-	Changed       bool  `json:"changed"`
-}
-
-func (starterWorkspaceMovesOutcome) outcomeDocument() {}
-
 // starterWorkspaceMutationOutcome is the persisted outcome of a starter
-// workspace mutation.
+// workspace command. A batch of moves leaves no single entry, so it records
+// only the revision and whether anything changed.
 type starterWorkspaceMutationOutcome struct {
-	Entry             *starterWorkspaceEntryDocument  `json:"entry"`
+	Entry             *starterWorkspaceEntryDocument  `json:"entry,omitempty"`
 	Object            *starterWorkspaceObjectDocument `json:"object,omitempty"`
 	DraftRevision     int64                           `json:"draft_revision"`
 	ReclaimableObject model.StarterWorkspaceObjectID  `json:"reclaimable_object,omitempty"`

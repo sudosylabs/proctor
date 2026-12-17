@@ -729,6 +729,28 @@ func (s *SQLExamRecordsStore) CompleteRecords(
 				return nil, store.NewErrConflict("exam_records", "reviews_pending", nil)
 			}
 
+			// Terminal input and preview usage from before a seal may land
+			// for LateExecutionEvidence after it. Review finalization waits for
+			// them; so does completion, which a waiver could otherwise reach
+			// first. The late writes lock the attempt, not the sitting, so one
+			// that read its clock just inside the window can still commit
+			// after this check; the window bounds what may arrive, it does not
+			// fence it.
+			var arriving bool
+			if err = tx.Get(ctx, &arriving, `SELECT EXISTS(
+					SELECT 1
+					FROM exam_attempt_evidence_inventories i
+					JOIN exam_submissions sub ON sub.id = i.submission_id
+					JOIN exam_attempts a ON a.id = sub.exam_attempt_id
+					WHERE a.exam_sitting_id = ?
+						AND i.late_until > ?
+				)`, input.Scope.SittingID.String(), at); err != nil {
+				return nil, err
+			}
+			if arriving {
+				return nil, store.NewErrConflict("exam_records", "late_evidence_open", nil)
+			}
+
 			changed, err := c.Complete(input.ExpectedRevision, input.AcknowledgedEvidenceRevision, input.Principal.UserID, at)
 			if err != nil {
 				return nil, store.NewErrConflict("exam_records", "revision", err)

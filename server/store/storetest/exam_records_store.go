@@ -21,6 +21,9 @@ import (
 type ExamRecordsSQLProbe struct {
 	ConcurrentPeer store.ExamRecordsStore
 	AgeHoldReview  func(testing.TB, context.Context, model.RetentionHoldID)
+	// OpenLateEvidence gives the submission's evidence inventory a late
+	// window, as an attempt with an execution environment has after its seal.
+	OpenLateEvidence func(testing.TB, context.Context, model.SubmissionID, time.Duration)
 }
 
 // TestExamRecordsStore uses the real delivery and review aggregates to verify
@@ -91,6 +94,15 @@ func TestExamRecordsStore(t *testing.T, ss store.Store, probes ...ExamRecordsSQL
 	assertReviewAuditPrivate(t, ctx, ss, waiver.AuditEventID, waiver.PrivateReason)
 	require.Equal(t, int64(1), waived.Waiver.Revision)
 	require.False(t, waived.Replayed)
+	if len(probes) > 0 && probes[0].OpenLateEvidence != nil {
+		// Terminal input may still arrive for the late window; records
+		// completed inside it would miss it.
+		probes[0].OpenLateEvidence(t, ctx, submissionScope.SubmissionID, model.LateExecutionEvidence)
+		complete.ExamRecordsMutation = mutation(scope, principal, model.ActionExamRecordsComplete)
+		_, err = records.CompleteRecords(ctx, complete, examCommand(f.manager.ID, store.ExamRecordsCompleteOperation, "records-late-window", "records-late-window"))
+		requireConflictConstraint(t, err, "late_evidence_open")
+		AdvanceClock(t, ss, model.LateExecutionEvidence)
+	}
 	complete.ExamRecordsMutation = mutation(scope, principal, model.ActionExamRecordsComplete)
 	completeKey := examCommand(f.manager.ID, store.ExamRecordsCompleteOperation, "records-complete", "records-complete")
 	completed, err := records.CompleteRecords(ctx, complete, completeKey)

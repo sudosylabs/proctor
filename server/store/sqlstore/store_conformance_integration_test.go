@@ -501,6 +501,14 @@ func examRecordsSQLProbe(persistence, peer *SQLStore) storetest.ExamRecordsSQLPr
 				WHERE id = ?`, id)
 			require.NoError(t, err)
 		},
+		OpenLateEvidence: func(t testing.TB, ctx context.Context, id model.SubmissionID, window time.Duration) {
+			t.Helper()
+			_, err := persistence.GetMaster().Exec(ctx, `
+				UPDATE exam_attempt_evidence_inventories
+				SET late_until = `+sqlClockNow+` + (? * interval '1 millisecond')
+				WHERE submission_id = ?`, persistence.GetMaster().clock().offsetMicroseconds(), window.Milliseconds(), id.String())
+			require.NoError(t, err)
+		},
 	}
 }
 

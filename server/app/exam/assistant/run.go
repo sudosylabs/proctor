@@ -390,12 +390,13 @@ func clampUsage(usage ModelUsage, input, output int64) model.AssistantUsage {
 	return settled
 }
 
-// estimateInputTokens overestimates on purpose: tokens rarely outnumber
-// bytes, and a reservation too small would be refused at settlement.
+// estimateInputTokens overestimates on purpose: a call that used more than was
+// reserved is charged only the reservation. No tokenizer makes more tokens than
+// there are bytes, and JSON makes the text no shorter; the constant covers what
+// a provider adds around messages and tools.
 func estimateInputTokens(system string, messages []ModelMessage, tools []ModelTool) int64 {
 	encoded, _ := json.Marshal(ModelRequest{System: system, Messages: messages, Tools: tools})
-	// Cover provider envelopes and JSON escaping, including cached input.
-	return int64(len(encoded))*4 + 4096
+	return int64(len(encoded)) + 4096
 }
 
 func (r *turnRun) publishDelta(text string) {

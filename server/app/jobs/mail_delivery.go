@@ -198,7 +198,7 @@ func (h mailDeliveryHandler) send(ctx context.Context, execution job.Execution, 
 }
 
 // afterSend is the context for writing what became of a delivery that is
-// Sending. It is not cancelled with the run when the node is stopping. A delivery
+// Sending. It is not canceled with the run when the node is stopping. A delivery
 // left Sending is failed as uncertain by the next attempt, since only it
 // knows nothing of whether the relay took the message; a failure that
 // certainly reached no relay must be recorded as such.

@@ -450,11 +450,11 @@ func TestMailDeliveryHandlerClassifiesRetryableAndPermanentFailures(t *testing.T
 	}
 }
 
-// cancelledWritesMailStore refuses writes once their context is cancelled,
+// canceledWritesMailStore refuses writes once their context is canceled,
 // as a database does.
-type cancelledWritesMailStore struct{ *mailStoreFake }
+type canceledWritesMailStore struct{ *mailStoreFake }
 
-func (s cancelledWritesMailStore) CompleteDelivery(ctx context.Context, completion *store.MailDeliveryCompletion) (*model.MailDelivery, error) {
+func (s canceledWritesMailStore) CompleteDelivery(ctx context.Context, completion *store.MailDeliveryCompletion) (*model.MailDelivery, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -472,7 +472,7 @@ func TestMailDeliveryRequeuesASendCancelledByShutdown(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	sender := &mailSenderFake{enabled: true, outcome: mail.TransportTemporary, err: context.Canceled, afterSend: stop}
 	descriptor := NewMailDelivery(MailDeliveryDependencies{
-		Deliveries: cancelledWritesMailStore{persistence}, Sender: sender, Sealer: sealer, Relevance: mail.DeliveryIsRelevant,
+		Deliveries: canceledWritesMailStore{persistence}, Sender: sender, Sealer: sealer, Relevance: mail.DeliveryIsRelevant,
 		Now: func() time.Time { return at.Add(time.Second) },
 	}).Descriptor
 	outcome := descriptor.Handler.Run(ctx, job.NewExecution(record, nil, nil, nil))

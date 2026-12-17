@@ -14,7 +14,8 @@ components:
       description: >-
         A key you choose for this request. If you retry with the same key and the same body within 24 hours,
         Proctor returns the result of the first request instead of acting again. Reusing a key with a different
-        body is a conflict. Treat the key as a plain string. The server gives it no other meaning.
+        body is a conflict. A key can stay in use for longer than 24 hours, so always choose a new one for a new
+        request. Treat the key as a plain string. The server gives it no other meaning.
       schema:
         type: string
         minLength: 1

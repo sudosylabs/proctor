@@ -358,7 +358,7 @@
         }
       },
       "OptionalIdempotencyKey": {
-        "description": "A key you choose for this request. If you retry with the same key and the same body within 24 hours, Proctor returns the result of the first request instead of acting again. Reusing a key with a different body is a conflict. Treat the key as a plain string. The server gives it no other meaning.",
+        "description": "A key you choose for this request. If you retry with the same key and the same body within 24 hours, Proctor returns the result of the first request instead of acting again. Reusing a key with a different body is a conflict. A key can stay in use for longer than 24 hours, so always choose a new one for a new request. Treat the key as a plain string. The server gives it no other meaning.",
         "in": "header",
         "name": "Idempotency-Key",
         "required": false,
@@ -440,7 +440,7 @@
         }
       },
       "RequiredIdempotencyKey": {
-        "description": "A unique key you choose for this request, such as a random UUID. If you retry with the same key and the same input within 24 hours, you get the first result back and the change is not made twice. Reusing a key with different input fails with `idempotency.conflict`.",
+        "description": "A unique key you choose for this request, such as a random UUID. If you retry with the same key and the same input within 24 hours, you get the first result back and the change is not made twice. Reusing a key with different input fails with `idempotency.conflict`. A key can stay in use for longer than 24 hours, so always choose a new one for a new request.",
         "in": "header",
         "name": "Idempotency-Key",
         "required": true,

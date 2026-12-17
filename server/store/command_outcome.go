@@ -26,8 +26,11 @@ type CommandIdempotency struct {
 	Operation   string
 	KeyDigest   [sha256.Size]byte
 	Fingerprint [sha256.Size]byte
-	Retention   time.Duration
-	Wait        time.Duration
+	// Retention is the least time the outcome is kept. A retry is answered from
+	// it for as long as it exists, and only the daily cleanup removes it, so a
+	// key can still replay or conflict after its retention has passed.
+	Retention time.Duration
+	Wait      time.Duration
 	// LockAdministratorAuthenticationPaths keeps path changes ahead of
 	// onboarding and authorization locks, including on replay.
 	LockAdministratorAuthenticationPaths bool

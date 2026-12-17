@@ -28,7 +28,8 @@ import (
 )
 
 const (
-	// Retention is how long a durable command outcome remains replayable.
+	// Retention is how long a durable command outcome stays replayable at
+	// least. It is replayed until the daily cleanup removes it.
 	Retention = 24 * time.Hour
 	// Wait bounds how long a concurrent retry waits for an in-flight outcome.
 	Wait = 2 * time.Second

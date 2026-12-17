@@ -35,6 +35,14 @@ func TestCommandOutcomeStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err, "Has(committed)")
 	require.True(t, found, "Has(committed)")
 	AdvanceClock(t, ss, command.Retention)
+	// Retention only makes the outcome removable. Until the cleanup removes it, a
+	// late retry is still the same command and must not run again.
+	again := *period
+	again.ID = model.NewAcademicPeriodID()
+	late, err := ss.AcademicPeriod().Create(ctx, &store.AcademicPeriodCreation{Period: &again, AuditEventID: saveAcademicPeriodAuditAttempt(t, ctx, ss, institution.ID.String()).ID, AuditAt: DatabaseNow(t, ss)}, command)
+	require.NoError(t, err)
+	require.True(t, late.Replayed)
+	require.Equal(t, period.ID, late.Value.ID)
 	deleted, err := ss.CommandOutcome().DeleteExpired(ctx, 500)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), deleted, "expired command outcome was not deleted")

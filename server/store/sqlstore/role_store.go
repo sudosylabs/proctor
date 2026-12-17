@@ -360,8 +360,13 @@ func (s SQLRoleStore) Archive(ctx context.Context, input *store.RoleArchive) (*m
 			return nil, store.NewErrConflict("role", "roles_built_in_protected", nil)
 		}
 		// Archiving a role others hold would end their authority without
-		// ending their bindings; they are ended first.
-		bound, err := roleBound(ctx, tx, input.ID, input.ArchiveAt)
+		// ending their bindings; they are ended first. A binding still holds
+		// the role by the database's clock, read once the role is locked.
+		now, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		bound, err := roleBound(ctx, tx, input.ID, now)
 		if err != nil {
 			return nil, err
 		}

@@ -159,7 +159,7 @@ func TestRoleStore(t *testing.T, ss store.Store) {
 		user := saveUser(t, ctx, ss)
 		binding, err := SaveRoleBinding(ctx, ss, &model.RoleBinding{
 			UserID: user.ID, RoleID: updated.ID, ScopeType: model.RoleScopeInstitution,
-			ScopeID: institution.ID.String(), StartsAt: model.TimeUTC(at.Add(2 * time.Millisecond)),
+			ScopeID: institution.ID.String(), StartsAt: model.TimeUTC(at.Add(-time.Minute)),
 		})
 		require.NoError(t, err)
 		permissionCandidate := updated.Clone()
@@ -176,7 +176,17 @@ func TestRoleStore(t *testing.T, ss store.Store) {
 		var bound *store.ErrConflict
 		require.ErrorAs(t, err, &bound, "a role someone holds is not archived")
 		require.Equal(t, "roles_bound", bound.Constraint)
-		_, err = EndRoleBinding(ctx, ss, binding.ID, at.Add(4*time.Millisecond))
+		// A binding is held until it ends by the database's clock, however
+		// far ahead the archiving node's clock runs.
+		_, err = EndRoleBinding(ctx, ss, binding.ID, at.Add(time.Minute))
+		require.NoError(t, err)
+		aheadArchive := saveRoleAuditAttempt(t, ctx, ss)
+		_, err = ss.Role().Archive(ctx, &store.RoleArchive{
+			ID: created.ID, ArchiveAt: at.Add(2 * time.Minute), AuditEventID: aheadArchive.ID, AuditAt: at.Add(3 * time.Millisecond),
+		})
+		require.ErrorAs(t, err, &bound, "a role held until a moment the database has not reached is not archived")
+		require.Equal(t, "roles_bound", bound.Constraint)
+		_, err = EndRoleBinding(ctx, ss, binding.ID, at.Add(-30*time.Second))
 		require.NoError(t, err)
 		historicalAttempt := saveRoleAuditAttempt(t, ctx, ss)
 		permissionCandidate, err = ss.Role().Update(ctx, &store.RoleUpdate{

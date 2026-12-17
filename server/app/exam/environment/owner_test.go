@@ -354,6 +354,46 @@ func TestOwnerRetriesHarvestEvidenceBeforeAcknowledging(t *testing.T) {
 	require.Equal(t, "editor\n", held)
 }
 
+// A harvest that fails after some of its batches committed keeps them: the
+// next harvest plans only what is left. Planned again against the workspace
+// it produced, a stored create whose file a stored write then changed reads
+// as a create that lost to newer content, and is reported as overwritten.
+func TestOwnerKeepsTheBatchesOfAHarvestThatFailedPartWay(t *testing.T) {
+	t.Parallel()
+	timing := environment.OwnerTiming{ObserveWait: time.Second, HarvestQuiet: 600 * time.Millisecond, HarvestMax: 3 * time.Second,
+		Idle: 50 * time.Millisecond, Retry: 10 * time.Millisecond, RetryMax: 50 * time.Millisecond}
+	last := fmt.Sprintf("src/f%03d.txt", environment.MaxProjectionMutations-1)
+	r := newPreparedRig(t, timing, func(r *rig) {
+		r.workspace.failOnce = func(batch environment.WorkspaceBatch) error {
+			for _, mutation := range batch.Mutations {
+				if mutation.DestinationPath == last {
+					return errors.New("the workspace is briefly unavailable")
+				}
+			}
+			return nil
+		}
+	})
+	r.running()
+	ctx, grant := t.Context(), r.grant()
+	// The write reaches the owner in a later observation round than the
+	// create, so it waits for the create's batch; the files after it fill
+	// the second batch and spill one into a third.
+	require.NoError(t, r.host.WriteGuest(ctx, grant, "src/x.txt", []byte("first\n")))
+	r.poke()
+	time.Sleep(150 * time.Millisecond)
+	require.NoError(t, r.host.WriteGuest(ctx, grant, "src/x.txt", []byte("second\n")))
+	for index := range environment.MaxProjectionMutations {
+		require.NoError(t, r.host.WriteGuest(ctx, grant, fmt.Sprintf("src/f%03d.txt", index), []byte("f\n")))
+	}
+	r.poke()
+
+	require.Eventually(t, r.workspaceHolds(last, "f\n"), 2*eventually, tick)
+	r.running()
+	require.Eventually(t, r.workspaceHolds("src/x.txt", "second\n"), eventually, tick)
+	require.Empty(t, r.evidence.details(model.AttemptEvidenceOverwritten), "a stored change was reported as lost")
+	require.Empty(t, r.environments.snapshot().SyncPaths)
+}
+
 func TestOwnerLetsTheJournalWinAConflict(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, environment.OwnerTiming{ObserveWait: time.Second, HarvestQuiet: 300 * time.Millisecond, HarvestMax: time.Second,

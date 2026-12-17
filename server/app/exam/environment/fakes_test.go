@@ -270,6 +270,9 @@ type workspaceFake struct {
 	journal  []model.AttemptWorkspaceJournalEntry
 	outcomes map[string][]model.AttemptWorkspaceJournalEntry
 	id       model.ExamAttemptWorkspaceID
+	// failOnce, when set, is asked about each batch; the first error it
+	// returns fails that batch, and it is then cleared.
+	failOnce func(environment.WorkspaceBatch) error
 }
 
 func newWorkspaceFake() *workspaceFake {
@@ -432,6 +435,12 @@ func (w *workspaceFake) Apply(ctx context.Context, access environment.WorkspaceA
 	defer w.mu.Unlock()
 	if outcome, ok := w.outcomes[batch.IdempotencyKey]; ok {
 		return outcome, nil
+	}
+	if w.failOnce != nil {
+		if err := w.failOnce(batch); err != nil {
+			w.failOnce = nil
+			return nil, err
+		}
 	}
 	refuse := func(index int, code string) error {
 		return &environment.WorkspaceRefusal{Code: "exam.attempt.workspace." + code, Item: index}

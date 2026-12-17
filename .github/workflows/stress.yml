@@ -27,8 +27,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
-      # The same memory cap and skip as the CI race job.
-      GO_TEST_RACE_FLAGS: -p 2 -count=3 -cpu=1,4 -skip '^TestRouteErrorTablesMatchReachableCodes$$'
+      # The same memory cap and skip as the CI race job. Go's default
+      # ten-minute limit covers all six runs of a package's binary together;
+      # one race run of httpapi alone takes about 95 seconds at 4 CPUs and
+      # several minutes at 1, so every night timed out before a real flake
+      # could show. The job's own limit still bounds the whole run.
+      GO_TEST_RACE_FLAGS: -p 2 -count=3 -cpu=1,4 -timeout 90m -skip '^TestRouteErrorTablesMatchReachableCodes$$'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

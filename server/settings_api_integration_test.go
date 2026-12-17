@@ -24,7 +24,7 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/operator"
 	"github.com/sudosylabs/proctor/server/settings"
-	settingsruntime "github.com/sudosylabs/proctor/server/settings/runtime"
+	"github.com/sudosylabs/proctor/server/settings/runtime"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
@@ -71,9 +71,9 @@ func TestSettingsAPISavesAndRollsBackOnAnotherNode(t *testing.T) {
 	}
 	key, err := settings.NewSettingsKey(environment.SettingsKey)
 	require.NoError(t, err)
-	sealer, err := settingsruntime.OpenDataKey(ctx, db.Settings(), key)
+	sealer, err := runtime.OpenDataKey(ctx, db.Settings(), key)
 	require.NoError(t, err)
-	snapshot, err := settingsruntime.Load(ctx, db.Settings(), sealer)
+	snapshot, err := runtime.Load(ctx, db.Settings(), sealer)
 	require.NoError(t, err)
 	password := "correct horse battery staple"
 	bootstrap := request(http.MethodPost, "/api/v1/bootstrap", "", map[string]any{
@@ -184,7 +184,7 @@ func TestSettingsKeyRotationAcrossNodeRestart(t *testing.T) {
 	db := openSeededConfigurationDatabase(t, ctx, newEnvironment)
 	var operations []string
 	require.NoError(t, db.GetMaster().Select(ctx, &operations, `SELECT operation FROM key_rotation_settings WHERE author_os_user = ? ORDER BY created_at`,
-		settingsruntime.OSUser()))
+		runtime.OSUser()))
 	require.Equal(t, []string{"rotate", "rotate_finish"}, operations)
 }
 
@@ -205,7 +205,7 @@ func TestSettingsDataRotationResealsCurrentHistoryAndCertificates(t *testing.T) 
 	db := openSeededConfigurationDatabase(t, ctx, environment)
 	key, err := settings.NewSettingsKey(environment.SettingsKey)
 	require.NoError(t, err)
-	previous, err := settingsruntime.OpenDataKey(ctx, db.Settings(), key)
+	previous, err := runtime.OpenDataKey(ctx, db.Settings(), key)
 	require.NoError(t, err)
 	path, err := config.ParseSettingPath("Mail.SMTP.Password")
 	require.NoError(t, err)
@@ -214,7 +214,7 @@ func TestSettingsDataRotationResealsCurrentHistoryAndCertificates(t *testing.T) 
 	revision, err := db.Settings().GetRevision(ctx, "Mail", 2)
 	require.NoError(t, err)
 
-	certificates := settingsruntime.NewCertificateCache(db.Settings(), previous)
+	certificates := runtime.NewCertificateCache(db.Settings(), previous)
 	certBytes := []byte("certificate-cache-test-data")
 	require.NoError(t, certificates.Put(ctx, "test.example.org", certBytes))
 	oldCertificate, err := db.Settings().GetCertificate(ctx, "test.example.org")
@@ -224,19 +224,19 @@ func TestSettingsDataRotationResealsCurrentHistoryAndCertificates(t *testing.T) 
 	require.NoError(t, err)
 	node.components.settings.listenAddress = "127.0.0.1:0"
 	t.Cleanup(runSettingsNode(t, node))
-	require.NoError(t, db.Settings().PromoteSettingsDataKey(ctx, store.SettingsDataKeyRotation{Key: key, OSUser: settingsruntime.OSUser()}))
+	require.NoError(t, db.Settings().PromoteSettingsDataKey(ctx, store.SettingsDataKeyRotation{Key: key, OSUser: runtime.OSUser()}))
 	require.ErrorContains(t, operator.RotateSettingsDataKey(ctx, environment, true), "stored settings or certificates")
 	err = db.Settings().PutCertificate(ctx, &store.SettingsCertificate{Name: "test.example.org", Envelope: oldCertificate})
 	require.Error(t, err, "a node cannot write an old seal behind key promotion")
 	require.NoError(t, operator.RotateSettingsDataKey(ctx, environment, false))
 
-	activeKey, err := settingsruntime.OpenDataKey(ctx, db.Settings(), key)
+	activeKey, err := runtime.OpenDataKey(ctx, db.Settings(), key)
 	require.NoError(t, err)
 	require.NotEqual(t, previous.DataKeyID(), activeKey.DataKeyID())
 	require.Eventually(t, func() bool {
 		var using string
-		err := db.GetMaster().Get(ctx, &using, `SELECT data_key_id FROM node_settings`)
-		return err == nil && using == activeKey.DataKeyID()
+		readErr := db.GetMaster().Get(ctx, &using, `SELECT data_key_id FROM node_settings`)
+		return readErr == nil && using == activeKey.DataKeyID()
 	}, 3*time.Second, 15*time.Millisecond)
 	require.True(t, node.Ready())
 
@@ -251,13 +251,13 @@ func TestSettingsDataRotationResealsCurrentHistoryAndCertificates(t *testing.T) 
 	require.NoError(t, err)
 	require.Len(t, copies, 1)
 
-	primaryOnly, err := settingsruntime.OpenDataKey(ctx, db.Settings(), key)
+	primaryOnly, err := runtime.OpenDataKey(ctx, db.Settings(), key)
 	require.NoError(t, err)
 	history, err := db.Settings().ListHistory(ctx, "")
 	require.NoError(t, err)
 	for _, entry := range history {
-		saved, err := db.Settings().GetRevision(ctx, entry.Category, entry.Revision)
-		require.NoError(t, err)
+		saved, revisionErr := db.Settings().GetRevision(ctx, entry.Category, entry.Revision)
+		require.NoError(t, revisionErr)
 		cfg := config.Default()
 		require.NoError(t, primaryOnly.OpenCategory(config.Category(entry.Category), saved.Value, &cfg))
 		if entry.Category == "Mail" && entry.Revision == 3 {
@@ -268,7 +268,7 @@ func TestSettingsDataRotationResealsCurrentHistoryAndCertificates(t *testing.T) 
 	forwarded, err := certificates.Get(ctx, "test.example.org")
 	require.NoError(t, err)
 	require.Equal(t, certBytes, forwarded, "an existing cache reloads the ring when it encounters a newly sealed entry")
-	cached, err := settingsruntime.NewCertificateCache(db.Settings(), primaryOnly).Get(ctx, "test.example.org")
+	cached, err := runtime.NewCertificateCache(db.Settings(), primaryOnly).Get(ctx, "test.example.org")
 	require.NoError(t, err)
 	require.Equal(t, certBytes, cached)
 	require.True(t, node.Ready())

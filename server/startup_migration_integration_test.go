@@ -33,7 +33,7 @@ import (
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/operator"
 	"github.com/sudosylabs/proctor/server/settings"
-	settingsruntime "github.com/sudosylabs/proctor/server/settings/runtime"
+	"github.com/sudosylabs/proctor/server/settings/runtime"
 	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/store/sqlstore"
 )
@@ -110,7 +110,7 @@ func TestNodeServesStaticTLSFromStoredSettings(t *testing.T) {
 	database := openSeededConfigurationDatabase(t, ctx, environment)
 	key, err := settings.NewSettingsKey(environment.SettingsKey)
 	require.NoError(t, err)
-	sealer, err := settingsruntime.OpenDataKey(ctx, database.Settings(), key)
+	sealer, err := runtime.OpenDataKey(ctx, database.Settings(), key)
 	require.NoError(t, err)
 
 	certificate, privateKey := testCertificatePEM(t)
@@ -131,11 +131,11 @@ func TestNodeServesStaticTLSFromStoredSettings(t *testing.T) {
 	require.NoError(t, err)
 	var address string
 	tlsNode.components.listen = func(network, bind string) (net.Listener, error) {
-		listener, err := net.Listen(network, bind)
-		if err == nil {
+		listener, listenErr := (&net.ListenConfig{}).Listen(ctx, network, bind)
+		if listenErr == nil {
 			address = listener.Addr().String()
 		}
-		return listener, err
+		return listener, listenErr
 	}
 	stop := runSettingsNode(t, tlsNode)
 	defer stop()

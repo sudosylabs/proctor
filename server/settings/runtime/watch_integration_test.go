@@ -102,21 +102,20 @@ func TestSettingsWatcherAppliesNotificationsAndKeepsPolling(t *testing.T) {
 	t.Cleanup(func() { _ = watcher.Close() })
 	applied := func(category string) string {
 		var revision string
-		err := reader.GetMaster().Get(ctx, &revision, `SELECT applied_revisions ->> ? FROM node_settings WHERE node_id = ?`, category, id)
-		if err != nil {
-			t.Log(err)
+		if readErr := reader.GetMaster().Get(ctx, &revision, `SELECT applied_revisions ->> ? FROM node_settings WHERE node_id = ?`, category, id); readErr != nil {
+			t.Log(readErr)
 		}
 		return revision
 	}
 	save := func(category config.Category, expected int64, cfg config.Config) {
 		t.Helper()
-		value, err := sealer.SealCategory(category, cfg)
-		require.NoError(t, err)
-		current, err := Load(ctx, writer.Settings(), sealer)
-		require.NoError(t, err)
-		_, err = writer.Settings().Save(ctx, &store.SettingsSave{Category: string(category), ExpectedRevision: expected, ExpectedRevisions: current.Current,
+		value, sealErr := sealer.SealCategory(category, cfg)
+		require.NoError(t, sealErr)
+		current, loadErr := Load(ctx, writer.Settings(), sealer)
+		require.NoError(t, loadErr)
+		_, saveErr := writer.Settings().Save(ctx, &store.SettingsSave{Category: string(category), ExpectedRevision: expected, ExpectedRevisions: current.Current,
 			Value: value, Author: store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: "test-operator"}})
-		require.NoError(t, err)
+		require.NoError(t, saveErr)
 	}
 
 	candidate := snapshot.Config.Clone()
@@ -130,8 +129,8 @@ func TestSettingsWatcherAppliesNotificationsAndKeepsPolling(t *testing.T) {
 	save("Server", 1, candidate)
 	require.Eventually(t, func() bool {
 		var pending bool
-		err := reader.GetMaster().Get(ctx, &pending, `SELECT 'Server' = ANY(restart_pending) FROM node_settings WHERE node_id = ?`, id)
-		return err == nil && pending
+		readErr := reader.GetMaster().Get(ctx, &pending, `SELECT 'Server' = ANY(restart_pending) FROM node_settings WHERE node_id = ?`, id)
+		return readErr == nil && pending
 	}, time.Second, 15*time.Millisecond)
 	require.Equal(t, snapshot.Config.Server.ListenAddress, running.Get().Server.ListenAddress)
 	require.Equal(t, "1", applied("Server"))

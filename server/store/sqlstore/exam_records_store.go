@@ -291,28 +291,34 @@ func findRecordsWaiver(ctx context.Context, executor sqlxExecutor, id model.Subm
 	return w, err == nil, err
 }
 
-// lockExamRecordsAuthority preserves user-before-hierarchy-before-exam order.
-// Wall time and credential validity are rechecked after every serialization
-// boundary. The selected action is reauthorized rather than trusting a boolean.
+// lockExamRecordsAuthority locks the records scope and the authority to act on
+// it: the credential, the academic unit hierarchy, the scope from the exam
+// down, then the membership and role. It returns the instant at which it found
+// the authority current. A caller that waits for another lock afterwards asks
+// the returned authority again.
 func lockExamRecordsAuthority(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input store.ExamRecordsMutation,
 	recentTTL time.Duration,
-) (*store.ExamRecordsScope, time.Time, error) {
+) (*store.ExamRecordsScope, *lockedAuthority, time.Time, error) {
 	if err := lockSystemAdministratorAuthenticationPaths(ctx, tx); err != nil {
-		return nil, time.Time{}, err
+		return nil, nil, time.Time{}, err
 	}
-	if _, err := requireCurrentPrincipalCredential(ctx, tx, input.Principal); err != nil {
-		return nil, time.Time{}, err
+	authority, err := lockAuthority(ctx, tx, input.Principal)
+	if err != nil {
+		return nil, nil, time.Time{}, err
 	}
-	if err := lockAcademicUnitHierarchy(ctx, tx); err != nil {
-		return nil, time.Time{}, err
+	if _, err = authority.requireNow(ctx, tx); err != nil {
+		return nil, nil, time.Time{}, err
+	}
+	if err = lockAcademicUnitHierarchy(ctx, tx); err != nil {
+		return nil, nil, time.Time{}, err
 	}
 
 	scope, err := resolveExamRecordsScope(ctx, tx, input.Scope)
 	if err != nil {
-		return nil, time.Time{}, err
+		return nil, nil, time.Time{}, err
 	}
 
 	var lockedID string
@@ -320,7 +326,7 @@ func lockExamRecordsAuthority(
 		FROM exams
 		WHERE id = ?
 		FOR UPDATE`, input.Scope.ExamID.String()); err != nil {
-		return nil, time.Time{}, err
+		return nil, nil, time.Time{}, err
 	}
 
 	if input.Scope.SittingID.IsValid() {
@@ -331,7 +337,7 @@ func lockExamRecordsAuthority(
 			input.Scope.SittingID.String(),
 			input.Scope.ExamID.String(),
 		); err != nil {
-			return nil, time.Time{}, err
+			return nil, nil, time.Time{}, err
 		}
 	}
 
@@ -340,140 +346,49 @@ func lockExamRecordsAuthority(
 			FROM exam_submissions
 			WHERE id = ?
 			FOR UPDATE`, input.Scope.SubmissionID.String()); err != nil {
-			return nil, time.Time{}, err
+			return nil, nil, time.Time{}, err
 		}
 
 		if input.Action == model.ActionExamRecordsComplete || input.Action == model.ActionExamRecordsCompleteOverride {
 			if err = requireLiveSubmissionIntegrity(ctx, tx, input.Scope.SubmissionID); err != nil {
-				return nil, time.Time{}, err
+				return nil, nil, time.Time{}, err
 			}
 		}
 	}
 
 	at, err := databaseWallTime(ctx, tx)
 	if err != nil {
-		return nil, time.Time{}, err
+		return nil, nil, time.Time{}, err
 	}
-
-	at = model.TimeUTC(at)
-	if err = requirePrincipalActionAtScope(
-		ctx,
-		tx,
-		input.Principal,
-		input.Action,
-		model.RoleScopeAcademicUnit,
-		scope.AcademicUnitID.String(),
-		at,
-		false,
-	); err != nil {
-		return nil, time.Time{}, err
-	}
-
-	ordinary := input.Action == model.ActionExamRecordsComplete || input.Action == model.ActionExamRecordsHold
-	if ordinary {
-		err = lockExamManagerWithUnitMembership(ctx, tx, input.Scope.ExamID, input.Principal.UserID, scope.AcademicUnitID, at)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, time.Time{}, store.NewErrConflict("authorization", "authority", nil)
-		}
-		if err != nil {
-			return nil, time.Time{}, err
+	// The membership goes before the role binding, as ending a membership locks
+	// them.
+	if input.Action == model.ActionExamRecordsComplete || input.Action == model.ActionExamRecordsHold {
+		if err = authority.lockExamManagerWithUnitMembership(ctx, tx, input.Scope.ExamID, input.Principal.UserID, scope.AcademicUnitID, at); err != nil {
+			return nil, nil, time.Time{}, err
 		}
 	}
-
-	// A role/member lock may have waited while its time window expired. Recheck
-	// all temporal guards after acquiring the selected rows.
-	at, err = databaseWallTime(ctx, tx)
+	if err = authority.lockAction(ctx, tx, input.Principal, input.Action, model.RoleScopeAcademicUnit, scope.AcademicUnitID.String(), at, false); err != nil {
+		return nil, nil, time.Time{}, err
+	}
+	at, err = authority.requireNow(ctx, tx)
 	if err != nil {
-		return nil, time.Time{}, err
-	}
-
-	at = model.TimeUTC(at)
-	if err = requirePrincipalActionAtScope(
-		ctx,
-		tx,
-		input.Principal,
-		input.Action,
-		model.RoleScopeAcademicUnit,
-		scope.AcademicUnitID.String(),
-		at,
-		false,
-	); err != nil {
-		return nil, time.Time{}, err
-	}
-
-	var current bool
-	err = tx.Get(
-		ctx,
-		&current,
-		`SELECT true
-		FROM sessions s
-		JOIN session_credentials c ON c.session_id = s.id
-		WHERE s.id = ?
-			AND s.user_id = ?
-			AND s.archived_at IS NULL
-			AND s.revoked_at IS NULL
-			AND s.idle_expires_at > ?
-			AND s.expires_at > ?
-			AND c.id = ?
-			AND c.archived_at IS NULL
-			AND c.revoked_at IS NULL
-			AND c.kind = 'access'
-			AND c.expires_at > ?`,
-		input.Principal.SessionID.String(),
-		input.Principal.UserID.String(),
-		at,
-		at,
-		input.Principal.CredentialID.String(),
-		at,
-	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, time.Time{}, store.NewErrConflict("authorization", "credential", nil)
-	}
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-
-	if ordinary {
-		var member bool
-		err = tx.Get(
-			ctx,
-			&member,
-			`SELECT EXISTS(
-				SELECT 1
-				FROM academic_unit_members
-				WHERE user_id = ?
-					AND academic_unit_id = ?
-					AND archived_at IS NULL
-					AND start_at <= ?
-					AND (end_at IS NULL OR end_at > ?)
-			)`,
-			input.Principal.UserID.String(),
-			scope.AcademicUnitID.String(),
-			at,
-			at,
-		)
-		if err != nil {
-			return nil, time.Time{}, err
-		}
-		if !member {
-			return nil, time.Time{}, store.NewErrConflict("authorization", "authority", nil)
-		}
+		return nil, nil, time.Time{}, err
 	}
 
 	if input.Action == model.ActionRetentionHoldRelease {
 		admin, adminErr := isActiveSystemAdministrator(ctx, tx, input.Principal.UserID.String(), at)
 		if adminErr != nil {
-			return nil, time.Time{}, adminErr
+			return nil, nil, time.Time{}, adminErr
 		}
 		if !admin {
-			return nil, time.Time{}, store.NewErrConflict("authorization", "authority", nil)
+			return nil, nil, time.Time{}, store.NewErrConflict("authorization", "authority", nil)
 		}
 		if err = requireStrongRecentSessionAt(ctx, tx, input.Principal.SessionID, at, recentTTL); err != nil {
-			return nil, time.Time{}, err
+			return nil, nil, time.Time{}, err
 		}
 	}
 
-	return scope, at, nil
+	return scope, authority, at, nil
 }
 
 func validExamRecordsMutation(
@@ -519,7 +434,7 @@ func runExamRecordsMutation[T any](
 		auditEventID: input.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (T, error) {
 			var zero T
-			scope, at, err := lockExamRecordsAuthority(ctx, tx, input, ttl)
+			scope, _, at, err := lockExamRecordsAuthority(ctx, tx, input, ttl)
 			if err != nil {
 				return zero, err
 			}
@@ -543,7 +458,7 @@ func runExamRecordsMutation[T any](
 		encode: codec.encode,
 		decode: codec.decode,
 		hydrateReplay: func(ctx context.Context, tx *sqlxTxWrapper, v T) (T, error) {
-			_, _, err := lockExamRecordsAuthority(ctx, tx, input, ttl)
+			_, _, _, err := lockExamRecordsAuthority(ctx, tx, input, ttl)
 			return v, err
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, v T, original string) error {

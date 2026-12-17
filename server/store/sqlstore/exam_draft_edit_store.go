@@ -67,14 +67,16 @@ func editExamDraft(
 		return replayExamDraftEdit(ctx, tx, edit, earlier)
 	}
 
-	draft, err := lockExamDraftForEdit(ctx, tx, edit)
+	draft, authority, err := lockExamDraftForEdit(ctx, tx, edit)
 	if err != nil {
 		return nil, err
 	}
 	if err = requireUsableProfile(ctx, tx, edit.Change); err != nil {
 		return nil, err
 	}
-	at, err := databaseWallTime(ctx, tx)
+	// The profile's lock was the last one that can wait, so this is the moment
+	// the edit is made.
+	at, err := authority.requireNow(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
@@ -145,15 +147,15 @@ func replayExamDraftEdit(
 
 // lockExamDraftForEdit locks the exam and its draft until the transaction ends
 // and returns the draft if the principal may still edit it at the revision they
-// saw.
+// saw, with the authority that says so.
 //
 // Other changes to the exam, its draft and its managers lock the exam too, so
 // what is read after that lock is current and stays so. The credential is
 // locked before the exam because exam records do it in that order.
-func lockExamDraftForEdit(ctx context.Context, tx *sqlxTxWrapper, edit *store.ExamDraftEdit) (*model.ExamDraft, error) {
-	credentialExpiresAt, err := lockPrincipalCredential(ctx, tx, edit.Principal)
+func lockExamDraftForEdit(ctx context.Context, tx *sqlxTxWrapper, edit *store.ExamDraftEdit) (*model.ExamDraft, *lockedAuthority, error) {
+	authority, err := lockAuthority(ctx, tx, edit.Principal)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var exam struct {
 		AcademicUnitID string       `db:"academic_unit_id"`
@@ -162,24 +164,28 @@ func lockExamDraftForEdit(ctx context.Context, tx *sqlxTxWrapper, edit *store.Ex
 	// An exam that is still being copied does not exist yet for anyone.
 	if err = tx.Get(ctx, &exam, `SELECT academic_unit_id, archived_at FROM exams WHERE id = ? AND copying_until IS NULL FOR UPDATE`,
 		edit.ExamID.String()); err != nil {
-		return nil, translateError("exam", edit.ExamID.String(), err)
+		return nil, nil, translateError("exam", edit.ExamID.String(), err)
 	}
-	if err = requireExamManagementAuthority(ctx, tx, edit.Principal, credentialExpiresAt, edit.Action,
-		edit.ExamID, model.AcademicUnitID(exam.AcademicUnitID)); err != nil {
-		return nil, err
+	if err = authority.lockExamManagement(ctx, tx, edit.Principal, edit.Action, edit.ExamID, model.AcademicUnitID(exam.AcademicUnitID)); err != nil {
+		return nil, nil, err
+	}
+	// Nothing about the exam is said to someone who may no longer see it.
+	if _, err = authority.requireNow(ctx, tx); err != nil {
+		return nil, nil, err
 	}
 	if exam.ArchivedAt.Valid {
-		return nil, store.NewErrConflict("exam", "exam_archived", nil)
+		return nil, nil, store.NewErrConflict("exam", "exam_archived", nil)
 	}
 
 	var row examDraftRow
 	if err = tx.Get(ctx, &row, `SELECT `+examDraftColumns+` FROM exam_drafts d WHERE d.exam_id = ? FOR UPDATE`, edit.ExamID.String()); err != nil {
-		return nil, translateError("exam_draft", edit.ExamID.String(), err)
+		return nil, nil, translateError("exam_draft", edit.ExamID.String(), err)
 	}
 	if row.DraftRevision != edit.ExpectedRevision {
-		return nil, store.NewErrConflict("exam_draft", "exam_draft_revision", nil)
+		return nil, nil, store.NewErrConflict("exam_draft", "exam_draft_revision", nil)
 	}
-	return row.draft(edit.ExamID)
+	draft, err := row.draft(edit.ExamID)
+	return draft, authority, err
 }
 
 // saveExamDraft writes a draft whose row the transaction has locked.

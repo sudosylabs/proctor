@@ -249,13 +249,23 @@ func testMFARecoveryCodeConsumptionIsSerialized(t *testing.T, ss store.Store) {
 	codeHash := model.HashToken(model.NewCredentialToken())
 	base := model.TimeUTC(pending.CreatedAt)
 	audit, notice := mfaSecurityNoticeFixture(t, ctx, ss, user, model.MailTemplateIdentityMFAEnabled, base.Add(1*time.Millisecond))
-	_, err := ss.MFA().Activate(ctx, &store.MFAActivationMutation{
-		Principal: mfaPrincipal(t, ctx, ss, raw.access), RecentAuthenticationTTL: time.Hour,
-		CredentialID: pending.ID, UserID: user.ID, TimeStep: DatabaseNow(t, ss).Unix() / 30,
-		RecoveryCodes: []*model.MFARecoveryCode{{CodeHash: codeHash}}, SessionID: session.ID, At: model.TimeUTC(base.Add(1 * time.Millisecond)),
-		AuditEventID: audit.ID, AuditAt: base.Add(1 * time.Millisecond), Notice: notice,
-	})
-	require.NoError(t, err)
+	activation := func(step int64) error {
+		_, err := ss.MFA().Activate(ctx, &store.MFAActivationMutation{
+			Principal: mfaPrincipal(t, ctx, ss, raw.access), RecentAuthenticationTTL: time.Hour,
+			CredentialID: pending.ID, UserID: user.ID, TimeStep: step,
+			RecoveryCodes: []*model.MFARecoveryCode{{CodeHash: codeHash}}, SessionID: session.ID, At: model.TimeUTC(base.Add(1 * time.Millisecond)),
+			AuditEventID: audit.ID, AuditAt: base.Add(1 * time.Millisecond), Notice: notice,
+		})
+		return err
+	}
+	// Activation allows the same node-database skew as a sign-in: a step
+	// the node accepted across a boundary activates, a step further does
+	// not. One step value for both, so a boundary cannot pass between them.
+	step := DatabaseNow(t, ss).Unix() / 30
+	var far *store.ErrConflict
+	require.ErrorAs(t, activation(step+3), &far, "an activation step far from the database clock")
+	require.Equal(t, "verification_expired", far.Constraint, "an activation step far from the database clock")
+	require.NoError(t, activation(step+2), "an activation step the node accepted across a boundary")
 
 	const contenders = 8
 	start := make(chan struct{})

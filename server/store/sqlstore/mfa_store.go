@@ -152,8 +152,7 @@ func activateMFACredential(
 	}
 
 	at := databaseNow
-	currentStep := at.Unix() / 30
-	if input.TimeStep < currentStep-1 || input.TimeStep > currentStep+1 {
+	if !totpStepCurrent(input.TimeStep, at) {
 		return nil, store.NewErrConflict("mfa_credential", "verification_expired", nil)
 	}
 

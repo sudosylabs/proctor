@@ -289,12 +289,9 @@ func consumeExactMFAFactor(
 	at time.Time,
 ) error {
 	if step > 0 {
-		// The node accepted the code within one step of its own clock. One
-		// more step here absorbs node-database skew, so a code verified just
-		// across a step boundary is not refused; the replay guard below, not
-		// this window, is what makes a step usable once.
-		currentStep := at.Unix() / 30
-		if step < currentStep-2 || step > currentStep+2 {
+		// The replay guard below, not this window, is what makes a step
+		// usable once.
+		if !totpStepCurrent(step, at) {
 			return store.NewErrConflict("mfa_credential", "verification_expired", nil)
 		}
 
@@ -355,4 +352,13 @@ func consumeExactMFAFactor(
 	}
 
 	return requireAffected(result, "mfa_recovery_code", "")
+}
+
+// totpStepCurrent reports whether a TOTP time step the node verified is still
+// current by the database's clock at. The node accepts a code within one step
+// of its own clock; one more step here absorbs node-database skew, so a code
+// verified just across a step boundary is not refused.
+func totpStepCurrent(step int64, at time.Time) bool {
+	currentStep := at.Unix() / 30
+	return step >= currentStep-2 && step <= currentStep+2
 }

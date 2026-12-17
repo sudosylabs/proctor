@@ -73,78 +73,9 @@ func runDesktopExamAttempt(t *testing.T, dataSource string) *model.ExamSubmissio
 	helper := testlib.Setup(t, testlib.WithStore(persistence), testlib.WithDesktopBuildCatalog(build),
 		testlib.WithConfig(func(cfg *config.Config) { cfg.Server.PublicURL = origin }))
 	ctx := context.Background()
-	const password = "correct horse battery staple"
 
-	// An institution, a Class with one enrolled candidate, and an Exam
-	// Manager allowed to author, publish, schedule and manage Sittings and view submissions.
-	bootstrap, err := helper.App.Identity.BootstrapInstallation(ctx, invocation.Invocation{}, identity.BootstrapInstallationCommand{
-		InstitutionName: "native-flow", InstitutionDisplayName: "Native Flow University",
-		AdministratorUsername: "native-flow-administrator", AdministratorEmail: "native-flow-administrator@example.edu",
-		AdministratorDisplayName: "Native Flow Administrator", AdministratorLocale: "en", AdministratorTimezone: "UTC",
-		Password: password, BootstrapSecret: testlib.BootstrapSecret, Source: "127.0.0.1:1",
-	})
-	require.NoError(t, err)
-	unit, err := storetest.SaveAcademicUnit(ctx, persistence, &model.AcademicUnit{
-		InstitutionID: bootstrap.Institution.ID, Name: "native-flow-computing", DisplayName: "Native Flow Computing",
-	})
-	require.NoError(t, err)
-	programme, err := storetest.SaveProgramme(ctx, persistence, &model.Programme{
-		AcademicUnitID: unit.ID, Name: "native-flow-cs", DisplayName: "Native Flow CS",
-	})
-	require.NoError(t, err)
-	level, err := storetest.SaveProgrammeLevel(ctx, persistence, &model.ProgrammeLevel{
-		ProgrammeID: programme.ID, Name: "native-flow-year-one", DisplayName: "Native Flow Year One",
-	})
-	require.NoError(t, err)
-	now := storetest.DatabaseNow(t, persistence)
-	period, err := storetest.SaveAcademicPeriod(ctx, persistence, &model.AcademicPeriod{
-		Owner: model.NewInstitutionAcademicPeriodOwner(bootstrap.Institution.ID), Name: "native-flow-period",
-		DisplayName: "Native Flow Period", StartsAt: now.Add(-time.Hour), EndsAt: now.Add(24 * time.Hour),
-	})
-	require.NoError(t, err)
-	class, err := storetest.SaveClass(ctx, persistence, &model.Class{
-		ProgrammeLevelID: level.ID, AcademicPeriodID: period.ID, Name: "native-flow-class", DisplayName: "Native Flow Class",
-	})
-	require.NoError(t, err)
-	candidate, err := helper.App.Identity.CreateLocalUser(ctx, identity.CreateLocalUserCommand{User: &model.User{
-		Username: "native-flow-candidate", Email: "native-flow-candidate@example.edu", DisplayName: "Native Flow Candidate",
-		EmailVerified: true, Locale: "en", Timezone: "UTC",
-	}, Password: password})
-	require.NoError(t, err)
-	_, err = persistence.SeedAffiliation(ctx, &model.Affiliation{UserID: candidate.ID, Kind: model.AffiliationStudent, StartsAt: period.StartsAt})
-	require.NoError(t, err)
-	_, err = persistence.SeedClassEnrollment(ctx, &model.ClassMember{ClassID: class.ID, UserID: candidate.ID, StartsAt: period.StartsAt})
-	require.NoError(t, err)
-	manager, err := helper.App.Identity.CreateLocalUser(ctx, identity.CreateLocalUserCommand{User: &model.User{
-		Username: "native-flow-manager", Email: "native-flow-manager@example.edu", DisplayName: "Native Flow Manager",
-	}, Password: password})
-	require.NoError(t, err)
-	managerLogin, err := helper.App.Identity.Login(ctx, invocation.Invocation{}, identity.LoginCommand{
-		LoginID: manager.Username, Password: password, ClientType: model.SessionClientCLI,
-		DeviceID: "native-flow-manager-cli", Source: "127.0.0.1:1",
-	})
-	require.NoError(t, err)
-	managerPrincipal, err := helper.App.Identity.AuthenticateAccess(ctx, managerLogin.Tokens.AccessToken)
-	require.NoError(t, err)
-	managerInv := invocation.New(*managerPrincipal, model.RequestMetadata{RequestID: "native-flow-manager"})
-	_, err = persistence.SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{
-		AcademicUnitID: unit.ID, UserID: manager.ID, StartsAt: model.TimeFromMillis(model.GetMillis() - 1_000),
-	})
-	require.NoError(t, err)
-	role, err := storetest.SaveRole(ctx, persistence, &model.Role{
-		Name: "native-flow-manager", DisplayName: "Native Flow Manager",
-		Permissions: []string{
-			string(model.ActionExamCreate), string(model.ActionExamView), string(model.ActionExamManage),
-			string(model.ActionExamPublish), string(model.ActionExamSittingCreate),
-			string(model.ActionExamSittingView), string(model.ActionExamSittingManage), string(model.ActionSubmissionView),
-		},
-	})
-	require.NoError(t, err)
-	_, err = storetest.SaveRoleBinding(ctx, persistence, &model.RoleBinding{
-		UserID: manager.ID, RoleID: role.ID, ScopeType: model.RoleScopeAcademicUnit,
-		ScopeID: unit.ID.String(), StartsAt: model.TimeFromMillis(model.GetMillis() - 1_000),
-	})
-	require.NoError(t, err)
+	day := newExamDay(t, helper, persistence)
+	unit, class, managerInv := day.unit, day.class, day.managerInv
 
 	// The Exam records the screen; the release baseline checks one display;
 	// the process family enforces two rules on one capability: the release's
@@ -183,7 +114,7 @@ func runDesktopExamAttempt(t *testing.T, dataSource string) *model.ExamSubmissio
 	require.Equal(t, model.ExamSittingOpen, opened.Value.Sitting.State)
 
 	// The candidate signs in on Desktop: a registered DPoP key.
-	desktop := signInDesktop(t, ctx, helper, origin, build, candidate.Username, password)
+	desktop := signInDesktop(t, ctx, helper, origin, build, day.candidate.Username, examDayPassword)
 
 	// Before Start the overview shows the compiled policy and the recorder
 	// notice, and checks the recorder.
@@ -231,7 +162,7 @@ func runDesktopExamAttempt(t *testing.T, dataSource string) *model.ExamSubmissio
 	require.Equal(t, "eligible", eligible.Admission, "reasons %v", eligible.ReasonCodes)
 
 	credential := model.NewCredentialToken()
-	settings, err := persistence.UserSettings().Get(ctx, candidate.ID)
+	settings, err := persistence.UserSettings().Get(ctx, day.candidate.ID)
 	require.NoError(t, err, "Desktop configures the Attempt from the candidate's current settings")
 	configuration := model.AttemptConfigurationCandidate{ManifestFingerprint: build.AttemptConfigurationManifestFingerprint,
 		RegistryFingerprint: build.DesktopSettingsRegistryFingerprint, UserSettingsRevision: settings.Revision,
@@ -518,8 +449,10 @@ func signDigest(t *testing.T, key *ecdsa.PrivateKey, digest string) string {
 // signedInDesktop is a candidate's registered Desktop: its key and the
 // request invocation its DPoP-authenticated access gives the services.
 type signedInDesktop struct {
-	key *ecdsa.PrivateKey
-	inv invocation.Invocation
+	key   *ecdsa.PrivateKey
+	jwk   model.DesktopPublicJWK
+	token string
+	inv   invocation.Invocation
 }
 
 // signInDesktop runs Desktop authorization for a local account and
@@ -582,5 +515,5 @@ func signInDesktop(t *testing.T, ctx context.Context, helper *testlib.Helper, or
 	}
 	require.NoError(t, err)
 	require.True(t, principal.RegisteredDesktopKey)
-	return signedInDesktop{key: key, inv: invocation.New(*principal, model.RequestMetadata{RequestID: "flow-desktop"})}
+	return signedInDesktop{key: key, jwk: jwk, token: exchanged.Tokens.AccessToken, inv: invocation.New(*principal, model.RequestMetadata{RequestID: "flow-desktop"})}
 }

@@ -81,6 +81,38 @@ func prepareSchema(ctx context.Context, persistence *sqlstore.SQLStore, policy s
 	return &migration, nil
 }
 
+// notifyMigrating tells the host process, at once and then every
+// MigratingNotifyInterval, that startup is migrating, until the returned stop
+// is called. Stop returns once no call is running.
+func (i *ownedInfrastructure) notifyMigrating(ctx context.Context, schema schemaPolicy) (stop func()) {
+	if i.migrating == nil || schema != schemaMigrate {
+		return func() {}
+	}
+	done, finished := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(finished)
+		ticker := time.NewTicker(MigratingNotifyInterval)
+		defer ticker.Stop()
+		for {
+			if err := i.migrating(ctx); err != nil {
+				i.resources.Logger.Warn("Could not tell the supervisor that the schema is migrating",
+					logging.Err(err))
+			}
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	return func() {
+		close(done)
+		<-finished
+	}
+}
+
 // ownedInfrastructure is the sole owner of infrastructure until
 // acceptPlatform. resources moves to the platform as one unit; metrics and
 // tracing stay with the root, which closes them itself. Before the transfer,
@@ -95,6 +127,8 @@ type ownedInfrastructure struct {
 
 	resources platform.OwnedResources
 	migration *sqlstore.MigrationResult
+	// migrating is told while the startup migration runs.
+	migrating MigratingNotifier
 	// jobNotifications is the store's listener, kept before the timer layer
 	// wraps the store; nil when it has none.
 	jobNotifications job.Notifications
@@ -143,6 +177,7 @@ func openRuntimeInfrastructure(
 	environment config.Environment,
 	overrides TestingOverrides,
 	schema schemaPolicy,
+	migrating MigratingNotifier,
 ) (result ownedInfrastructure, resultErr error) {
 	result = ownedInfrastructure{nodeID: model.NewID(), hostname: overrides.Hostname, resources: platform.OwnedResources{
 		Configuration: overrides.Configuration,
@@ -156,6 +191,7 @@ func openRuntimeInfrastructure(
 	if overrides.NodeID != "" {
 		result.nodeID = overrides.NodeID
 	}
+	result.migrating = migrating
 
 	defer func() {
 		if resultErr != nil {
@@ -257,7 +293,9 @@ func (i *ownedInfrastructure) loadDatabaseConfiguration(
 		return fmt.Errorf("open configuration database: %w", err)
 	}
 	defer func() { resultErr = errors.Join(resultErr, bootstrap.Close()) }()
+	stopMigrating := i.notifyMigrating(ctx, schema)
 	i.migration, err = prepareSchema(ctx, bootstrap, schema)
+	stopMigrating()
 	if err != nil {
 		return err
 	}

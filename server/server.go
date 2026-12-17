@@ -33,9 +33,10 @@ import (
 )
 
 type options struct {
-	environment      *config.Environment
-	readyNotifier    ReadyNotifier
-	stoppingNotifier StoppingNotifier
+	environment       *config.Environment
+	readyNotifier     ReadyNotifier
+	stoppingNotifier  StoppingNotifier
+	migratingNotifier MigratingNotifier
 	// schema is schemaRequireCurrent for offline host commands, which must
 	// not migrate as a side effect.
 	schema schemaPolicy
@@ -63,6 +64,17 @@ type ReadyNotifier func(context.Context) error
 // logged and never delay or alter the shutdown sequence.
 type StoppingNotifier func(context.Context) error
 
+// MigratingNotifier observes that startup is still migrating the schema or
+// waiting for a peer's migration. It runs at once when the migration starts
+// and every MigratingNotifyInterval until it ends, so a supervisor that bounds
+// startup can allow a migration the time it needs. Implementations must
+// return promptly; failures are logged and never stop the migration.
+type MigratingNotifier func(context.Context) error
+
+// MigratingNotifyInterval is the longest gap between two calls of a
+// MigratingNotifier while the startup migration runs.
+const MigratingNotifyInterval = 20 * time.Second
+
 // WithEnvironment supplies the startup credentials that the command read.
 func WithEnvironment(environment config.Environment) Option {
 	return func(settings *options) error {
@@ -80,6 +92,19 @@ func WithReadyNotifier(notify ReadyNotifier) Option {
 			return errors.New("ready notifier is nil")
 		}
 		settings.readyNotifier = notify
+		return nil
+	}
+}
+
+// WithMigratingNotifier attaches a host-process notification that the startup
+// migration is still running. A node that requires the current schema and
+// never migrates, such as an offline host command's, never calls it.
+func WithMigratingNotifier(notify MigratingNotifier) Option {
+	return func(settings *options) error {
+		if notify == nil {
+			return errors.New("migrating notifier is nil")
+		}
+		settings.migratingNotifier = notify
 		return nil
 	}
 }
@@ -394,6 +419,7 @@ func New(ctx context.Context, optionValues ...Option) (*Server, error) {
 		environment:        *environment,
 		serviceEnvironment: defaultServiceEnvironment,
 		schema:             settings.schema,
+		migrating:          settings.migratingNotifier,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("construct server: %w", err)

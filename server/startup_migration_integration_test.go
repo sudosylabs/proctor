@@ -21,6 +21,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,8 +49,16 @@ func TestNewAutomaticallyMigratesAnEmptyDatabase(t *testing.T) {
 
 	t.Setenv("PROCTOR_DATABASE", environment.Database)
 	t.Setenv("PROCTOR_SETTINGS_KEY", environment.SettingsKey)
-	node, err := New(ctx)
+	// The supervisor hears that startup is migrating, and stops hearing it
+	// once the migration is over.
+	var told atomic.Int32
+	node, err := New(ctx, WithMigratingNotifier(func(context.Context) error {
+		told.Add(1)
+		return nil
+	}))
 	require.NoError(t, err)
+	require.Positive(t, told.Load(), "the supervisor was not told of the migration")
+	toldDuringStartup := told.Load()
 	node.components.settings.listenAddress = "127.0.0.1:0"
 	stop := runSettingsNode(t, node)
 	database := openSeededConfigurationDatabase(t, ctx, environment)
@@ -61,6 +70,7 @@ func TestNewAutomaticallyMigratesAnEmptyDatabase(t *testing.T) {
 	require.ErrorContains(t, blocked, "another node holds a live serving lease until")
 	require.ErrorContains(t, blocked, "a cluster needs S3")
 	stop()
+	require.Equal(t, toldDuringStartup, told.Load(), "the supervisor was told of a migration after it ended")
 
 	_, err = database.Settings().Save(ctx, &store.SettingsSave{
 		Category: "Log", ExpectedRevision: 1, ExpectedRevisions: initialSettingsRevisions(), Value: json.RawMessage(`{"MaxFieldBytes":-1}`),

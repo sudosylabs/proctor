@@ -42,6 +42,7 @@ func serve(ctx context.Context, environment config.Environment) error {
 	if supervisor != nil {
 		options = append(options,
 			server.WithReadyNotifier(supervisor.ready),
+			server.WithMigratingNotifier(supervisor.extendStart),
 			server.WithStoppingNotifier(supervisor.beginStopping),
 		)
 	}

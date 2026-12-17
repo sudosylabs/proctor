@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"sync/atomic"
 	"time"
+
+	"github.com/sudosylabs/proctor/server"
 )
 
 const (
@@ -23,6 +25,10 @@ const (
 	systemdStoppingMessage     = "STOPPING=1"
 	systemdWatchdogMessage     = "WATCHDOG=1"
 	systemdNotificationTimeout = 5 * time.Second
+	// systemdMigratingExtension is how much longer each migrating notice asks
+	// systemd to wait for startup. It spans several notices, so one late
+	// notice does not end a migration that is still running.
+	systemdMigratingExtension = 3 * server.MigratingNotifyInterval
 	// systemdWatchdogSampleLimit is the longest gap between liveness samples
 	// inside one watchdog interval.
 	systemdWatchdogSampleLimit = time.Second
@@ -68,6 +74,15 @@ func (s *systemdSupervisor) ready(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+// extendStart asks systemd to wait longer for startup while the schema
+// migrates. The unit's start timeout still bounds every other part of startup;
+// a migration statement has no deadline, and a migration cut off at the start
+// timeout would roll back and be cut off again at every restart. systemd never
+// shortens its original timeout for this notice.
+func (s *systemdSupervisor) extendStart(ctx context.Context) error {
+	return s.notify(ctx, fmt.Sprintf("EXTEND_TIMEOUT_USEC=%d", systemdMigratingExtension.Microseconds()))
 }
 
 // beginStopping keeps the watchdog fed through the drain, so systemd's stop

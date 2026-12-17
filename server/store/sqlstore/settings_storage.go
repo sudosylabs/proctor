@@ -23,6 +23,8 @@ var storageMovePaths = []string{"VFS.Backend", "VFS.Local.Root", "VFS.S3.Endpoin
 
 // Serialize uploads and CSV reservations with the empty-installation check
 // so an upload cannot slip past the settings commit.
+// Only a save by a user is checked: operator commands run with the nodes
+// stopped and are how an operator repoints storage after copying the bytes.
 func guardStorageMove(ctx context.Context, tx *sqlxTxWrapper, input *store.SettingsSave) error {
 	if input.Category != "VFS" || input.Author.Kind != store.SettingsAuthorUser {
 		return nil

@@ -572,8 +572,8 @@ func TestServerServingLeaseRenewalFailureDrainsBeforeLeaseWithdrawal(t *testing.
 	require.False(t, node.Ready(), "server remained ready after serving lease failure")
 	assertLifecycleEvents(t, events,
 		"platform-start", "serving-lease-start", "jobs-start", "websocket-start",
-		"http-serve", "ready", "unready", "http-force-close", "jobs-close",
-		"websocket-close", "transport-close", "serving-lease-close", "platform-close",
+		"http-serve", "ready", "unready", "http-force-close", "websocket-close",
+		"jobs-close", "transport-close", "serving-lease-close", "platform-close",
 	)
 }
 

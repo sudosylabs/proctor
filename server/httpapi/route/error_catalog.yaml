@@ -531,8 +531,6 @@ codes:
   - code: exam.delivery.upload_expired
     description: "The delivery upload expired before it was committed."
     extension: delivery
-  - code: exam.draft.no_changes
-    description: "The Draft update would not change the Draft."
   - code: exam.draft.revision_conflict
     description: "The supplied Draft revision is stale."
   - code: exam.execution.disabled

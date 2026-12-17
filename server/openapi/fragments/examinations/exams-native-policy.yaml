@@ -29,7 +29,6 @@ paths:
         - exam.invalid
         - exam.archived
         - exam.draft.revision_conflict
-        - exam.draft.no_changes
         - exam.unavailable
         - idempotency.key_required
         - idempotency.key_invalid
@@ -54,7 +53,7 @@ paths:
         $ref: '#/components/requestBodies/ConfigureExamDraftNativePolicy'
       responses:
         '200':
-          $ref: '#/components/responses/ExamOK'
+          $ref: '#/components/responses/ExamDraftEdited'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':

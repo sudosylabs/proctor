@@ -242,7 +242,7 @@ func testExamRevisionStore(t *testing.T, ss store.Store, probe *ExamRevisionRete
 	// Publication and each authoring family share the same exam/draft lock. A
 	// race must produce one complete before-or-after state, never a mixed one.
 	raceTitle := "Revision race title"
-	_, err = ss.ExamAuthoring().UpdateDraftText(ctx, newExamDraftTextUpdate(t, ctx, ss, examID, creator.ID, 10, &raceTitle, nil, at.Add(13*time.Second)), examCommand(creator.ID, "exam.draft.text.edit", "revision-race-title", "revision-race-title-command"))
+	_, err = editExamDraft(t, ctx, ss, examID, creator.ID, 10, model.ExamDraftText{Title: &raceTitle}, "revision-race-title")
 	require.NoError(t, err)
 	fourthReplacement := reserveExamResource(t, ctx, ss, examID, creator.ID, resourceResult.Value.Resource.ID, "Reference", 0, 11, at.Add(14*time.Second), model.ExamResourceMediaText, thirdResource.Value)
 	resourceRacePublication := examRevisionPublication(t, ctx, ss, examID, creator.ID, unit.ID, 11, at.Add(15*time.Second))
@@ -268,7 +268,7 @@ func testExamRevisionStore(t *testing.T, ss store.Store, probe *ExamRevisionRete
 	}
 
 	raceInstructions := "Revision race instructions"
-	_, err = ss.ExamAuthoring().UpdateDraftText(ctx, newExamDraftTextUpdate(t, ctx, ss, examID, creator.ID, 12, nil, &raceInstructions, at.Add(16*time.Second)), examCommand(creator.ID, "exam.draft.text.edit", "revision-race-instructions", "revision-race-instructions-command"))
+	_, err = editExamDraft(t, ctx, ss, examID, creator.ID, 12, model.ExamDraftText{InstructionsMarkdown: &raceInstructions}, "revision-race-instructions")
 	require.NoError(t, err)
 	workspaceRace := reserveStarterWorkspaceObject(t, ctx, ss, examID, creator.ID, unit.ID, 13, fileID, "", at.Add(17*time.Second), 16)
 	workspaceRace.ExpectedContentVersion = replacedWorkspace.Object.ContentVersion

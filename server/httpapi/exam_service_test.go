@@ -191,25 +191,21 @@ type examAuthoringRecords struct {
 	listed         []store.ExamSummary
 	managersListed []store.ExamManagerSummary
 
-	accesses            []model.ExamID
-	gets                []model.ExamID
-	creations           []*store.ExamAuthoringCreation
-	textUpdates         []*store.ExamDraftTextUpdate
-	focusLossUpdates    []*store.ExamDraftFocusLossUpdate
-	helpUpdates         []*store.ExamDraftHelpUpdate
-	assistantUpdates    []*store.ExamDraftAssistantUpdate
-	nativePolicyUpdates []*store.ExamDraftNativePolicyUpdate
-	lists               []store.ExamListOptions
-	archives            []*store.ExamArchive
-	unarchives          []*store.ExamArchive
-	managerLists        []store.ExamManagerListOptions
-	managerChanges      []*store.ExamManagerMutation
-	commands            []*store.CommandIdempotency
+	accesses       []model.ExamID
+	gets           []model.ExamID
+	creations      []*store.ExamAuthoringCreation
+	draftEdits     []*store.ExamDraftEdit
+	lists          []store.ExamListOptions
+	archives       []*store.ExamArchive
+	unarchives     []*store.ExamArchive
+	managerLists   []store.ExamManagerListOptions
+	managerChanges []*store.ExamManagerMutation
+	commands       []*store.CommandIdempotency
 }
 
 // writes is how many mutations reached the Store.
 func (s *examAuthoringRecords) writes() int {
-	return len(s.creations) + len(s.textUpdates) + len(s.focusLossUpdates) + len(s.helpUpdates) + len(s.nativePolicyUpdates) +
+	return len(s.creations) + len(s.draftEdits) +
 		len(s.archives) + len(s.managerChanges)
 }
 
@@ -283,64 +279,17 @@ func (s *examAuthoringRecords) Create(_ context.Context, input *store.ExamAuthor
 	return &store.ExamAuthoringCommandResult{Value: entry.snapshot(input.Manager.UserID)}, nil
 }
 
-func (s *examAuthoringRecords) UpdateDraftText(_ context.Context, input *store.ExamDraftTextUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	s.textUpdates, s.commands = append(s.textUpdates, input), append(s.commands, command)
+func (s *examAuthoringRecords) EditDraft(_ context.Context, input *store.ExamDraftEdit, command *store.CommandIdempotency) (*store.ExamDraftEditReceipt, error) {
+	s.draftEdits, s.commands = append(s.draftEdits, input), append(s.commands, command)
 	entry, err := s.editable(input.ExamID, input.ActorUserID, input.ManagerOverride, input.ExpectedRevision)
 	if err != nil {
 		return nil, err
 	}
-	if _, err = entry.draft.ApplyTextPatch(input.Title, input.InstructionsMarkdown, input.UpdatedAt); err != nil {
-		return nil, err
-	}
-	return &store.ExamAuthoringCommandResult{Value: entry.snapshot(input.ActorUserID)}, nil
-}
-
-func (s *examAuthoringRecords) UpdateDraftHelp(_ context.Context, input *store.ExamDraftHelpUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	s.helpUpdates, s.commands = append(s.helpUpdates, input), append(s.commands, command)
-	entry, err := s.editable(input.ExamID, input.ActorUserID, input.ManagerOverride, input.ExpectedRevision)
+	changed, err := entry.draft.Edit(input.Change, input.ActorUserID, entry.draft.UpdatedAt.Add(time.Second))
 	if err != nil {
 		return nil, err
 	}
-	if _, err = entry.draft.ApplyHelpPolicy(input.Help, input.UpdatedAt); err != nil {
-		return nil, err
-	}
-	return &store.ExamAuthoringCommandResult{Value: entry.snapshot(input.ActorUserID)}, nil
-}
-
-func (s *examAuthoringRecords) UpdateDraftFocusLoss(_ context.Context, input *store.ExamDraftFocusLossUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	s.focusLossUpdates, s.commands = append(s.focusLossUpdates, input), append(s.commands, command)
-	entry, err := s.editable(input.ExamID, input.ActorUserID, input.ManagerOverride, input.ExpectedRevision)
-	if err != nil {
-		return nil, err
-	}
-	if _, err = entry.draft.ApplyFocusLossPolicy(input.FocusLoss, input.UpdatedAt); err != nil {
-		return nil, err
-	}
-	return &store.ExamAuthoringCommandResult{Value: entry.snapshot(input.ActorUserID)}, nil
-}
-
-func (s *examAuthoringRecords) UpdateDraftNativePolicy(_ context.Context, input *store.ExamDraftNativePolicyUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	s.nativePolicyUpdates, s.commands = append(s.nativePolicyUpdates, input), append(s.commands, command)
-	entry, err := s.editable(input.ExamID, input.ActorUserID, input.ManagerOverride, input.ExpectedRevision)
-	if err != nil {
-		return nil, err
-	}
-	if _, err = entry.draft.ApplyNativePolicy(input.NativePolicy, input.UpdatedAt); err != nil {
-		return nil, err
-	}
-	return &store.ExamAuthoringCommandResult{Value: entry.snapshot(input.ActorUserID)}, nil
-}
-
-func (s *examAuthoringRecords) UpdateDraftAssistant(_ context.Context, input *store.ExamDraftAssistantUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	s.assistantUpdates, s.commands = append(s.assistantUpdates, input), append(s.commands, command)
-	entry, err := s.editable(input.ExamID, input.ActorUserID, input.ManagerOverride, input.ExpectedRevision)
-	if err != nil {
-		return nil, err
-	}
-	if _, err = entry.draft.ApplyAssistantPolicy(input.Assistant, input.UpdatedAt); err != nil {
-		return nil, err
-	}
-	return &store.ExamAuthoringCommandResult{Value: entry.snapshot(input.ActorUserID)}, nil
+	return &store.ExamDraftEditReceipt{Revision: entry.draft.Revision, UpdatedAt: entry.draft.UpdatedAt, Changed: changed}, nil
 }
 
 func (s *examAuthoringRecords) List(_ context.Context, options store.ExamListOptions) ([]store.ExamSummary, error) {

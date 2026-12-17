@@ -161,12 +161,12 @@ func runDesktopExamAttempt(t *testing.T, dataSource string) *model.ExamSubmissio
 				`{"id":"process_application","mode":"enforce","allowed_application_ids":["discord"],"outcome":"flag"}`), &native.Families[i]))
 		}
 	}
-	configured, err := helper.App.ExamAuthoring.ConfigureExamDraftNativePolicy(ctx, managerInv, exam.ConfigureDraftNativePolicyCommand{
-		ExamID: created.Exam.ID, ExpectedDraftRevision: created.Draft.Revision, NativePolicy: native, IdempotencyKey: "native-flow-policy",
+	configured, err := helper.App.ExamAuthoring.EditDraft(ctx, managerInv, exam.EditDraftCommand{
+		ExamID: created.Exam.ID, ExpectedDraftRevision: created.Draft.Revision, Change: native, IdempotencyKey: "native-flow-policy",
 	})
 	require.NoError(t, err)
 	published, err := helper.App.ExamPublication.PublishExamRevision(ctx, managerInv, exam.PublishRevisionCommand{
-		ExamID: created.Exam.ID, ExpectedDraftRevision: configured.Draft.Revision, IdempotencyKey: "native-flow-publish",
+		ExamID: created.Exam.ID, ExpectedDraftRevision: configured.Revision, IdempotencyKey: "native-flow-publish",
 	})
 	require.NoError(t, err)
 	startAt := storetest.DatabaseNow(t, persistence).Add(2 * time.Second).Truncate(time.Millisecond)

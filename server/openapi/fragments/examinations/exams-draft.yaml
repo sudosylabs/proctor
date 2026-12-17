@@ -27,7 +27,6 @@ paths:
         - exam.invalid
         - exam.archived
         - exam.draft.revision_conflict
-        - exam.draft.no_changes
         - exam.unavailable
         - idempotency.key_required
         - idempotency.key_invalid
@@ -52,7 +51,7 @@ paths:
         $ref: '#/components/requestBodies/EditExamDraftText'
       responses:
         "200":
-          $ref: '#/components/responses/ExamOK'
+          $ref: '#/components/responses/ExamDraftEdited'
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -68,6 +67,18 @@ paths:
         "503":
           $ref: '#/components/responses/ServiceUnavailable'
 components:
+  responses:
+    ExamDraftEdited:
+      description: The edit was accepted, whether or not it changed the Draft.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ExamDraftEditResponse'
+          example:
+            exam_id: 8uk3fh7sw1mxqdbt5yrcg4oz9a
+            revision: 3
+            changed: true
+            updated_at: "2026-08-01T16:45:00Z"
   requestBodies:
     EditExamDraftText:
       required: true
@@ -81,6 +92,37 @@ components:
             title: Distributed Systems Final
             instructions_markdown: "Read every question carefully. Save your work before submitting."
   schemas:
+    ExamDraftEditResponse:
+      type: object
+      additionalProperties: false
+      description: >-
+        Where an accepted edit left the Draft. Retrying the request with the same idempotency key returns the first
+        answer, even if the Draft has changed again since. Read the Exam to see the Draft's current content.
+      required:
+        - exam_id
+        - revision
+        - changed
+        - updated_at
+      properties:
+        exam_id:
+          type: string
+          description: The Exam whose Draft was edited.
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: >-
+            The Draft revision this edit left. Send it as expected_revision with your next edit. If someone has
+            edited the Draft since, that edit fails with a conflict.
+        changed:
+          type: boolean
+          description: >-
+            False if the Draft already said what you sent. The Draft then keeps its revision and its time, and no
+            one is told that it changed.
+        updated_at:
+          type: string
+          format: date-time
+          description: When the Draft last changed, at this revision.
     EditExamDraftTextRequest:
       type: object
       additionalProperties: false

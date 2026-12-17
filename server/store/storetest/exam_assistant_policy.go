@@ -27,16 +27,15 @@ func testAssistantDraftPolicy(t *testing.T, ctx context.Context, ss store.Store,
 	policy.ProfileID = profile.ID
 	policy.Level = model.AssistantLevelTutor
 	policy.Budgets = profile.Budgets
-	update := func(revision int64, p model.AssistantPolicy, key string) (*store.ExamAuthoringCommandResult, error) {
-		audit := saveExamSittingAudit(t, ctx, ss, actor, created.Value.Exam.ID, unit.ID)
-		return ss.ExamAuthoring().UpdateDraftAssistant(ctx, &store.ExamDraftAssistantUpdate{
-			ExamID: created.Value.Exam.ID, ActorUserID: actor, ExpectedRevision: revision, Assistant: p, UpdatedAt: at.Add(time.Second), AuditEventID: audit.ID, AuditAt: audit.CreatedAt,
-		}, examCommand(actor, "exam.draft.assistant.configure", key, key))
+	update := func(revision int64, p model.AssistantPolicy, key string) (*store.ExamDraftEditReceipt, error) {
+		return editExamDraft(t, ctx, ss, created.Value.Exam.ID, actor, revision, p, key)
 	}
 	updated, err := update(1, policy, "assistant-policy")
 	require.NoError(t, err)
-	require.Equal(t, int64(2), updated.Value.Draft.Revision)
-	require.True(t, policy.Equal(updated.Value.Draft.Policy.Assistant))
+	require.Equal(t, int64(2), updated.Revision)
+	current, err := ss.ExamAuthoring().Get(ctx, created.Value.Exam.ID, actor)
+	require.NoError(t, err)
+	require.True(t, policy.Equal(current.Draft.Policy.Assistant))
 	replayed, err := update(1, policy, "assistant-policy")
 	require.NoError(t, err)
 	require.True(t, replayed.Replayed)

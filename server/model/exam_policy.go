@@ -148,6 +148,34 @@ func (p ExecutionPolicy) Validate() error {
 	return nil
 }
 
+// Clone returns an independent policy with a canonical empty port list.
+func (p ExecutionPolicy) Clone() ExecutionPolicy {
+	p.Preview = p.Preview.Clone()
+	return p
+}
+
+func (p FocusLossPolicy) Validate() error {
+	invalid := func(field, reason string) error {
+		return invalidModelError("FocusLossPolicy.Validate", "exam_policy_set", field, reason, "")
+	}
+	if p.MinimumDuration%time.Millisecond != 0 || p.MinimumDuration < 500*time.Millisecond || p.MinimumDuration > 5*time.Minute {
+		return invalid("focus_loss.minimum_duration", "must be whole milliseconds from 500 to 300000")
+	}
+	if p.IncidentCount < 1 || p.IncidentCount > FocusLossMaximumIncidentCount {
+		return invalid("focus_loss.incident_count", "is out of bounds")
+	}
+	if p.Window%time.Millisecond != 0 || p.Window < 10*time.Second || p.Window > 4*time.Hour {
+		return invalid("focus_loss.window", "must be whole milliseconds from 10000 to 14400000")
+	}
+	if p.Window < p.MinimumDuration {
+		return invalid("focus_loss.window", "must be at least the minimum duration")
+	}
+	if !p.Outcome.IsValid() {
+		return invalid("focus_loss.outcome", "is not supported")
+	}
+	return nil
+}
+
 func DefaultExamPolicySet() ExamPolicySet {
 	return ExamPolicySet{
 		SchemaVersion:  ExamPolicySchemaVersion,
@@ -168,10 +196,6 @@ func (p ExamPolicySet) Validate() error {
 	if p.Native.Validate() != nil {
 		return errNativePolicy
 	}
-	if p.FocusLoss.MinimumDuration%time.Millisecond != 0 || p.FocusLoss.Window%time.Millisecond != 0 {
-		return invalidModelError("ExamPolicySet.Validate", "exam_policy_set", "", "focus loss durations require whole milliseconds", "")
-	}
-
 	if p.SchemaVersion != ExamPolicySchemaVersion {
 		return invalidModelError(
 			"ExamPolicySet.Validate",
@@ -185,20 +209,9 @@ func (p ExamPolicySet) Validate() error {
 	if p.ConnectionLoss.Outcome != IntegrityOutcomeFlagAndSuspend {
 		return invalidModelError("ExamPolicySet.Validate", "exam_policy_set", "", "connection loss must flag and suspend", "")
 	}
-	if p.FocusLoss.MinimumDuration < 500*time.Millisecond || p.FocusLoss.MinimumDuration > 5*time.Minute {
-		return invalidModelError("ExamPolicySet.Validate", "exam_policy_set", "", "focus loss minimum duration is out of bounds", "")
+	if err := p.FocusLoss.Validate(); err != nil {
+		return err
 	}
-	if p.FocusLoss.IncidentCount < 1 || p.FocusLoss.IncidentCount > FocusLossMaximumIncidentCount {
-		return invalidModelError("ExamPolicySet.Validate", "exam_policy_set", "", "focus loss incident count is out of bounds", "")
-	}
-	if p.FocusLoss.Window < 10*time.Second || p.FocusLoss.Window > 4*time.Hour || p.FocusLoss.Window < p.FocusLoss.MinimumDuration {
-		return invalidModelError("ExamPolicySet.Validate", "exam_policy_set", "", "focus loss window is out of bounds", "")
-	}
-
-	if !p.FocusLoss.Outcome.IsValid() {
-		return invalidModelError("ExamPolicySet.Validate", "exam_policy_set", "", "focus loss outcome is invalid", "")
-	}
-
 	if err := p.Execution.Validate(); err != nil {
 		return err
 	}

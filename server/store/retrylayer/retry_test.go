@@ -114,8 +114,7 @@ func (s *invitationRetryStub) Resend(context.Context, *store.InvitationResend, *
 type examAuthoringStub struct {
 	store.ExamAuthoringStore
 	createAttempts  int
-	updateAttempts  int
-	focusAttempts   int
+	editAttempts    int
 	listAttempts    int
 	archiveAttempts int
 	accessAttempts  int
@@ -129,13 +128,8 @@ func (s *examAuthoringStub) Create(context.Context, *store.ExamAuthoringCreation
 	return nil, s.err
 }
 
-func (s *examAuthoringStub) UpdateDraftText(context.Context, *store.ExamDraftTextUpdate, *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	s.updateAttempts++
-	return nil, s.err
-}
-
-func (s *examAuthoringStub) UpdateDraftFocusLoss(context.Context, *store.ExamDraftFocusLossUpdate, *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	s.focusAttempts++
+func (s *examAuthoringStub) EditDraft(context.Context, *store.ExamDraftEdit, *store.CommandIdempotency) (*store.ExamDraftEditReceipt, error) {
+	s.editAttempts++
 	return nil, s.err
 }
 
@@ -519,21 +513,19 @@ func TestRetryExamAuthoringIdempotentCreateAndReads(t *testing.T) {
 	require.NoError(t, err)
 
 	_, _ = layer.ExamAuthoring().Create(context.Background(), &store.ExamAuthoringCreation{}, &store.CommandIdempotency{})
-	_, _ = layer.ExamAuthoring().UpdateDraftText(context.Background(), &store.ExamDraftTextUpdate{}, &store.CommandIdempotency{})
-	_, _ = layer.ExamAuthoring().UpdateDraftFocusLoss(context.Background(), &store.ExamDraftFocusLossUpdate{}, &store.CommandIdempotency{})
+	_, _ = layer.ExamAuthoring().EditDraft(context.Background(), &store.ExamDraftEdit{}, &store.CommandIdempotency{})
 	_, _ = layer.ExamAuthoring().List(context.Background(), store.ExamListOptions{})
 	_, _ = layer.ExamAuthoring().Archive(context.Background(), &store.ExamArchive{}, &store.CommandIdempotency{})
 	_, _ = layer.ExamAuthoring().Access(context.Background(), model.NewExamID(), model.NewUserID())
 	_, _ = layer.ExamAuthoring().Get(context.Background(), model.NewExamID(), model.NewUserID())
 	_, _ = layer.ExamAuthoring().Resolve(context.Background(), model.NewExamID())
-	require.Equal(t, 3, stub.createAttempts, "attempts create/update/focus/list/archive/access/get/resolve")
-	require.Equal(t, 3, stub.updateAttempts, "attempts create/update/focus/list/archive/access/get/resolve")
-	require.Equal(t, 3, stub.focusAttempts, "attempts create/update/focus/list/archive/access/get/resolve")
-	require.Equal(t, 3, stub.listAttempts, "attempts create/update/focus/list/archive/access/get/resolve")
-	require.Equal(t, 3, stub.archiveAttempts, "attempts create/update/focus/list/archive/access/get/resolve")
-	require.Equal(t, 3, stub.accessAttempts, "attempts create/update/focus/list/archive/access/get/resolve")
-	require.Equal(t, 3, stub.getAttempts, "attempts create/update/focus/list/archive/access/get/resolve")
-	require.Equal(t, 3, stub.resolveAttempts, "attempts create/update/focus/list/archive/access/get/resolve")
+	require.Equal(t, 3, stub.createAttempts, "attempts create/edit/list/archive/access/get/resolve")
+	require.Equal(t, 3, stub.editAttempts, "attempts create/edit/list/archive/access/get/resolve")
+	require.Equal(t, 3, stub.listAttempts, "attempts create/edit/list/archive/access/get/resolve")
+	require.Equal(t, 3, stub.archiveAttempts, "attempts create/edit/list/archive/access/get/resolve")
+	require.Equal(t, 3, stub.accessAttempts, "attempts create/edit/list/archive/access/get/resolve")
+	require.Equal(t, 3, stub.getAttempts, "attempts create/edit/list/archive/access/get/resolve")
+	require.Equal(t, 3, stub.resolveAttempts, "attempts create/edit/list/archive/access/get/resolve")
 }
 
 func TestRetryExamAuthoringDoesNotRetryCreateWithoutIdempotency(t *testing.T) {
@@ -546,12 +538,10 @@ func TestRetryExamAuthoringDoesNotRetryCreateWithoutIdempotency(t *testing.T) {
 	}, nil)
 	require.NoError(t, err)
 	_, _ = layer.ExamAuthoring().Create(context.Background(), &store.ExamAuthoringCreation{}, nil)
-	_, _ = layer.ExamAuthoring().UpdateDraftText(context.Background(), &store.ExamDraftTextUpdate{}, nil)
-	_, _ = layer.ExamAuthoring().UpdateDraftFocusLoss(context.Background(), &store.ExamDraftFocusLossUpdate{}, nil)
+	_, _ = layer.ExamAuthoring().EditDraft(context.Background(), &store.ExamDraftEdit{}, nil)
 	_, _ = layer.ExamAuthoring().Archive(context.Background(), &store.ExamArchive{}, nil)
 	require.Equal(t, 1, stub.createAttempts, "Create() attempts")
-	require.Equal(t, 1, stub.updateAttempts, "UpdateDraftText() attempts")
-	require.Equal(t, 1, stub.focusAttempts, "UpdateDraftFocusLoss() attempts")
+	require.Equal(t, 1, stub.editAttempts, "EditDraft() attempts")
 	require.Equal(t, 1, stub.archiveAttempts, "Archive() attempts")
 }
 
@@ -721,11 +711,6 @@ func newLayer(
 	}, nil)
 	require.NoError(t, err)
 	return layer
-}
-
-func (s *examAuthoringStub) UpdateDraftNativePolicy(context.Context, *store.ExamDraftNativePolicyUpdate, *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	s.focusAttempts++
-	return nil, s.err
 }
 
 type servingNodeLeaseRetryStub struct {

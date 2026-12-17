@@ -25,7 +25,6 @@ var examStoreErrors = apperror.StoreTable{
 		"exam_active":                     "exam.active",
 		"exam_draft_revision":             "exam.draft.revision_conflict",
 		"exam_revision":                   "exam.revision_conflict",
-		"exam_draft_no_changes":           "exam.draft.no_changes",
 		"exam_revision_no_changes":        "exam.revision.no_changes",
 		"exam_revision_capacity":          "exam.revision.capacity_exceeded",
 		"exam_manager_exists":             "exam.manager.exists",

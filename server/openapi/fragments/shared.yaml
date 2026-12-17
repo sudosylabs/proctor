@@ -1473,7 +1473,6 @@ components:
         - exam.delivery.sequence_limit
         - exam.delivery.summary_rate_limited
         - exam.delivery.upload_expired
-        - exam.draft.no_changes
         - exam.draft.revision_conflict
         - exam.execution.disabled
         - exam.execution.profile_unusable

@@ -92,6 +92,11 @@ The application prepares the inputs that carry policy. The Store contract says
 who wins when writers compete. The SQL implementation chooses the row locks,
 advisory locks, constraints and statement order.
 
+Lock a row in one statement, then read what depends on it in the next. A
+PostgreSQL statement that waits for a row reads that row again afterwards, but
+answers its subqueries and joins from before the wait. An `EXISTS` beside
+`FOR UPDATE` can still see a manager who was removed while it waited.
+
 Don't split a guarantee into several public Store calls just to make each call
 smaller. Another node can act between those calls.
 

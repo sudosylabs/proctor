@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -284,13 +285,11 @@ func TestExamHTTPPatchDraftPreservesOmittedAndExplicitEmptyFields(t *testing.T) 
 	response := httptest.NewRecorder()
 	httpAPI.ServeHTTP(response, request)
 	require.Equal(t, http.StatusOK, response.Code, "patch status = %d: %s", response.Code, response.Body.String())
-	require.Len(t, f.exams.textUpdates, 1, "the edit never reached the Exam Store")
-	update := f.exams.textUpdates[0]
-	require.Equal(t, f.examID, update.ExamID)
-	require.Equal(t, int64(1), update.ExpectedRevision)
-	require.Nil(t, update.Title)
-	require.NotNil(t, update.InstructionsMarkdown)
-	require.Empty(t, *update.InstructionsMarkdown)
+	require.Len(t, f.exams.draftEdits, 1, "the edit never reached the Exam Store")
+	require.Equal(t, f.examID, f.exams.draftEdits[0].ExamID)
+	require.Equal(t, int64(1), f.exams.draftEdits[0].ExpectedRevision)
+	cleared := ""
+	require.Equal(t, model.ExamDraftText{InstructionsMarkdown: &cleared}, f.exams.draftEdits[0].Change)
 	require.Equal(t, sha256.Sum256([]byte("clear-instructions")), f.exams.lastCommand(t).KeyDigest)
 }
 
@@ -340,15 +339,11 @@ func TestExamHTTPConfigureDraftFocusLossUsesTypedApplicationCommand(t *testing.T
 	response := httptest.NewRecorder()
 	httpAPI.ServeHTTP(response, request)
 	require.Equal(t, http.StatusOK, response.Code, "put status = %d: %s", response.Code, response.Body.String())
-	require.Len(t, f.exams.focusLossUpdates, 1, "the policy never reached the Exam Store")
-	update := f.exams.focusLossUpdates[0]
-	require.Equal(t, f.examID, update.ExamID)
-	require.Equal(t, int64(1), update.ExpectedRevision)
-	require.False(t, update.FocusLoss.Enabled)
-	require.Equal(t, 500*time.Millisecond, update.FocusLoss.MinimumDuration)
-	require.Equal(t, 1, update.FocusLoss.IncidentCount)
-	require.Equal(t, 10*time.Second, update.FocusLoss.Window)
-	require.Equal(t, model.IntegrityOutcomeFlag, update.FocusLoss.Outcome)
+	require.Len(t, f.exams.draftEdits, 1, "the policy never reached the Exam Store")
+	require.Equal(t, f.examID, f.exams.draftEdits[0].ExamID)
+	require.Equal(t, int64(1), f.exams.draftEdits[0].ExpectedRevision)
+	require.Equal(t, model.FocusLossPolicy{MinimumDuration: 500 * time.Millisecond, IncidentCount: 1, Window: 10 * time.Second,
+		Outcome: model.IntegrityOutcomeFlag}, f.exams.draftEdits[0].Change)
 	require.Equal(t, sha256.Sum256([]byte("focus-loss-policy")), f.exams.lastCommand(t).KeyDigest)
 }
 
@@ -359,6 +354,8 @@ func TestExamHTTPConfigureDraftFocusLossRequiresExplicitEnabledAndRejectsRawPoli
 		"enabled omitted":   `{"expected_revision":1,"minimum_duration_milliseconds":500,"incident_count":1,"window_milliseconds":10000,"outcome":"flag"}`,
 		"raw policy member": `{"expected_revision":1,"enabled":true,"minimum_duration_milliseconds":500,"incident_count":1,"window_milliseconds":10000,"outcome":"flag","connection_loss":{"outcome":"flag"}}`,
 		"duplicate enabled": `{"expected_revision":1,"enabled":true,"enabled":false,"minimum_duration_milliseconds":500,"incident_count":1,"window_milliseconds":10000,"outcome":"flag"}`,
+		// As nanoseconds this wraps around to about half a second.
+		"duration overflow": `{"expected_revision":1,"enabled":true,"minimum_duration_milliseconds":18446744074210,"incident_count":1,"window_milliseconds":10000,"outcome":"flag"}`,
 		"duplicate outcome": `{"expected_revision":1,"enabled":true,"minimum_duration_milliseconds":500,"incident_count":1,"window_milliseconds":10000,"outcome":"flag","outcome":"flag_and_suspend"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -374,7 +371,7 @@ func TestExamHTTPConfigureDraftFocusLossRequiresExplicitEnabledAndRejectsRawPoli
 			httpAPI.ServeHTTP(response, request)
 			require.Equal(t, http.StatusBadRequest, response.Code, "response = %d: %s", response.Code, response.Body.String())
 			require.True(t, bytes.Contains(response.Body.Bytes(), []byte(`"code":"request.invalid"`)), "response = %d: %s", response.Code, response.Body.String())
-			require.Empty(t, f.exams.focusLossUpdates, "an invalid policy reached the Exam Store")
+			require.Empty(t, f.exams.draftEdits, "an invalid policy reached the Exam Store")
 			require.Empty(t, f.exams.accesses, "an invalid policy reached the Exam Store")
 		})
 	}
@@ -393,10 +390,11 @@ func TestExamHTTPConfigureDraftHelpReachesTheStore(t *testing.T) {
 	response := httptest.NewRecorder()
 	httpAPI.ServeHTTP(response, request)
 	require.Equal(t, http.StatusOK, response.Code, "put status = %d: %s", response.Code, response.Body.String())
-	require.Len(t, f.exams.helpUpdates, 1)
-	require.Equal(t, model.HelpPolicy{Enabled: true, Requests: 2}, f.exams.helpUpdates[0].Help)
-	require.Equal(t, int64(1), f.exams.helpUpdates[0].ExpectedRevision)
-	require.Contains(t, response.Body.String(), `"help":{"enabled":true,"requests":2}`)
+	require.Len(t, f.exams.draftEdits, 1)
+	require.Equal(t, model.HelpPolicy{Enabled: true, Requests: 2}, f.exams.draftEdits[0].Change)
+	require.Equal(t, int64(1), f.exams.draftEdits[0].ExpectedRevision)
+	require.JSONEq(t, fmt.Sprintf(`{"exam_id":%q,"revision":2,"changed":true,"updated_at":%q}`, f.examID,
+		model.FormatRFC3339(f.seeded().draft.UpdatedAt)), response.Body.String())
 }
 
 func TestExamHTTPConfigureDraftHelpRequiresEveryMember(t *testing.T) {
@@ -421,7 +419,7 @@ func TestExamHTTPConfigureDraftHelpRequiresEveryMember(t *testing.T) {
 			response := httptest.NewRecorder()
 			httpAPI.ServeHTTP(response, request)
 			require.Equal(t, http.StatusBadRequest, response.Code, "response = %d: %s", response.Code, response.Body.String())
-			require.Empty(t, f.exams.helpUpdates)
+			require.Empty(t, f.exams.draftEdits)
 		})
 	}
 }

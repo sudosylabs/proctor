@@ -213,6 +213,11 @@ func (p BrowserPolicy) Clone() BrowserPolicy {
 	return p
 }
 
+// Equal compares two canonical policies.
+func (p BrowserPolicy) Equal(other BrowserPolicy) bool {
+	return p.Enabled == other.Enabled && p.StartRuleID == other.StartRuleID && slices.Equal(p.Rules, other.Rules)
+}
+
 // normalizeBrowserPolicyRuleLabel trims the label and strips invisible and
 // bidirectional code points. A label blank afterwards is absent; one with a
 // control character or over the rune bound is invalid.

@@ -84,13 +84,9 @@ func TestEnvironmentProfileStore(t *testing.T, stores store.Store) {
 	exam, err := stores.ExamAuthoring().Create(ctx, newExamAuthoringCreation(t, ctx, stores, unit.ID, creator.ID, model.NowUTC()),
 		examCommand(creator.ID, "exam.create", "execution-create", "execution-create"))
 	require.NoError(t, err)
-	updateExecution := func(t *testing.T, execution model.ExecutionPolicy, revision int64, key string) (*store.ExamAuthoringCommandResult, error) {
+	updateExecution := func(t *testing.T, execution model.ExecutionPolicy, revision int64, key string) (*store.ExamDraftEditReceipt, error) {
 		t.Helper()
-		focus := newExamDraftFocusLossUpdate(t, ctx, stores, exam.Value.Exam.ID, creator.ID, revision, model.FocusLossPolicy{}, model.NowUTC())
-		return stores.ExamAuthoring().UpdateDraftExecution(ctx, &store.ExamDraftExecutionUpdate{
-			ExamID: exam.Value.Exam.ID, ActorUserID: creator.ID, ExpectedRevision: revision, Execution: execution,
-			UpdatedAt: model.NowUTC(), AuditEventID: focus.AuditEventID, AuditAt: focus.AuditAt,
-		}, examCommand(creator.ID, "exam.draft.execution.configure", key, key))
+		return editExamDraft(t, ctx, stores, exam.Value.Exam.ID, creator.ID, revision, execution, key)
 	}
 	_, err = updateExecution(t, model.ExecutionPolicy{Enabled: true, Profile: model.NewEnvironmentProfileID(), Terminals: 1}, 1, "missing")
 	requireConflictConstraint(t, err, "environment_profile_unusable")
@@ -99,8 +95,10 @@ func TestEnvironmentProfileStore(t *testing.T, stores store.Store) {
 	policy := model.ExecutionPolicy{Enabled: true, Profile: created.Profile.ID, RecordInput: true, Terminals: 2}
 	updated, err := updateExecution(t, policy, 1, "usable")
 	require.NoError(t, err)
-	require.Equal(t, policy, updated.Value.Draft.Policy.Execution)
-	require.Equal(t, int64(2), updated.Value.Draft.Revision)
+	require.Equal(t, int64(2), updated.Revision)
+	current, err := stores.ExamAuthoring().Get(ctx, exam.Value.Exam.ID, creator.ID)
+	require.NoError(t, err)
+	require.Equal(t, policy, current.Draft.Policy.Execution)
 
 	// Publication refuses while the installation does not allow execution.
 	publication := examRevisionPublication(t, ctx, stores, exam.Value.Exam.ID, creator.ID, unit.ID, 2, model.NowUTC())
@@ -127,6 +125,14 @@ func TestEnvironmentProfileStore(t *testing.T, stores store.Store) {
 	_, err = stores.ExamRevision().Publish(ctx, publication, examCommand(creator.ID, "exam.revision.publish", "execution-retired", "execution-retired"))
 	requireConflictConstraint(t, err, "environment_profile_unusable")
 
+	// A draft that names the retired profile stays editable, but the policy
+	// itself is no longer valid, not even as no change.
+	_, err = updateExecution(t, policy, 2, "retired-unchanged")
+	requireConflictConstraint(t, err, "environment_profile_unusable")
+	title := "Edited beside a retired profile"
+	_, err = editExamDraft(t, ctx, stores, exam.Value.Exam.ID, creator.ID, 2, model.ExamDraftText{Title: &title}, "retired-title")
+	require.NoError(t, err)
+
 	// The name is free again once its profile is retired.
 	successor, err := create(t, spec, administrator, "successor")
 	require.NoError(t, err)
@@ -138,9 +144,9 @@ func TestEnvironmentProfileStore(t *testing.T, stores store.Store) {
 	require.Len(t, all, 2)
 	require.Equal(t, successor.Profile.ID, all[0].ID, "profiles that are not retired come first")
 
-	_, err = updateExecution(t, model.ExecutionPolicy{Enabled: true, Profile: successor.Profile.ID, Terminals: 1}, 2, "successor")
+	_, err = updateExecution(t, model.ExecutionPolicy{Enabled: true, Profile: successor.Profile.ID, Terminals: 1}, 3, "successor")
 	require.NoError(t, err)
-	publication = examRevisionPublication(t, ctx, stores, exam.Value.Exam.ID, creator.ID, unit.ID, 3, model.NowUTC())
+	publication = examRevisionPublication(t, ctx, stores, exam.Value.Exam.ID, creator.ID, unit.ID, 4, model.NowUTC())
 	publication.ExecutionEnabled = true
 	published, err := stores.ExamRevision().Publish(ctx, publication, examCommand(creator.ID, "exam.revision.publish", "execution-on", "execution-on"))
 	require.NoError(t, err)

@@ -29,7 +29,6 @@ paths:
         - exam.invalid
         - exam.archived
         - exam.draft.revision_conflict
-        - exam.draft.no_changes
         - exam.unavailable
         - idempotency.key_required
         - idempotency.key_invalid
@@ -54,7 +53,7 @@ paths:
         $ref: "#/components/requestBodies/ConfigureExamDraftBrowserPolicy"
       responses:
         "200":
-          $ref: "#/components/responses/ExamOK"
+          $ref: "#/components/responses/ExamDraftEdited"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -92,7 +91,6 @@ paths:
         - exam.invalid
         - exam.archived
         - exam.draft.revision_conflict
-        - exam.draft.no_changes
         - exam.unavailable
         - idempotency.key_required
         - idempotency.key_invalid
@@ -117,7 +115,7 @@ paths:
         $ref: "#/components/requestBodies/ConfigureExamDraftFocusLoss"
       responses:
         "200":
-          $ref: "#/components/responses/ExamOK"
+          $ref: "#/components/responses/ExamDraftEdited"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -155,7 +153,6 @@ paths:
         - exam.invalid
         - exam.archived
         - exam.draft.revision_conflict
-        - exam.draft.no_changes
         - exam.unavailable
         - idempotency.key_required
         - idempotency.key_invalid
@@ -180,7 +177,7 @@ paths:
         $ref: "#/components/requestBodies/ConfigureExamDraftHelp"
       responses:
         "200":
-          $ref: "#/components/responses/ExamOK"
+          $ref: "#/components/responses/ExamDraftEdited"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -205,7 +202,8 @@ paths:
         Replaces the execution policy on the mutable Draft at the expected revision: whether Attempts get an
         execution environment, the environment profile they are created from, whether terminal input is recorded,
         how many terminals a candidate may open, and which ports a candidate may preview. An enabled policy must name a profile that exists, is not
-        retired and allows that many terminals, or the change fails with exam.execution.profile_unusable. A
+        retired and allows that many terminals, or the change fails with exam.execution.profile_unusable, even
+        if the Draft already has this policy. A
         disabled policy names no profile, records nothing and opens no terminal. Publication checks the profile
         again and requires the installation to allow execution.
       tags:
@@ -221,7 +219,6 @@ paths:
         - exam.invalid
         - exam.archived
         - exam.draft.revision_conflict
-        - exam.draft.no_changes
         - exam.execution.profile_unusable
         - exam.unavailable
         - idempotency.key_required
@@ -264,7 +261,7 @@ paths:
                       to: 5173
       responses:
         "200":
-          $ref: "#/components/responses/ExamOK"
+          $ref: "#/components/responses/ExamDraftEdited"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -287,7 +284,7 @@ paths:
       summary: Configure the Draft assistant
       description: >-
         Replace the assistant policy behind the Draft revision fence. The profile must be active and permit the
-        requested level and budgets. Publication checks installation availability.
+        requested level and budgets, even if the Draft already has this policy. Publication checks installation availability.
       tags:
         - Examinations
       x-proctor-auth: principal_required
@@ -301,7 +298,6 @@ paths:
         - exam.invalid
         - exam.archived
         - exam.draft.revision_conflict
-        - exam.draft.no_changes
         - exam.assistant.profile_unusable
         - exam.unavailable
         - idempotency.key_required
@@ -350,7 +346,7 @@ paths:
                 code_line_budget: 10
       responses:
         "200":
-          $ref: "#/components/responses/ExamOK"
+          $ref: "#/components/responses/ExamDraftEdited"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":

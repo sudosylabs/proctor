@@ -227,9 +227,9 @@ func runAttemptEnvironmentEndToEnd(t *testing.T, disconnect bool) {
 	address, ok := listener.Addr().(*net.TCPAddr)
 	require.True(t, ok)
 	previewPort := address.Port
-	configured, err := helper.App.ExamAuthoring.ConfigureExamDraftExecution(ctx, managerInv, exam.ConfigureDraftExecutionCommand{
+	configured, err := helper.App.ExamAuthoring.EditDraft(ctx, managerInv, exam.EditDraftCommand{
 		ExamID: created.Exam.ID, ExpectedDraftRevision: file.DraftRevision,
-		Execution: model.ExecutionPolicy{Enabled: true, Profile: profile, Terminals: 1, RecordInput: true,
+		Change: model.ExecutionPolicy{Enabled: true, Profile: profile, Terminals: 1, RecordInput: true,
 			Preview: model.PreviewPolicy{Enabled: true, Ports: []model.PortRange{{From: previewPort, To: previewPort}}}},
 		IdempotencyKey: "execution-flow-policy",
 	})
@@ -239,13 +239,13 @@ func runAttemptEnvironmentEndToEnd(t *testing.T, disconnect bool) {
 	assistantProfile := saveIntegrationAssistantProfile(t, ctx, persistence, bootstrap.Institution.ID, bootstrap.Administrator.ID, model.AssistantLevelPair, budgets)
 	policy := model.DefaultAssistantPolicy()
 	policy.Enabled, policy.ProfileID, policy.Level, policy.Budgets = true, assistantProfile, model.AssistantLevelPair, budgets
-	configuredAssistant, err := helper.App.ExamAuthoring.ConfigureExamDraftAssistant(ctx, managerInv, exam.ConfigureDraftAssistantCommand{
-		ExamID: created.Exam.ID, ExpectedDraftRevision: configured.Draft.Revision, Assistant: policy,
+	configuredAssistant, err := helper.App.ExamAuthoring.EditDraft(ctx, managerInv, exam.EditDraftCommand{
+		ExamID: created.Exam.ID, ExpectedDraftRevision: configured.Revision, Change: policy,
 		IdempotencyKey: "execution-flow-assistant-policy",
 	})
 	require.NoError(t, err)
 	published, err := helper.App.ExamPublication.PublishExamRevision(ctx, managerInv, exam.PublishRevisionCommand{
-		ExamID: created.Exam.ID, ExpectedDraftRevision: configuredAssistant.Draft.Revision, IdempotencyKey: "execution-flow-publish",
+		ExamID: created.Exam.ID, ExpectedDraftRevision: configuredAssistant.Revision, IdempotencyKey: "execution-flow-publish",
 	})
 	require.NoError(t, err)
 	startAt := storetest.DatabaseNow(t, persistence).Add(2 * time.Second).Truncate(time.Millisecond)

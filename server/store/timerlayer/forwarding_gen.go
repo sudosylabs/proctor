@@ -159,6 +159,7 @@ const (
 	methodDiscardProfilePictureUpload              methodName = "discard_profile_picture_upload"
 	methodDismiss                                  methodName = "dismiss"
 	methodEarlyClose                               methodName = "early_close"
+	methodEditDraft                                methodName = "edit_draft"
 	methodEnd                                      methodName = "end"
 	methodEndByManager                             methodName = "end_by_manager"
 	methodEndSession                               methodName = "end_session"
@@ -522,13 +523,6 @@ const (
 	methodUpdateActivity                           methodName = "update_activity"
 	methodUpdateBrowserDeliverySummary             methodName = "update_browser_delivery_summary"
 	methodUpdateDraft                              methodName = "update_draft"
-	methodUpdateDraftAssistant                     methodName = "update_draft_assistant"
-	methodUpdateDraftBrowserPolicy                 methodName = "update_draft_browser_policy"
-	methodUpdateDraftExecution                     methodName = "update_draft_execution"
-	methodUpdateDraftFocusLoss                     methodName = "update_draft_focus_loss"
-	methodUpdateDraftHelp                          methodName = "update_draft_help"
-	methodUpdateDraftNativePolicy                  methodName = "update_draft_native_policy"
-	methodUpdateDraftText                          methodName = "update_draft_text"
 	methodUpdateMetadata                           methodName = "update_metadata"
 	methodUpdateNativeDeliverySummary              methodName = "update_native_delivery_summary"
 	methodUpdateProfile                            methodName = "update_profile"
@@ -2168,45 +2162,9 @@ func (s *timedExamAuthoringStore) CommitCopy(arg0 context.Context, arg1 *store.E
 	})
 }
 
-func (s *timedExamAuthoringStore) UpdateDraftText(arg0 context.Context, arg1 *store.ExamDraftTextUpdate, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUpdateDraftText), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
-		return s.next.UpdateDraftText(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAuthoringStore) UpdateDraftFocusLoss(arg0 context.Context, arg1 *store.ExamDraftFocusLossUpdate, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUpdateDraftFocusLoss), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
-		return s.next.UpdateDraftFocusLoss(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAuthoringStore) UpdateDraftHelp(arg0 context.Context, arg1 *store.ExamDraftHelpUpdate, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUpdateDraftHelp), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
-		return s.next.UpdateDraftHelp(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAuthoringStore) UpdateDraftExecution(arg0 context.Context, arg1 *store.ExamDraftExecutionUpdate, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUpdateDraftExecution), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
-		return s.next.UpdateDraftExecution(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAuthoringStore) UpdateDraftAssistant(arg0 context.Context, arg1 *store.ExamDraftAssistantUpdate, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUpdateDraftAssistant), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
-		return s.next.UpdateDraftAssistant(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAuthoringStore) UpdateDraftNativePolicy(arg0 context.Context, arg1 *store.ExamDraftNativePolicyUpdate, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUpdateDraftNativePolicy), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
-		return s.next.UpdateDraftNativePolicy(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAuthoringStore) UpdateDraftBrowserPolicy(arg0 context.Context, arg1 *store.ExamDraftBrowserPolicyUpdate, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUpdateDraftBrowserPolicy), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
-		return s.next.UpdateDraftBrowserPolicy(callCtx, arg1, arg2)
+func (s *timedExamAuthoringStore) EditDraft(arg0 context.Context, arg1 *store.ExamDraftEdit, arg2 *store.CommandIdempotency) (*store.ExamDraftEditReceipt, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodEditDraft), func(callCtx context.Context) (*store.ExamDraftEditReceipt, error) {
+		return s.next.EditDraft(callCtx, arg1, arg2)
 	})
 }
 

@@ -1451,57 +1451,12 @@ func (s *examAuthoringStore) CommitCopy(ctx context.Context, arg1 *store.ExamCop
 	})
 }
 
-func (s *examAuthoringStore) UpdateDraftText(ctx context.Context, arg1 *store.ExamDraftTextUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
+func (s *examAuthoringStore) EditDraft(ctx context.Context, arg1 *store.ExamDraftEdit, command *store.CommandIdempotency) (*store.ExamDraftEditReceipt, error) {
 	if command == nil {
-		return s.ExamAuthoringStore.UpdateDraftText(ctx, arg1, command)
+		return s.ExamAuthoringStore.EditDraft(ctx, arg1, command)
 	}
-	return retryCall1(ctx, s.layer, func() (*store.ExamAuthoringCommandResult, error) {
-		return s.ExamAuthoringStore.UpdateDraftText(ctx, arg1, command)
-	})
-}
-
-func (s *examAuthoringStore) UpdateDraftFocusLoss(ctx context.Context, arg1 *store.ExamDraftFocusLossUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	if command == nil {
-		return s.ExamAuthoringStore.UpdateDraftFocusLoss(ctx, arg1, command)
-	}
-	return retryCall1(ctx, s.layer, func() (*store.ExamAuthoringCommandResult, error) {
-		return s.ExamAuthoringStore.UpdateDraftFocusLoss(ctx, arg1, command)
-	})
-}
-
-func (s *examAuthoringStore) UpdateDraftHelp(ctx context.Context, arg1 *store.ExamDraftHelpUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	if command == nil {
-		return s.ExamAuthoringStore.UpdateDraftHelp(ctx, arg1, command)
-	}
-	return retryCall1(ctx, s.layer, func() (*store.ExamAuthoringCommandResult, error) {
-		return s.ExamAuthoringStore.UpdateDraftHelp(ctx, arg1, command)
-	})
-}
-
-func (s *examAuthoringStore) UpdateDraftExecution(ctx context.Context, arg1 *store.ExamDraftExecutionUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	if command == nil {
-		return s.ExamAuthoringStore.UpdateDraftExecution(ctx, arg1, command)
-	}
-	return retryCall1(ctx, s.layer, func() (*store.ExamAuthoringCommandResult, error) {
-		return s.ExamAuthoringStore.UpdateDraftExecution(ctx, arg1, command)
-	})
-}
-
-func (s *examAuthoringStore) UpdateDraftAssistant(ctx context.Context, arg1 *store.ExamDraftAssistantUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	if command == nil {
-		return s.ExamAuthoringStore.UpdateDraftAssistant(ctx, arg1, command)
-	}
-	return retryCall1(ctx, s.layer, func() (*store.ExamAuthoringCommandResult, error) {
-		return s.ExamAuthoringStore.UpdateDraftAssistant(ctx, arg1, command)
-	})
-}
-
-func (s *examAuthoringStore) UpdateDraftNativePolicy(ctx context.Context, arg1 *store.ExamDraftNativePolicyUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	if command == nil {
-		return s.ExamAuthoringStore.UpdateDraftNativePolicy(ctx, arg1, command)
-	}
-	return retryCall1(ctx, s.layer, func() (*store.ExamAuthoringCommandResult, error) {
-		return s.ExamAuthoringStore.UpdateDraftNativePolicy(ctx, arg1, command)
+	return retryCall1(ctx, s.layer, func() (*store.ExamDraftEditReceipt, error) {
+		return s.ExamAuthoringStore.EditDraft(ctx, arg1, command)
 	})
 }
 

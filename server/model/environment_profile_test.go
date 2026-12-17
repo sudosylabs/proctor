@@ -86,14 +86,4 @@ func TestExamPolicySetFreezesTheExecutionPolicy(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, policy.Execution, decoded.Execution)
 	require.False(t, decoded.Equal(DefaultExamPolicySet()), "execution is part of the frozen policy and its digest")
-
-	draft := &ExamDraft{ExamID: NewExamID(), Title: "Exam", Policy: DefaultExamPolicySet(), BrowserPolicy: DisabledBrowserPolicy(),
-		UpdatedAt: time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC), Revision: 1}
-	changed, err := draft.ApplyExecutionPolicy(policy.Execution, draft.UpdatedAt.Add(time.Second))
-	require.NoError(t, err)
-	require.True(t, changed)
-	require.Equal(t, int64(2), draft.Revision)
-	changed, err = draft.ApplyExecutionPolicy(policy.Execution, draft.UpdatedAt.Add(time.Minute))
-	require.NoError(t, err)
-	require.False(t, changed, "the same policy is no change")
 }

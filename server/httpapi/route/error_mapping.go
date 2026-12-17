@@ -213,7 +213,6 @@ var applicationErrorMappings = map[string]applicationErrorMapping{
 	"exam.delivery.sequence_limit":                                {status: http.StatusConflict, extension: problemExtensionDelivery},
 	"exam.delivery.summary_rate_limited":                          {status: http.StatusTooManyRequests, retryAfter: 1, extension: problemExtensionDelivery},
 	"exam.delivery.upload_expired":                                {status: http.StatusGone, extension: problemExtensionDelivery},
-	"exam.draft.no_changes":                                       {status: http.StatusConflict},
 	"exam.draft.revision_conflict":                                {status: http.StatusConflict},
 	"exam.execution.disabled":                                     {status: http.StatusForbidden},
 	"exam.execution.profile_unusable":                             {status: http.StatusConflict},

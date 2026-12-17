@@ -87,20 +87,6 @@ func TestExamAccessSnapshotConsistencyChecksRejectEachInconsistency(t *testing.T
 	})
 }
 
-func TestExamAuthoringCommandResultConsistentWithDraftRejectsEachInconsistency(t *testing.T) {
-	t.Parallel()
-	consistent := func(*testing.T) *ExamAuthoringCommandResult {
-		return &ExamAuthoringCommandResult{Value: &ExamAuthoringSnapshot{Draft: &model.ExamDraft{}}}
-	}
-	check := func(r *ExamAuthoringCommandResult) bool { return r.ConsistentWithDraft() }
-
-	require.False(t, (*ExamAuthoringCommandResult)(nil).ConsistentWithDraft())
-	requireEachInconsistencyRejected(t, consistent, check, []inconsistency[ExamAuthoringCommandResult]{
-		{"no snapshot", func(r *ExamAuthoringCommandResult) { r.Value = nil }},
-		{"no Draft", func(r *ExamAuthoringCommandResult) { r.Value.Draft = nil }},
-	})
-}
-
 func TestExamRevisionSummaryConsistentWithRejectsEachInconsistency(t *testing.T) {
 	t.Parallel()
 	revisionID, examID := model.NewExamRevisionID(), model.NewExamID()

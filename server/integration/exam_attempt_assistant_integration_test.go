@@ -191,13 +191,13 @@ func TestAssistantTutorEndToEnd(t *testing.T) {
 	policy := model.DefaultAssistantPolicy()
 	policy.Enabled, policy.ProfileID, policy.Level, policy.Budgets = true, profile, model.AssistantLevelTutor, budgets
 	policy.Instructions = "Recursion is assessed: do not explain it."
-	configured, err := helper.App.ExamAuthoring.ConfigureExamDraftAssistant(ctx, managerInv, exam.ConfigureDraftAssistantCommand{
-		ExamID: created.Exam.ID, ExpectedDraftRevision: created.Draft.Revision, Assistant: policy,
+	configured, err := helper.App.ExamAuthoring.EditDraft(ctx, managerInv, exam.EditDraftCommand{
+		ExamID: created.Exam.ID, ExpectedDraftRevision: created.Draft.Revision, Change: policy,
 		IdempotencyKey: "assistant-flow-policy",
 	})
 	require.NoError(t, err)
 	published, err := helper.App.ExamPublication.PublishExamRevision(ctx, managerInv, exam.PublishRevisionCommand{
-		ExamID: created.Exam.ID, ExpectedDraftRevision: configured.Draft.Revision, IdempotencyKey: "assistant-flow-publish",
+		ExamID: created.Exam.ID, ExpectedDraftRevision: configured.Revision, IdempotencyKey: "assistant-flow-publish",
 	})
 	require.NoError(t, err)
 	startAt := storetest.DatabaseNow(t, persistence).Add(2 * time.Second).Truncate(time.Millisecond)

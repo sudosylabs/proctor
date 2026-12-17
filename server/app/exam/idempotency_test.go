@@ -35,24 +35,20 @@ func assertStoreIdempotency(t *testing.T, got *store.CommandIdempotency, userID 
 func TestIdempotencyOperationCompatibility(t *testing.T) {
 	t.Parallel()
 	tests := map[string]string{
-		"create":                     idempotencyOperationCreate,
-		"edit Draft text":            idempotencyOperationEditDraftText,
-		"configure Draft Focus Loss": idempotencyOperationConfigureDraftFocusLoss,
-		"archive":                    idempotencyOperationArchive,
-		"add manager":                idempotencyOperationAddManager,
-		"remove manager":             idempotencyOperationRemoveManager,
-		"transfer owner":             idempotencyOperationTransferOwner,
-		"publish Revision":           idempotencyOperationPublishRevision,
+		"create":           idempotencyOperationCreate,
+		"archive":          idempotencyOperationArchive,
+		"add manager":      idempotencyOperationAddManager,
+		"remove manager":   idempotencyOperationRemoveManager,
+		"transfer owner":   idempotencyOperationTransferOwner,
+		"publish Revision": idempotencyOperationPublishRevision,
 	}
 	want := map[string]string{
-		"create":                     "exam.create",
-		"edit Draft text":            "exam.draft.text.edit",
-		"configure Draft Focus Loss": "exam.draft.focus_loss.configure",
-		"archive":                    "exam.archive",
-		"add manager":                "exam.manager.add",
-		"remove manager":             "exam.manager.remove",
-		"transfer owner":             "exam.owner.transfer",
-		"publish Revision":           "exam.revision.publish",
+		"create":           "exam.create",
+		"archive":          "exam.archive",
+		"add manager":      "exam.manager.add",
+		"remove manager":   "exam.manager.remove",
+		"transfer owner":   "exam.owner.transfer",
+		"publish Revision": "exam.revision.publish",
 	}
 	for name, operation := range tests {
 		assert.Equal(t, want[name], operation, "%s operation", name)

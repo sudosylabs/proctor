@@ -1424,64 +1424,36 @@ func newExamAttemptFixtureWithAssistantOptions(t *testing.T, ctx context.Context
 	manager := saveUser(t, ctx, ss)
 	created := createCatalogExam(t, ctx, ss, programme.AcademicUnitID, manager.ID, now, "attempt-exam")
 	draftRevision := int64(1)
+	configure := func(change model.ExamDraftChange, key string) {
+		t.Helper()
+		edited, editErr := editExamDraft(t, ctx, ss, created.Value.Exam.ID, manager.ID, draftRevision, change, key)
+		require.NoError(t, editErr)
+		draftRevision = edited.Revision
+	}
 	if focus != nil {
-		updated, updateErr := ss.ExamAuthoring().UpdateDraftFocusLoss(ctx,
-			newExamDraftFocusLossUpdate(t, ctx, ss, created.Value.Exam.ID, manager.ID, draftRevision, *focus, now.Add(time.Millisecond)),
-			examCommand(manager.ID, "exam.draft.focus_loss.configure", "attempt-focus-policy", "attempt-focus-policy"))
-		require.NoError(t, updateErr)
-		draftRevision = updated.Value.Draft.Revision
+		configure(*focus, "attempt-focus-policy")
 	}
 	if browser != nil {
-		audit, auditErr := ss.Audit().Save(ctx, &model.AuditEvent{ActorID: manager.ID, Action: string(model.ActionExamManage),
-			Resource:  model.Resource{Type: model.ResourceExam, ID: created.Value.Exam.ID.String()},
-			ScopeType: model.RoleScopeAcademicUnit, ScopeID: programme.AcademicUnitID.String(),
-			Status: model.AuditStatusAttempt, NodeID: "test-node"})
-		require.NoError(t, auditErr)
-		updated, updateErr := ss.ExamAuthoring().UpdateDraftBrowserPolicy(ctx, &store.ExamDraftBrowserPolicyUpdate{
-			ExamID: created.Value.Exam.ID, ActorUserID: manager.ID, ExpectedRevision: draftRevision,
-			Policy: browser.Clone(), UpdatedAt: now.Add(time.Millisecond),
-			AuditEventID: audit.ID, AuditAt: DatabaseNow(t, ss),
-		}, examCommand(manager.ID, "exam.draft.browser_policy.configure", "attempt-browser-policy", "attempt-browser-policy"))
-		require.NoError(t, updateErr)
-		draftRevision = updated.Value.Draft.Revision
+		configure(*browser, "attempt-browser-policy")
 	}
 	if len(natives) > 0 {
 		native := model.DefaultNativeSecurityPolicy()
 		for _, change := range natives {
 			change(&native)
 		}
-		updated, updateErr := ss.ExamAuthoring().UpdateDraftNativePolicy(ctx,
-			newExamDraftNativePolicyUpdate(t, ctx, ss, created.Value.Exam.ID, manager.ID, draftRevision, native, now.Add(time.Millisecond)),
-			examCommand(manager.ID, "exam.draft.native_policy.configure", "attempt-native-policy", "attempt-native-policy"))
-		require.NoError(t, updateErr)
-		draftRevision = updated.Value.Draft.Revision
+		configure(native, "attempt-native-policy")
 	}
 	if execution != nil {
 		if execution.Profile == "" {
 			execution.Profile = saveFixtureEnvironmentProfile(t, ctx, ss, unit.InstitutionID, manager.ID)
 		}
-		focusAudit := newExamDraftFocusLossUpdate(t, ctx, ss, created.Value.Exam.ID, manager.ID, draftRevision, model.FocusLossPolicy{}, now)
-		updated, updateErr := ss.ExamAuthoring().UpdateDraftExecution(ctx, &store.ExamDraftExecutionUpdate{
-			ExamID: created.Value.Exam.ID, ActorUserID: manager.ID, ExpectedRevision: draftRevision, Execution: *execution,
-			UpdatedAt: now.Add(time.Millisecond), AuditEventID: focusAudit.AuditEventID, AuditAt: focusAudit.AuditAt,
-		}, examCommand(manager.ID, "exam.draft.execution.configure", "attempt-execution", "attempt-execution"))
-		require.NoError(t, updateErr)
-		draftRevision = updated.Value.Draft.Revision
+		configure(*execution, "attempt-execution")
 	}
 	if assistant != nil {
-		audit := saveExamSittingAudit(t, ctx, ss, manager.ID, created.Value.Exam.ID, unit.ID)
-		updated, updateErr := ss.ExamAuthoring().UpdateDraftAssistant(ctx, &store.ExamDraftAssistantUpdate{
-			ExamID: created.Value.Exam.ID, ActorUserID: manager.ID, ExpectedRevision: draftRevision, Assistant: *assistant, UpdatedAt: now.Add(time.Millisecond), AuditEventID: audit.ID, AuditAt: audit.CreatedAt,
-		}, examCommand(manager.ID, "exam.draft.assistant.configure", "attempt-assistant", "attempt-assistant"))
-		require.NoError(t, updateErr)
-		draftRevision = updated.Value.Draft.Revision
+		configure(*assistant, "attempt-assistant")
 	}
 	if help != nil {
-		updated, updateErr := ss.ExamAuthoring().UpdateDraftHelp(ctx,
-			newExamDraftHelpUpdate(t, ctx, ss, created.Value.Exam.ID, manager.ID, draftRevision, *help, now.Add(time.Millisecond)),
-			examCommand(manager.ID, "exam.draft.help.configure", "attempt-help", "attempt-help"))
-		require.NoError(t, updateErr)
-		draftRevision = updated.Value.Draft.Revision
+		configure(*help, "attempt-help")
 	}
 	var resourceID model.ExamResourceID
 	if withResource {

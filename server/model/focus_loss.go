@@ -311,14 +311,6 @@ func SuspendExamAttemptForFocusLoss(
 	return nil
 }
 
-// Validate checks a focus loss policy on its own; publication still runs the
-// full policy set validation.
-func (p FocusLossPolicy) Validate() error {
-	set := DefaultExamPolicySet()
-	set.FocusLoss = p
-	return set.Validate()
-}
-
 // FocusLossEvidenceOverflow is the fixed-size summary used past the per-kind,
 // per-generation episode limit. Count is metadata, not client payloads.
 type FocusLossEvidenceOverflow struct {

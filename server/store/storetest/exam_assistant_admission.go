@@ -10,7 +10,6 @@ package storetest
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/sudosylabs/proctor/server/model"
@@ -78,11 +77,7 @@ func testAssistantAdmissionStore(t *testing.T, ss store.Store, level model.Assis
 	// The attempt keeps its admitted allowances after the draft switches off.
 	draft, err := ss.ExamAuthoring().Get(ctx, fixture.examID, fixture.manager.ID)
 	require.NoError(t, err)
-	audit := saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID)
-	_, err = ss.ExamAuthoring().UpdateDraftAssistant(ctx, &store.ExamDraftAssistantUpdate{ExamID: fixture.examID,
-		ActorUserID: fixture.manager.ID, ExpectedRevision: draft.Draft.Revision, Assistant: model.DefaultAssistantPolicy(),
-		UpdatedAt: model.NowUTC().Add(time.Second), AuditEventID: audit.ID, AuditAt: audit.CreatedAt}, examCommand(fixture.manager.ID,
-		"exam.draft.assistant.configure", "disable-after-admission", "disable-after-admission"))
+	_, err = editExamDraft(t, ctx, ss, fixture.examID, fixture.manager.ID, draft.Draft.Revision, model.DefaultAssistantPolicy(), "disable-after-admission")
 	require.NoError(t, err)
 	verify(t, connect.AttemptID, policy)
 	for _, run := range exercise {

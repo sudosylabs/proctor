@@ -93,7 +93,9 @@ type AttemptEnvironmentOwnerSave struct {
 	ExpectedRevision int64
 	Progress         model.AttemptEnvironmentProgress
 	// Retiring names the prior grant, including a lost placement that
-	// never reached the running state. It commits with the new incarnation.
+	// never reached the running state. It commits with the new incarnation,
+	// or with the end of an environment whose host did not confirm the
+	// revoke, so the grant stays queued for revocation without the owner.
 	Retiring *RetiredExecutionGrant
 }
 

@@ -183,8 +183,11 @@ func (n *Node) cleanupGrants(ctx context.Context) error {
 	return nil
 }
 
+// retiredGrantRevokeTimeout bounds one revoke of a grant the owner has let go.
+const retiredGrantRevokeTimeout = 3 * time.Second
+
 func revokeRetiredGrant(ctx context.Context, hosts Hosts, environments store.AttemptEnvironmentStore, grant store.RetiredExecutionGrant) error {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, retiredGrantRevokeTimeout)
 	defer cancel()
 	ref := GrantRef{Revision: grant.HostRevision, Host: grant.Host, GrantID: grant.GrantID}
 	if err := hosts.Revoke(ctx, ref); err != nil && !errors.Is(err, ErrMachineRevoked) {

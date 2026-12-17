@@ -797,12 +797,25 @@ func (o *owner) restart(ctx context.Context, restart restartError) error {
 }
 
 // teardown revokes the machine of an ended environment and ends it.
+// Revoking by grant also retires a host-side replacement of the original
+// epoch. A host that does not confirm, possibly gone for good, must not hold
+// this owner: the grant ends the environment queued as a retired grant, a
+// durable reference the node keeps revoking until the host confirms.
 func (o *owner) teardown(ctx context.Context) error {
+	var retiring *store.RetiredExecutionGrant
 	if o.row.GrantID != "" {
-		// Revoking by grant also retires a host-side replacement of the
-		// original epoch. Keep the durable reference until the host confirms.
-		if err := o.deps.Hosts.Revoke(ctx, grantOf(o.row)); err != nil {
-			return fmt.Errorf("revoke the ended environment: %w", err)
+		revokeCtx, cancel := context.WithTimeout(ctx, retiredGrantRevokeTimeout)
+		err := o.deps.Hosts.Revoke(revokeCtx, grantOf(o.row))
+		cancel()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil && !errors.Is(err, ErrMachineRevoked) {
+			o.report(fmt.Errorf("revoke the ended environment: %w", err))
+			retiring = &store.RetiredExecutionGrant{
+				AttemptID: o.attemptID, Incarnation: o.row.Incarnation, Host: o.row.Host,
+				HostRevision: o.row.HostRevision, GrantID: o.row.GrantID,
+			}
 		}
 	}
 	o.dropMachine()
@@ -810,7 +823,7 @@ func (o *owner) teardown(ctx context.Context) error {
 	o.row = new(*previous)
 	o.row.HostRevision = 0
 	o.row.State, o.row.Host, o.row.GrantID, o.row.Epoch, o.row.Seed = model.AttemptEnvironmentEnded, "", "", "", ""
-	if err := o.save(ctx); err != nil {
+	if err := o.saveRetiring(ctx, retiring); err != nil {
 		o.row = previous
 		return err
 	}

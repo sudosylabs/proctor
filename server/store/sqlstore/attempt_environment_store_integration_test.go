@@ -153,6 +153,51 @@ func TestRetiredExecutionGrantSurvivesOwnerAndCleanupFailure(t *testing.T) {
 	require.Equal(t, advanced.Revision, winner.Revision)
 }
 
+// An ended environment whose host did not confirm the revoke keeps its grant
+// queued in the owner's place.
+func TestEndedEnvironmentQueuesItsUnconfirmedGrant(t *testing.T) {
+	t.Parallel()
+	db := openTestStore(t)
+	resetTestStore(t, db)
+	ctx := t.Context()
+	lease, access := storetest.NewAttemptEnvironmentOwnerFixture(t, ctx, db)
+	environments := db.AttemptEnvironment()
+	current, err := environments.Get(ctx, access.AttemptID)
+	require.NoError(t, err)
+	current.Host, current.HostRevision, current.Epoch, current.GrantID = "lab", 17, "epoch", "running-grant"
+	current.State = model.AttemptEnvironmentRunning
+	current, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{
+		Lease: lease, ExpectedRevision: current.Revision, Progress: current.AttemptEnvironmentProgress,
+	})
+	require.NoError(t, err)
+	grant := store.RetiredExecutionGrant{AttemptID: access.AttemptID, Incarnation: current.Incarnation,
+		Host: current.Host, HostRevision: current.HostRevision, GrantID: current.GrantID}
+	// The attempt's seal asks for the end; only the request matters here.
+	_, err = db.GetMaster().Exec(ctx, `UPDATE exam_attempt_environments SET desired = 'ended' WHERE exam_attempt_id = ?`,
+		access.AttemptID.String())
+	require.NoError(t, err)
+
+	ended := current.AttemptEnvironmentProgress
+	ended.State, ended.Host, ended.HostRevision, ended.GrantID, ended.Epoch = model.AttemptEnvironmentEnded, "", 0, "", ""
+	wrong := grant
+	wrong.GrantID = "another-grant"
+	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{
+		Lease: lease, ExpectedRevision: current.Revision, Progress: ended, Retiring: &wrong,
+	})
+	require.Error(t, err, "only the environment's own grant can be queued")
+	saved, err := environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{
+		Lease: lease, ExpectedRevision: current.Revision, Progress: ended, Retiring: &grant,
+	})
+	require.NoError(t, err)
+	require.Equal(t, model.AttemptEnvironmentEnded, saved.State)
+	require.Empty(t, saved.GrantID)
+
+	storetest.AdvanceClock(t, db, 11*time.Second)
+	claimed, err := environments.ClaimRetiredGrants(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []store.RetiredExecutionGrant{grant}, claimed)
+}
+
 func TestInventoryQueuesOnlyNonOwnerCopiesOfCurrentGrant(t *testing.T) {
 	t.Parallel()
 	db := openTestStore(t)

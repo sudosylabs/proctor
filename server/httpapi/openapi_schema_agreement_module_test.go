@@ -259,7 +259,7 @@ func evaluateOpenAPIShapeAgreement(
 	if forceNonNullable {
 		nullable = false
 	}
-	if closed, ok := reflect.Zero(goType).Interface().(closedSet); ok {
+	if closed, ok := reflect.New(goType).Interface().(closedSet); ok { // a pointer has both receivers' methods
 		violations = evaluateClosedSetAgreement(violations, document, target, shape, closed.EnumValues())
 	}
 	if goType == reflect.TypeOf(model.BrowserActivityEvent{}) {

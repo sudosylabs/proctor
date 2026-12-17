@@ -193,7 +193,6 @@ type SQLStore struct {
 	opened                       map[string]*countingConnector
 	stores                       SQLStoreStores
 	settings                     Settings
-	executionLeaseSlots          chan struct{}
 	deliveryAppendSlots          chan struct{}
 	assistantAttributionFailures atomic.Uint64
 	retrier                      *transactionRetrier
@@ -262,9 +261,6 @@ func New(ctx context.Context, settings Settings) (*SQLStore, error) {
 		masterX:  newSqlxDBWrapper(db, settings.QueryTimeout, storeClock{offset: settings.ClockOffset}, retrier),
 		opened:   map[string]*countingConnector{PoolMain: mainConnector},
 		settings: settings,
-		// A host-effect lease retains one connection while its owner performs
-		// ordinary Store operations. Those operations must still make progress.
-		executionLeaseSlots: make(chan struct{}, db.Stats().MaxOpenConnections-1),
 		// Detail intake cannot fill the pool with transactions waiting on
 		// attempt locks. Leave at least half the connections for control reads
 		// and mutations, independently of the durable per-candidate rate limit.

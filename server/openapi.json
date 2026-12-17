@@ -28287,7 +28287,7 @@
       },
       "ExamSubmissionReceiptResponse": {
         "additionalProperties": false,
-        "description": "The receipt for a sealed Submission. It is safe to show the candidate and is the same every time it is returned.",
+        "description": "The receipt for a sealed Submission. It is safe to show the candidate. Everything the seal bound is the same every time it is returned; `browser_activity` is the current settlement of activity still arriving after the seal, and changes until it is `settled` or `incomplete`.",
         "properties": {
           "assistant_transcript_digest": {
             "description": "The digest of the assistant transcript inventory the seal bound, chained over every record in order. An Attempt that never used the assistant has the empty transcript's digest.",

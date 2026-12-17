@@ -10,6 +10,7 @@ package sqlstore
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -47,6 +48,19 @@ func lockAdvisory(ctx context.Context, executor sqlxExecutor, key string) error 
 func lockAdvisoryShared(ctx context.Context, executor sqlxExecutor, key string) error {
 	_, err := executor.Exec(ctx, advisoryLockSharedSQL, key)
 	return err
+}
+
+// holdActiveRow reports whether a row is active, and keeps an active one from
+// being archived until the transaction ends. Archiving locks the row FOR UPDATE
+// before it looks for what depends on it, so it either waits and sees what this
+// transaction adds, or finishes first and the row is not active here.
+func holdActiveRow(ctx context.Context, executor sqlxExecutor, table, id string) (bool, error) {
+	var active bool
+	err := executor.Get(ctx, &active, `SELECT true FROM `+table+` WHERE id = ? AND archived_at IS NULL FOR KEY SHARE`, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return active, err
 }
 
 // lockCommandIdempotency holds the command's idempotency fence for the rest of

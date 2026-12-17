@@ -453,12 +453,11 @@ func validateRoleBindingReferences(
 	}
 
 	for _, check := range checks {
-		var exists bool
-		query := fmt.Sprintf(`SELECT EXISTS (SELECT 1 FROM %s WHERE id = ? AND archived_at IS NULL)`, check.table)
-		if err := executor.Get(ctx, &exists, query, check.id); err != nil {
+		active, err := holdActiveRow(ctx, executor, check.table, check.id)
+		if err != nil {
 			return fmt.Errorf("validate role binding reference: %w", err)
 		}
-		if !exists {
+		if !active {
 			return store.NewErrReference("role_binding", check.constraint, sql.ErrNoRows)
 		}
 	}

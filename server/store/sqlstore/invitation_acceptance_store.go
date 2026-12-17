@@ -907,24 +907,8 @@ func ensureInvitationAcademicUnitMember(
 	if err = candidate.Validate(); err != nil {
 		return nil, store.NewErrInvalidInput("invitation", "academic_unit_member", err)
 	}
-	if err = ensureAcademicUnitMemberRangeAvailable(ctx, tx, &candidate); err != nil {
-		return nil, err
-	}
-
-	row = newAcademicUnitMemberRow(&candidate)
-	if _, err = tx.NamedExec(
-		ctx,
-		`INSERT INTO academic_unit_members (
-			id, created_at, updated_at, archived_at, revision, academic_unit_id, user_id, start_at,
-			end_at
-		)
-		VALUES (
-			:id, :created_at, :updated_at, :archived_at, :revision, :academic_unit_id, :user_id,
-			:start_at, :end_at
-		)`,
-		&row,
-	); err != nil {
-		return nil, fmt.Errorf("insert teacher Academic Unit membership: %w", translateError("academic_unit_member", candidate.ID.String(), err))
+	if err = insertAcademicUnitMember(ctx, tx, &candidate); err != nil {
+		return nil, fmt.Errorf("insert teacher Academic Unit membership: %w", err)
 	}
 
 	return &candidate, nil

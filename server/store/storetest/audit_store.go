@@ -716,7 +716,10 @@ func testAuditAbandonedAttempts(t *testing.T, ctx context.Context, ss store.Stor
 	require.NoError(t, err)
 	require.Equal(t, model.AuditStatusAttempt, fresh.Status, "an attempt younger than the bound stays open")
 
-	AdvanceClock(t, ss, 5*time.Millisecond)
+	// Save stamps created_at with the node's clock and the sweep compares it
+	// with the Store's (database) clock, so move the Store's clock past the
+	// attempt itself rather than by a fixed step that clock skew can swallow.
+	AdvanceClockPast(t, ss, attempt.CreatedAt.Add(2*time.Millisecond))
 	for {
 		changed, sweepErr := ss.Audit().FailAbandonedAttempts(ctx, &store.AuditAttemptAbandonment{Age: time.Millisecond, Limit: 1000})
 		require.NoError(t, sweepErr)

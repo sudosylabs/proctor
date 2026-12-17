@@ -282,20 +282,8 @@ func suspendExamAttemptByManager(
 		return zero, store.NewErrInvalidInput("attempt_suspension", "private_reason", nil)
 	}
 
-	if _, err = tx.Exec(
-		ctx,
-		`UPDATE exam_attempts
-		SET state = ?, updated_at = GREATEST(updated_at, ?), revision = ?
-		WHERE id = ?
-			AND revision = ?
-			AND state = 'active'`,
-		attempt.State,
-		attempt.UpdatedAt,
-		attempt.Revision,
-		attempt.ID.String(),
-		input.ExpectedRevision,
-	); err != nil {
-		return zero, fmt.Errorf("suspend kicked Exam Attempt: %w", err)
+	if err = persistSuspendedAttempt(ctx, tx, attempt, input.ExpectedRevision); err != nil {
+		return zero, err
 	}
 
 	if err = endParticipation(ctx, tx, participation, model.DeliveryClosedSuspension, at); err != nil {

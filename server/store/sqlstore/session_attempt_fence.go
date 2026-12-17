@@ -140,7 +140,7 @@ func fenceSessionBoundAttempt(ctx context.Context, tx *sqlxTxWrapper, bound sess
 	if err := endParticipation(ctx, tx, participation, model.DeliveryClosedSuspension, at); err != nil {
 		return nil, err
 	}
-	if err := persistPolicySuspendedAttempt(ctx, tx, attempt, bound.Revision); err != nil {
+	if err := persistSuspendedAttempt(ctx, tx, attempt, bound.Revision); err != nil {
 		return nil, err
 	}
 	return recordSessionFence(ctx, tx, attempt, participation, connection, at)
@@ -160,7 +160,10 @@ func closeParticipationConnection(ctx context.Context, tx *sqlxTxWrapper, partic
 	return id, err
 }
 
-func persistPolicySuspendedAttempt(ctx context.Context, tx *sqlxTxWrapper, attempt *model.ExamAttempt, priorRevision int64) error {
+// persistSuspendedAttempt writes an attempt the model has just suspended, only
+// over the active row at priorRevision it was read from. Every suspension
+// (manager, focus loss, session fence, policy) writes through here.
+func persistSuspendedAttempt(ctx context.Context, tx *sqlxTxWrapper, attempt *model.ExamAttempt, priorRevision int64) error {
 	result, err := tx.Exec(ctx, `UPDATE exam_attempts
 		SET state = ?, updated_at = GREATEST(updated_at, ?), revision = ?
 		WHERE id = ? AND state = 'active' AND revision = ?`,

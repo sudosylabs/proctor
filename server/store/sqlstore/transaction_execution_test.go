@@ -242,7 +242,8 @@ func TestExecuteSQLTransactionRetriesOnlyTransientRollbacks(t *testing.T) {
 			cancel()
 			return "", deadlock
 		})
-		require.ErrorIs(t, err, deadlock)
+		require.ErrorIs(t, err, context.Canceled, "a caller that went away")
+		require.False(t, IsTransientError(err), "a canceled transaction reads as a deadlock")
 		require.Equal(t, 1, calls)
 	})
 }

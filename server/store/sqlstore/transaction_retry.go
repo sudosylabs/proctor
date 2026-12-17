@@ -72,15 +72,17 @@ func (ss *SQLStore) TransactionRetries() TransactionRetryCounts {
 }
 
 // again reports whether a transaction that failed with err on the given
-// attempt runs once more, after waiting out the backoff. A nil retrier runs
-// once.
-func (r *transactionRetrier) again(ctx context.Context, attempt int, delay *time.Duration, err error) bool {
+// attempt runs once more, after waiting out the backoff. When it does not, it
+// returns the error the transaction ends with: err, or the context's own error
+// when the context ends during the backoff, so a caller that went away is not
+// reported as a deadlock. A nil retrier runs once.
+func (r *transactionRetrier) again(ctx context.Context, attempt int, delay *time.Duration, err error) (bool, error) {
 	if r == nil || r.policy.Attempts <= 1 || !IsTransientError(err) {
-		return false
+		return false, err
 	}
 	if attempt >= r.policy.Attempts {
 		r.exhausted.Add(1)
-		return false
+		return false, err
 	}
 	if *delay == 0 {
 		*delay = r.policy.InitialBackoff
@@ -91,9 +93,9 @@ func (r *transactionRetrier) again(ctx context.Context, attempt int, delay *time
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
-		return false
+		return false, fmt.Errorf("wait to run a rolled-back transaction again (%v): %w", err, context.Cause(ctx))
 	case <-timer.C:
 	}
 	r.retried.Add(1)
-	return true
+	return true, nil
 }

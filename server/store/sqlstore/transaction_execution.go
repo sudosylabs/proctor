@@ -89,8 +89,11 @@ func executeSQLTransaction[Tx transactionFinalizer, T any](
 	var delay time.Duration
 	for attempt := 1; ; attempt++ {
 		result, retrier, err := attemptSQLTransaction(ctx, begin, policy, body)
-		if err == nil || policy.once || !retrier.again(ctx, attempt, &delay, err) {
+		if err == nil || policy.once {
 			return result, err
+		}
+		if again, final := retrier.again(ctx, attempt, &delay, err); !again {
+			return result, final
 		}
 	}
 }

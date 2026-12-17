@@ -138,7 +138,7 @@ func (c *Copier) CopyExam(ctx context.Context, inv invocation.Invocation, comman
 		if replayed == nil || !replayed.Consistent() {
 			return View{}, apperror.New("exam.unavailable")
 		}
-		return viewOfRepeatedCreation(ctx, c.authorizer, inv, replayed)
+		return viewOfRepeatedCreation(ctx, c.exams, c.academicUnitMembers, c.authorizer, inv, replayed, c.now())
 	case !store.IsNotFound(err):
 		return View{}, examStoreErrors.Translate(err)
 	}
@@ -220,7 +220,7 @@ func (c *Copier) CopyExam(ctx context.Context, inv invocation.Invocation, comman
 	}
 
 	if result.Replayed {
-		return viewOfRepeatedCreation(ctx, c.authorizer, inv, result.Value)
+		return viewOfRepeatedCreation(ctx, c.exams, c.academicUnitMembers, c.authorizer, inv, result.Value, c.now())
 	}
 	event, eventErr := realtime.NewExamCreatedEvent(result.Value.Exam.ID, result.Value.Exam.AcademicUnitID)
 	if eventErr == nil {

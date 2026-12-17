@@ -37,28 +37,7 @@ func (a *Authoring) GetExam(ctx context.Context, inv invocation.Invocation, id m
 		return View{}, apperror.Invalid("exam.invalid", "exam_id")
 	}
 
-	examAccess, err := a.exams.Access(ctx, id, principal.UserID)
-	if err != nil {
-		return View{}, examStoreErrors.Translate(err)
-	}
-
-	action, err := a.actionForAccess(
-		ctx,
-		principal.UserID,
-		examAccess,
-		model.TimeUTC(a.now()),
-		model.ActionExamView,
-	)
-	if err != nil {
-		return View{}, err
-	}
-
-	if err = a.authorizer.Authorize(
-		ctx,
-		inv,
-		action,
-		model.Resource{Type: model.ResourceExam, ID: id.String()},
-	); err != nil {
+	if err := authorizeExamView(ctx, a.exams, a.academicUnitMembers, a.authorizer, inv, id, a.now()); err != nil {
 		return View{}, err
 	}
 
@@ -79,23 +58,7 @@ func (a *Authoring) AuthorizeExamView(ctx context.Context, inv invocation.Invoca
 		return apperror.Invalid("exam.invalid", "exam_id")
 	}
 
-	examAccess, err := a.exams.Access(ctx, examID, principal.UserID)
-	if err != nil {
-		return examStoreErrors.Translate(err)
-	}
-
-	action, err := a.actionForAccess(
-		ctx,
-		principal.UserID,
-		examAccess,
-		model.TimeUTC(a.now()),
-		model.ActionExamView,
-	)
-	if err != nil {
-		return err
-	}
-
-	return a.authorizer.Authorize(ctx, inv, action, model.Resource{Type: model.ResourceExam, ID: examID.String()})
+	return authorizeExamView(ctx, a.exams, a.academicUnitMembers, a.authorizer, inv, examID, a.now())
 }
 
 func projectView(snapshot *store.ExamAuthoringSnapshot) View {

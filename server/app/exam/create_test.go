@@ -96,6 +96,30 @@ func TestCreateReplayDoesNotRepublish(t *testing.T) {
 	require.Empty(t, fixture.publisher.Calls(), "idempotency/effects")
 }
 
+// A repeated creation answers with the exam as it is now, so it is shown only
+// to whoever may view it, as a copy is.
+func TestCreateReplayShowsTheExamOnlyToWhoeverMayViewIt(t *testing.T) {
+	t.Parallel()
+	for name, test := range repeatedCreationViewCases() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fixture := newAuthoringFixture(t, test.actions...)
+			fixture.persistence.replayed = true
+			fixture.persistence.actorIsManager = test.stillManages
+			fixture.memberships.items = []*model.AcademicUnitMember{{AcademicUnitID: fixture.unitID, UserID: fixture.userID}}
+			_, err := fixture.service.CreateExam(t.Context(), fixture.inv, CreateCommand{
+				AcademicUnitID: fixture.unitID, Title: "Networks", IdempotencyKey: "repeated",
+			})
+			if test.refused {
+				// Creation presents its refusals; the caller made this exam.
+				require.True(t, apperror.Is(err, "authorization.denied"), "error = %v", err)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
 func TestCreateFailureCompletesAuditAsFailed(t *testing.T) {
 	t.Parallel()
 	fixture := newAuthoringFixture(t)

@@ -127,36 +127,52 @@ func TestCopyExamRetainedOutcomeSkipsReservationAndWrites(t *testing.T) {
 	require.Len(t, copier.publisher.(*realtimetest.Publisher).Calls(), 1)
 }
 
-// A repeated copy answers with the exam as it is now, so someone who no longer
-// manages that exam sees it only if they may see any exam.
-func TestCopyExamReplayedByAFormerManagerNeedsTheViewOverride(t *testing.T) {
+// A repeated copy answers with the exam as it is now, which may hold what
+// others added since. Showing it takes what viewing the exam takes, however
+// the caller came to repeat the copy.
+func TestCopyExamReplayShowsTheExamOnlyToWhoeverMayViewIt(t *testing.T) {
 	t.Parallel()
-	for name, test := range map[string]struct {
-		actions []model.Action
-		want    string
-	}{
-		"may not": {actions: []model.Action{model.ActionExamManage, model.ActionExamCreate, model.ActionExamView}, want: "resource.not_found"},
-		"may":     {actions: []model.Action{model.ActionExamManage, model.ActionExamCreate, model.ActionExamViewOverride}},
-	} {
+	for name, test := range repeatedCreationViewCases() {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newAuthoringFixture(t, test.actions...)
 			f.persistence.actorIsManager = true
 			f.memberships.items = []*model.AcademicUnitMember{{AcademicUnitID: f.unitID}}
 			copier, _ := newCopier(t, f)
-			command := CopyCommand{SourceExamID: f.examID, Title: "Copy", AcademicUnitID: f.unitID, IdempotencyKey: "former-manager"}
+			command := CopyCommand{SourceExamID: f.examID, Title: "Copy", AcademicUnitID: f.unitID, IdempotencyKey: "repeated"}
 			first, err := copier.CopyExam(t.Context(), f.inv, command)
 			require.NoError(t, err)
 
-			f.persistence.copyOutcome.ActorIsManager = false
+			f.persistence.actorIsManager = test.stillManages
 			replayed, err := copier.CopyExam(t.Context(), f.inv, command)
-			if test.want != "" {
-				require.True(t, apperror.Is(err, test.want), "error = %v", err)
+			if test.refused {
+				require.True(t, apperror.Is(err, "resource.not_found"), "error = %v", err)
 				return
 			}
 			require.NoError(t, err)
 			require.Equal(t, first.Exam.ID, replayed.Exam.ID)
 		})
+	}
+}
+
+type repeatedCreationViewCase struct {
+	actions      []model.Action
+	stillManages bool
+	refused      bool
+}
+
+// repeatedCreationViewCases pair creating with each way of being allowed, or
+// not, to view the result. Each case's actions allow the creation itself, and
+// a copy's source to whoever no longer manages it (the copy fixture's source
+// and copy are one exam).
+func repeatedCreationViewCases() map[string]repeatedCreationViewCase {
+	create := []model.Action{model.ActionExamManage, model.ActionExamManageOverride, model.ActionExamCreate, model.ActionExamCreateOverride}
+	with := func(more ...model.Action) []model.Action { return append(append([]model.Action{}, create...), more...) }
+	return map[string]repeatedCreationViewCase{
+		"a manager who may view":                  {actions: with(model.ActionExamView), stillManages: true},
+		"a manager whose roles no longer view":    {actions: with(), stillManages: true, refused: true},
+		"a former manager without the override":   {actions: with(model.ActionExamView), refused: true},
+		"a former manager with the view override": {actions: with(model.ActionExamViewOverride)},
 	}
 }
 

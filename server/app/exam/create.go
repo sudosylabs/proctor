@@ -10,6 +10,7 @@ package exam
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
@@ -125,7 +126,7 @@ func (a *Authoring) CreateExam(ctx context.Context, inv invocation.Invocation, c
 	}
 
 	if result.Replayed {
-		return viewOfRepeatedCreation(ctx, a.authorizer, inv, result.Value)
+		return viewOfRepeatedCreation(ctx, a.exams, a.academicUnitMembers, a.authorizer, inv, result.Value, a.now())
 	}
 	if effectErr := a.publishExamCreated(ctx, result.Value.Exam.ID, result.Value.Exam.AcademicUnitID); effectErr != nil {
 		a.publisher.Report(ctx, "exam_created", effectErr)
@@ -134,19 +135,20 @@ func (a *Authoring) CreateExam(ctx context.Context, inv invocation.Invocation, c
 }
 
 // viewOfRepeatedCreation answers a repeated creation or copy with the exam it
-// made, as the exam is now. Whoever still manages it sees it, as they did the
-// first time. Anyone else needs what viewing any exam takes.
+// made, as the exam is now. Repeating the command needed only the authority to
+// create; the answer shows current content, which may include what others have
+// added since, so it needs what viewing the exam takes.
 func viewOfRepeatedCreation(
 	ctx context.Context,
+	exams store.ExamAuthoringStore,
+	members store.AcademicUnitMemberStore,
 	authorizer *access.Authorizer,
 	inv invocation.Invocation,
 	exam *store.ExamAuthoringSnapshot,
+	now time.Time,
 ) (View, error) {
-	if !exam.ActorIsManager {
-		resource := model.Resource{Type: model.ResourceExam, ID: exam.Exam.ID.String()}
-		if err := authorizer.Authorize(ctx, inv, model.ActionExamViewOverride, resource); err != nil {
-			return View{}, err
-		}
+	if err := authorizeExamView(ctx, exams, members, authorizer, inv, exam.Exam.ID, now); err != nil {
+		return View{}, err
 	}
 	return projectView(exam), nil
 }

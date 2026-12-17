@@ -721,43 +721,8 @@ func (s SQLUserStore) GetCurrentContext(ctx context.Context, userID model.UserID
 		return nil, store.NewErrInvalidInput("user", "current_context", nil)
 	}
 
-	examManagementActions := pq.Array([]string{
-		string(model.ActionExamCreate),
-		string(model.ActionExamView),
-		string(model.ActionExamManage),
-		string(model.ActionExamPublish),
-		string(model.ActionExamSittingCreate),
-		string(model.ActionExamSittingView),
-		string(model.ActionExamSittingManage),
-		string(model.ActionSubmissionView),
-	})
-	administrationActions := pq.Array([]string{
-		string(model.ActionInstitutionManage),
-		string(model.ActionRoleManage),
-		string(model.ActionAuditView),
-		string(model.ActionAcademicAuditView),
-		string(model.ActionUserView),
-		string(model.ActionUserManage),
-		string(model.ActionJobView),
-		string(model.ActionJobManage),
-		string(model.ActionMailView),
-		string(model.ActionMailManage),
-		string(model.ActionAcademicUnitView),
-		string(model.ActionAcademicUnitManage),
-		string(model.ActionAcademicUnitMembersView),
-		string(model.ActionAcademicUnitMembersManage),
-		string(model.ActionAcademicPeriodView),
-		string(model.ActionAcademicPeriodManage),
-		string(model.ActionProgrammeView),
-		string(model.ActionProgrammeManage),
-		string(model.ActionProgrammeLevelView),
-		string(model.ActionProgrammeLevelManage),
-		string(model.ActionClassView),
-		string(model.ActionClassManage),
-		string(model.ActionClassMembersView),
-		string(model.ActionClassMembersManage),
-		string(model.ActionAcademicProgressionManage),
-	})
+	examManagementActions := pq.Array(actionNames(model.ExamManagementAreaActions()))
+	administrationActions := pq.Array(actionNames(model.AdministrationAreaActions()))
 	at, err := databaseWallTime(ctx, s.GetMaster())
 	if err != nil {
 		return nil, err
@@ -1504,3 +1469,11 @@ func nullableID(value string) sql.NullString {
 }
 
 var _ store.UserStore = (*SQLUserStore)(nil)
+
+func actionNames(actions []model.Action) []string {
+	names := make([]string, len(actions))
+	for i, action := range actions {
+		names[i] = string(action)
+	}
+	return names
+}

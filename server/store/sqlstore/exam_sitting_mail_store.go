@@ -1660,8 +1660,15 @@ func (s SQLExamSittingStore) ReconcileMail(ctx context.Context,
 			if err = lockExamSittingLifecycle(ctx, tx); err != nil {
 				return nil, err
 			}
-			if err = guardExamSittingExam(ctx, tx, examID, input.ActorUserID, false); err != nil {
+			exam, err := lockExamRow(ctx, tx, examID, lockExamToChange)
+			if err != nil {
 				return nil, err
+			}
+			if exam.IsArchived() {
+				return nil, store.NewErrConflict("exam", "exam_archived", nil)
+			}
+			if err = lockExamManager(ctx, tx, examID, input.ActorUserID); err != nil {
+				return nil, translateError("exam_manager", input.ActorUserID.String(), err)
 			}
 
 			current, err := lockExamSitting(ctx, tx, examID, input.SittingID)

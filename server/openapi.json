@@ -24426,7 +24426,6 @@
           "exam.sitting.deadline_reached",
           "exam.sitting.extension_not_later",
           "exam.sitting.invalid",
-          "exam.sitting.no_changes",
           "exam.sitting.not_found",
           "exam.sitting.revision_conflict",
           "exam.sitting.schedule_not_future",
@@ -61099,7 +61098,7 @@
         }
       ],
       "patch": {
-        "description": "Changes the Exam Revision, Class or schedule of a Sitting that has not opened yet. Send the Sitting's current revision; the request fails if the Sitting changed since you read it. After the Sitting opens, these values can't change here. Use live corrections or the lifecycle operations (pause, resume, extend, close) instead.",
+        "description": "Changes the Exam Revision, Class or schedule of a Sitting that has not opened yet. Send the Sitting's current revision; the request fails if the Sitting changed since you read it. Sending the schedule the Sitting already has succeeds and leaves its revision as it was. After the Sitting opens, these values can't change here. Use live corrections or the lifecycle operations (pause, resume, extend, close) instead.",
         "operationId": "updateExamSittingSchedule",
         "parameters": [
           {
@@ -61163,7 +61162,6 @@
           "exam.sitting.unavailable",
           "exam.archived",
           "exam.sitting.revision_conflict",
-          "exam.sitting.no_changes",
           "exam.sitting.state_conflict",
           "exam.sitting.class_ineligible",
           "exam.sitting.schedule_outside_period",

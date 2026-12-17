@@ -150,7 +150,6 @@ func (s *Service) ApplyExamSittingCorrection(
 		SittingID:               c.SittingID,
 		CurrentRevisionID:       c.ExpectedCurrentRevisionID,
 		ExpectedSittingRevision: c.ExpectedSittingRevision,
-		ActorUserID:             inv.Principal().UserID,
 		InstructionsMarkdown:    instructions,
 		BrowserPolicy:           browserPolicy,
 		Resources:               resources,
@@ -195,7 +194,7 @@ func (s *Service) ApplyExamSittingCorrection(
 	}
 	auditID, err := s.auditor.Begin(ctx, access.Mutation{
 		Invocation: inv,
-		Action:     auth.action,
+		Action:     auth.authority.Action,
 		Resource:   model.Resource{Type: model.ResourceExamSitting, ID: c.SittingID.String()},
 		ScopeType:  model.RoleScopeAcademicUnit,
 		ScopeID:    auth.academicUnitID.String(),
@@ -207,7 +206,7 @@ func (s *Service) ApplyExamSittingCorrection(
 	}
 
 	input.RevisionID = s.newExamRevisionID()
-	input.ManagerOverride = auth.override
+	input.Authority = auth.authority
 	input.AppliedAt = at
 	input.AuditEventID = auditID
 	input.AuditAt = at

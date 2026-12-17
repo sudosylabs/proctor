@@ -193,9 +193,7 @@ type timeAuthorityReviewStore struct {
 }
 
 func (s *timeAuthorityReviewStore) PrepareRelease(ctx context.Context, input *store.ExamIntegrityReviewReleasePrepare) (*store.ExamIntegrityReviewReleasePreparation, error) {
-	submissionID := input.SubmissionID
 	reviewID := input.ReviewID
-	expectedRevision := input.ExpectedRevision
 	s.mu.Lock()
 	first := !s.moved[reviewID]
 	s.moved[reviewID] = true
@@ -203,7 +201,7 @@ func (s *timeAuthorityReviewStore) PrepareRelease(ctx context.Context, input *st
 	if first {
 		s.leadFinalizedReview(ctx, reviewID)
 	}
-	return s.ExamIntegrityReviewStore.PrepareRelease(ctx, &store.ExamIntegrityReviewReleasePrepare{SubmissionID: submissionID, ReviewID: reviewID, ExpectedRevision: expectedRevision})
+	return s.ExamIntegrityReviewStore.PrepareRelease(ctx, input)
 }
 
 // leadFinalizedReview places the fixture's finalization ahead of the database clock.

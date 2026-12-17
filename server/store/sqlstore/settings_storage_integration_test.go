@@ -141,7 +141,8 @@ func checkFencedReservations(t *testing.T, db *SQLStore, actor model.UserID) {
 	require.ErrorIs(t, err, model.ErrStorageMoving)
 	for name, reserve := range map[string]func(*sqlxTxWrapper) error{
 		"correction": func(tx *sqlxTxWrapper) error {
-			return reserveExamCorrectionResourceStage(ctx, tx, &store.ExamCorrectionResourceStageReservation{ExamID: exam.ID, ActorUserID: actor})
+			_, reserveErr := reserveExamCorrectionResourceStage(ctx, tx, &store.ExamCorrectionResourceStageReservation{ExamID: exam.ID})
+			return reserveErr
 		},
 		"attempt object": func(tx *sqlxTxWrapper) error {
 			return reserveAttemptWorkspaceObject(ctx, tx, model.NewExamAttemptWorkspaceID(), model.NewAttemptWorkspaceObjectID(), at)

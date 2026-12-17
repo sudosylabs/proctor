@@ -218,14 +218,13 @@ const AttemptEnvironmentReplaceOperation = "exam.attempt.environment.replace"
 
 // AttemptEnvironmentReplacement asks the owner to replace the machine of
 // incarnation ExpectedIncarnation with a new one built from the workspace.
-// The actor must manage the sitting (or hold its override) and not be the
-// candidate, and the sitting must not be closing or closed.
+// The actor must not be the candidate, and the sitting must not be closing or
+// closed.
 type AttemptEnvironmentReplacement struct {
 	ExamID              model.ExamID
 	SittingID           model.ExamSittingID
 	AttemptID           model.ExamAttemptID
-	ActorUserID         model.UserID
-	ManagerOverride     bool
+	Authority           ExamAuthority
 	ExpectedIncarnation int64
 	AuditEventID        model.AuditEventID
 	AuditAt             time.Time

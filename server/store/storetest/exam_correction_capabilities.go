@@ -37,7 +37,7 @@ func testCorrectionCapabilityGates(t *testing.T, ss store.Store) {
 			command := &store.ExamCorrectionApplication{
 				RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID, SittingID: fixture.sitting.ID,
 				CurrentRevisionID: fixture.revisionID, ExpectedSittingRevision: fixture.sitting.Revision,
-				ActorUserID: fixture.manager.ID, Resources: []store.ExamCorrectionResourceManifestItem{},
+				Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), Resources: []store.ExamCorrectionResourceManifestItem{},
 				CandidateSummary: "The current examination reference changed.", AcknowledgementRequired: test.required,
 				AffectedCapabilities: test.selected, PrivateReason: "Exercise independent correction gates",
 				AppliedAt: model.NowUTC(), AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC(),
@@ -134,7 +134,7 @@ func testCorrectionPublicationWorkspaceRace(t *testing.T, ss store.Store) {
 	instructions := "Updated instructions require acknowledgement."
 	correction := &store.ExamCorrectionApplication{RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID,
 		SittingID: fixture.sitting.ID, CurrentRevisionID: fixture.revisionID, ExpectedSittingRevision: fixture.sitting.Revision,
-		ActorUserID: fixture.manager.ID, InstructionsMarkdown: &instructions, Resources: []store.ExamCorrectionResourceManifestItem{},
+		Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), InstructionsMarkdown: &instructions, Resources: []store.ExamCorrectionResourceManifestItem{},
 		CandidateSummary: "Instructions changed.", AcknowledgementRequired: true,
 		AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilitySubmission, model.CandidateCapabilityWorkspace},
 		PrivateReason:        "Verify correction and Workspace serialization", AppliedAt: model.NowUTC(),

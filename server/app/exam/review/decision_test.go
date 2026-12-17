@@ -43,8 +43,8 @@ func TestSaveDecisionAuthorizesAuditsAtomicallyAndSuppressesPrivateRationale(t *
 	require.NotNil(t, reviewDecision, "decisions=%#v", f.control.Audits.Decisions())
 	require.Equal(t, model.Resource{Type: model.ResourceSubmission, ID: f.submissionID.String()}, reviewDecision.Resource)
 	require.Equal(t, model.AuditStatusSuccess, reviewDecision.Status)
-	require.False(t, f.persistence.decision.ManagerOverride, "mutation=%#v", f.persistence.decision)
-	require.Equal(t, f.userID, f.persistence.decision.ActorUserID, "mutation=%#v", f.persistence.decision)
+	require.True(t, f.persistence.decision.Authority.NeedsManager(), "mutation=%#v", f.persistence.decision)
+	require.Equal(t, f.userID, f.persistence.decision.Authority.UserID(), "mutation=%#v", f.persistence.decision)
 	require.NotEmpty(t, f.persistence.decision.AuditEventID, "mutation=%#v", f.persistence.decision)
 	audited := f.auditedValue(t)
 	for _, forbidden := range []string{"private_rationale", "manager_notes", "student_remarks_markdown"} {

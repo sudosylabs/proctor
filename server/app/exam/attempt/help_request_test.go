@@ -154,7 +154,8 @@ func TestAnswerHelpAuthorizesAuditsAndTellsTheCandidateWithoutTheManager(t *test
 			input := f.persistence.helpAnswer
 			require.NotNil(t, input)
 			require.Equal(t, store.ExamAttemptHelpAnswer{ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID,
-				RequestID: stored.Request.ID, State: state, ActorUserID: managerID, AuditEventID: input.AuditEventID, AuditAt: f.at}, *input)
+				RequestID: stored.Request.ID, State: state,
+				Authority: store.ExamAuthority{Principal: f.inv.Principal(), Action: model.ActionExamSittingManage}, AuditEventID: input.AuditEventID, AuditAt: f.at}, *input)
 			require.NotEmpty(t, input.AuditEventID)
 			require.Equal(t, store.ExamAttemptHelpAnswerOperation, f.audit().operation)
 			require.Equal(t, model.ActionExamSittingManage, f.audit().action)
@@ -185,7 +186,7 @@ func TestAnswerHelpReplayTellsNoOneAndKeepsTheOverride(t *testing.T) {
 
 	_, err := f.participation.AnswerExamAttemptHelp(context.Background(), f.inv, answerHelpCommand(f, stored.Request.ID, model.HelpRequestAcknowledged))
 	require.NoError(t, err)
-	require.True(t, f.persistence.helpAnswer.ManagerOverride)
+	require.False(t, f.persistence.helpAnswer.Authority.NeedsManager())
 	require.Equal(t, model.ActionExamSittingManageOverride, f.audit().action)
 	require.Empty(t, f.publisher.Calls())
 }

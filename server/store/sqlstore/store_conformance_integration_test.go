@@ -1635,14 +1635,14 @@ func TestExamAttemptManagementLockAdmitsSittingRenewals(t *testing.T) {
 			t.Helper()
 			var contenderErr error
 			_, err := runSQLTransaction(ctx, sqlStore.GetMaster().Begin, "hold Attempt management lock", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
-				if guardErr := guardAttemptManagerAuthority(ctx, tx, reallowManagerScope(input), true); guardErr != nil {
-					return struct{}{}, guardErr
-				}
-				// A contender queued behind the held lock times out here.
-				contenderCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-				defer cancel()
-				contenderErr = contender(contenderCtx)
-				return struct{}{}, nil
+				target := supervisedAttempt{ExamID: input.ExamID, SittingID: input.SittingID, AttemptID: input.AttemptID, Authority: input.Authority}
+				return changeSupervisedAttempt(ctx, tx, target, func() (struct{}, error) {
+					// A contender queued behind the held lock times out here.
+					contenderCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+					defer cancel()
+					contenderErr = contender(contenderCtx)
+					return struct{}{}, nil
+				})
 			})
 			require.NoError(t, err)
 			return contenderErr

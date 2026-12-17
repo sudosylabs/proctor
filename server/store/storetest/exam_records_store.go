@@ -69,7 +69,7 @@ func TestExamRecordsStore(t *testing.T, ss store.Store, probes ...ExamRecordsSQL
 	_, err = records.WaiveReview(ctx, &self, examCommand(f.candidate.ID, store.ExamRecordsWaiveReviewOperation, "records-self", "records-self"))
 	require.True(t, store.IsConflict(err), "self waiver accepted")
 	decision := &store.ExamIntegrityReviewDecisionMutation{SubmissionID: submissionScope.SubmissionID, ReviewID: model.NewSubmissionReviewID(), DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flagged.Flag.ID,
-		ActorUserID: f.manager.ID, Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "Evidence reviewed; no final disposition is needed.", ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, submissionScope.SubmissionID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}
+		Authority: examAuthority(t, ctx, ss, f.examID, f.manager.ID, model.ActionSubmissionReview), Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "Evidence reviewed; no final disposition is needed.", ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, submissionScope.SubmissionID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}
 	decided, err := ss.ExamIntegrityReview().SaveDecision(ctx, decision, examCommand(f.manager.ID, store.ExamIntegrityReviewDecisionOperation, "records-decision", "records-decision"))
 	require.NoError(t, err)
 	waiver.ExpectedReviewRevision = decided.Review.Revision
@@ -109,7 +109,7 @@ func TestExamRecordsStore(t *testing.T, ss store.Store, probes ...ExamRecordsSQL
 	unchanged, err := records.CompleteRecords(ctx, &noOp, examCommand(f.manager.ID, store.ExamRecordsCompleteOperation, "records-noop", "records-noop"))
 	require.NoError(t, err)
 	require.Equal(t, first, *unchanged.Completion, "current completion restarted clock")
-	draft := &store.ExamIntegrityReviewDraftMutation{SubmissionID: submissionScope.SubmissionID, ReviewID: decided.Review.ID, ActorUserID: f.manager.ID, ExpectedRevision: decided.Review.Revision,
+	draft := &store.ExamIntegrityReviewDraftMutation{SubmissionID: submissionScope.SubmissionID, ReviewID: decided.Review.ID, Authority: examAuthority(t, ctx, ss, f.examID, f.manager.ID, model.ActionSubmissionReview), ExpectedRevision: decided.Review.Revision,
 		ManagerNotes: "New private draft material.", ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, submissionScope.SubmissionID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}
 	draftResult, err := ss.ExamIntegrityReview().UpdateDraft(ctx, draft, examCommand(f.manager.ID, store.ExamIntegrityReviewDraftOperation, "records-draft", "records-draft"))
 	require.NoError(t, err)
@@ -213,7 +213,7 @@ func saveRecordsPrincipal(t *testing.T, ctx context.Context, ss store.Store, use
 func closeRecordsSitting(t *testing.T, ctx context.Context, ss store.Store, f *examAttemptFixture) {
 	t.Helper()
 	at := DatabaseNow(t, ss)
-	_, err := ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{ExamID: f.examID, SittingID: f.sitting.ID, ActorUserID: f.manager.ID, ExpectedRevision: f.sitting.Revision,
+	_, err := ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{ExamID: f.examID, SittingID: f.sitting.ID, Authority: examAuthority(t, ctx, ss, f.examID, f.manager.ID, model.ActionExamSittingManage), ExpectedRevision: f.sitting.Revision,
 		FinalizeJob: newExamSittingFinalizeJob(t, f.sitting.ID, f.sitting.Revision+1, at), PrivateReason: "Delivery is finished.", ChangedAt: at, AuditEventID: saveExamSittingAudit(t, ctx, ss, f.manager.ID, f.examID, f.unitID).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, "exam.sitting.close", "records-close", "records-close"))
 	require.NoError(t, err)
 	closed, err := ss.ExamSitting().FinishSealing(ctx, &store.ExamSittingFinishSealing{SittingID: f.sitting.ID, AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, f.sitting.ID, f.unitID).ID, AuditAt: DatabaseNow(t, ss)})

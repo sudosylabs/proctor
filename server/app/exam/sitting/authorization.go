@@ -149,21 +149,20 @@ func (s *Service) AuthorizeSubmissionRecordsExport(
 }
 
 // AuthorizeSubmissionReview checks the caller may record decisions on and
-// finalize one submission, and reports whether an override was used.
+// finalize one submission, and returns the authority a decision rests on.
 func (s *Service) AuthorizeSubmissionReview(
 	ctx context.Context,
 	inv invocation.Invocation,
 	examID model.ExamID,
 	submissionID model.SubmissionID,
-) (access.ManagerAuthorization, error) {
-	override, err := s.authorizeSubmission(
+) (store.ExamAuthority, error) {
+	return s.authorizeSubmission(
 		ctx,
 		inv,
 		examID,
 		submissionID,
 		model.ActionSubmissionReview,
 	)
-	return access.ManagerAuthorization{Override: override}, err
 }
 
 // AuthorizeSubmissionRelease checks result release, which is a permission
@@ -173,15 +172,14 @@ func (s *Service) AuthorizeSubmissionRelease(
 	inv invocation.Invocation,
 	examID model.ExamID,
 	submissionID model.SubmissionID,
-) (access.ManagerAuthorization, error) {
-	override, err := s.authorizeSubmission(
+) (store.ExamAuthority, error) {
+	return s.authorizeSubmission(
 		ctx,
 		inv,
 		examID,
 		submissionID,
 		model.ActionSubmissionRelease,
 	)
-	return access.ManagerAuthorization{Override: override}, err
 }
 
 func (s *Service) authorizeSubmission(
@@ -190,12 +188,12 @@ func (s *Service) authorizeSubmission(
 	examID model.ExamID,
 	submissionID model.SubmissionID,
 	action model.Action,
-) (bool, error) {
+) (store.ExamAuthority, error) {
 	if !examID.IsValid() || !submissionID.IsValid() {
-		return false, apperror.Invalid("exam.sitting.invalid", "submission_id")
+		return store.ExamAuthority{}, apperror.Invalid("exam.sitting.invalid", "submission_id")
 	}
 	if inv.Principal().Validate() != nil {
-		return false, apperror.Invalid("exam.sitting.invalid", "principal")
+		return store.ExamAuthority{}, apperror.Invalid("exam.sitting.invalid", "principal")
 	}
 
 	decision, err := s.authorizeManagerAction(
@@ -207,30 +205,21 @@ func (s *Service) authorizeSubmission(
 		action,
 	)
 	if err != nil {
-		return false, err
+		return store.ExamAuthority{}, err
 	}
 
-	return decision.override, nil
+	return decision.authority, nil
 }
 
-// AuthorizeSittingManage rechecks the caller's manage permission and reports
-// whether the override action was used. It changes nothing.
+// AuthorizeSittingManage rechecks the caller's manage permission and returns
+// the authority a change rests on. It changes nothing.
 func (s *Service) AuthorizeSittingManage(
 	ctx context.Context,
 	inv invocation.Invocation,
 	sittingID model.ExamSittingID,
-) (access.ManagerAuthorization, error) {
-	override, err := s.authorizeSittingManage(ctx, inv, sittingID)
-	return access.ManagerAuthorization{Override: override}, err
-}
-
-func (s *Service) authorizeSittingManage(
-	ctx context.Context,
-	inv invocation.Invocation,
-	sittingID model.ExamSittingID,
-) (bool, error) {
+) (store.ExamAuthority, error) {
 	decision, err := s.authorizeSittingAction(ctx, inv, sittingID, model.ActionExamSittingManage)
-	return decision.override, err
+	return decision.authority, err
 }
 
 // AuthorizeSittingSubmissionView requires the same manager access
@@ -272,9 +261,8 @@ func (s *Service) authorizeSittingAction(
 }
 
 type authorizationDecision struct {
-	action       model.Action
+	authority    store.ExamAuthority
 	unitID       model.AcademicUnitID
-	override     bool
 	examArchived bool
 }
 
@@ -322,9 +310,8 @@ func (s *Service) authorizeManagerAction(
 	}
 
 	return authorizationDecision{
-		action:       action,
+		authority:    store.ExamAuthority{Principal: principal, Action: action},
 		unitID:       examAccess.Exam.AcademicUnitID,
-		override:     action != managerAction,
 		examArchived: examAccess.Exam.IsArchived(),
 	}, nil
 }
@@ -377,18 +364,18 @@ func (s *Service) AuthorizeSittingRelease(
 	inv invocation.Invocation,
 	examID model.ExamID,
 	sittingID model.ExamSittingID,
-) (_ access.ManagerAuthorization, _ model.AcademicUnitID, resultErr error) {
+) (_ store.ExamAuthority, _ model.AcademicUnitID, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	resource, err := s.examSittingResource(ctx, inv, examID, sittingID)
 	if err != nil {
-		return access.ManagerAuthorization{}, "", err
+		return store.ExamAuthority{}, "", err
 	}
 	decision, err := s.authorizeManagerAction(ctx, inv, examID, resource, model.TimeUTC(s.now()),
 		model.ActionSubmissionRelease)
 	if err != nil {
-		return access.ManagerAuthorization{}, "", err
+		return store.ExamAuthority{}, "", err
 	}
-	return access.ManagerAuthorization{Override: decision.override}, decision.unitID, nil
+	return decision.authority, decision.unitID, nil
 }
 
 // AuthorizeLiveEvidence authorizes a manager's live, read-only evidence read

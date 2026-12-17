@@ -97,11 +97,12 @@ var StoreErrors = apperror.StoreTable{
 		"attempt_environment_incarnation": "exam.attempt.environment_changed",
 		"attempt_environment_ended":       "exam.attempt.environment_ended",
 	},
-	NotFound:     "exam.attempt.not_found",
-	Conflict:     "exam.attempt.conflict",
-	Invalid:      "exam.attempt.invalid",
-	InvalidField: "value",
-	Unavailable:  "exam.attempt.unavailable",
+	AuthorityLost: "exam.attempt.not_found",
+	NotFound:      "exam.attempt.not_found",
+	Conflict:      "exam.attempt.conflict",
+	Invalid:       "exam.attempt.invalid",
+	InvalidField:  "value",
+	Unavailable:   "exam.attempt.unavailable",
 }
 
 // DeliveryConflictCodes presents delivery conflicts, whose constraint names

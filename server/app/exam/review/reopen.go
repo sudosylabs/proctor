@@ -63,7 +63,7 @@ func (s *Service) ReopenExamIntegrityReview(
 		return Result{}, err
 	}
 
-	override, authorization, err := s.authorizeReviewMutation(ctx, inv, command.SubmissionID)
+	authority, authorization, err := s.authorizeReviewMutation(ctx, inv, command.SubmissionID)
 	if err != nil {
 		return Result{}, err
 	}
@@ -72,7 +72,7 @@ func (s *Service) ReopenExamIntegrityReview(
 	// records only that one was given.
 	auditID, err := s.auditor.Begin(ctx, access.Mutation{
 		Invocation: inv,
-		Action:     model.ActionSubmissionReview,
+		Action:     authority.Action,
 		Resource:   model.Resource{Type: model.ResourceSubmission, ID: command.SubmissionID.String()},
 		ScopeType:  model.RoleScopeAcademicUnit,
 		ScopeID:    authorization.AcademicUnitID.String(),
@@ -88,9 +88,9 @@ func (s *Service) ReopenExamIntegrityReview(
 	}
 
 	at := model.TimeUTC(s.now())
-	input.SubmissionID, input.ReviewID, input.ActorUserID = command.SubmissionID, command.ReviewID, principal.UserID
+	input.SubmissionID, input.ReviewID = command.SubmissionID, command.ReviewID
 	input.ExpectedRevision = command.ExpectedReviewRevision
-	input.ManagerOverride, input.ChangedAt = override, at
+	input.Authority, input.ChangedAt = authority, at
 	input.AuditEventID, input.AuditAt = auditID, at
 	stored, err := s.reviews.Reopen(ctx, &input, commandIdempotency)
 	if err != nil {

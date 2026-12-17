@@ -420,8 +420,7 @@ type ExamAttemptReallow struct {
 	SittingID        model.ExamSittingID
 	AttemptID        model.ExamAttemptID
 	SuspensionID     model.AttemptSuspensionID
-	ActorUserID      model.UserID
-	ManagerOverride  bool
+	Authority        ExamAuthority
 	ExpectedRevision int64
 	PrivateReason    string
 	AuditEventID     model.AuditEventID
@@ -499,8 +498,7 @@ type ExamAttemptManualSuspension struct {
 	SittingID        model.ExamSittingID
 	AttemptID        model.ExamAttemptID
 	SuspensionID     model.AttemptSuspensionID
-	ActorUserID      model.UserID
-	ManagerOverride  bool
+	Authority        ExamAuthority
 	ExpectedRevision int64
 	PrivateReason    string
 	AuditEventID     model.AuditEventID

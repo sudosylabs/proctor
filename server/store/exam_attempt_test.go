@@ -103,7 +103,7 @@ func TestExamAttemptParticipationExpiryContractIsConditionalBoundedAndSafe(t *te
 func TestExamAttemptReallowContractIsRevisionFencedAndPrivateReasonSafe(t *testing.T) {
 	t.Parallel()
 	input := ExamAttemptReallow{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(), AttemptID: model.NewExamAttemptID(),
-		SuspensionID: model.NewAttemptSuspensionID(), ActorUserID: model.NewUserID(), ManagerOverride: true,
+		SuspensionID: model.NewAttemptSuspensionID(), Authority: ExamAuthority{Principal: model.Principal{UserID: model.NewUserID()}, Action: model.ActionExamSittingManageOverride},
 		ExpectedRevision: 7, PrivateReason: "manager verified secure continuity",
 		AuditEventID: model.NewAuditEventID(), AuditAt: model.NowUTC()}
 	result := ExamAttemptReallowResult{ExamID: input.ExamID, SittingID: input.SittingID, ClassID: model.NewClassID(),

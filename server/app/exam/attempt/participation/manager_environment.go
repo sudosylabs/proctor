@@ -69,7 +69,7 @@ func (s *Service) ReplaceExamAttemptEnvironment(
 		return ReplaceEnvironmentResult{}, err
 	}
 
-	management, err := s.sittingAccess.AuthorizeSittingManage(ctx, inv, command.SittingID)
+	authority, err := s.sittingAccess.AuthorizeSittingManage(ctx, inv, command.SittingID)
 	if err != nil {
 		return ReplaceEnvironmentResult{}, err
 	}
@@ -77,13 +77,9 @@ func (s *Service) ReplaceExamAttemptEnvironment(
 	if err != nil {
 		return ReplaceEnvironmentResult{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
-	action := model.ActionExamSittingManage
-	if management.Override {
-		action = model.ActionExamSittingManageOverride
-	}
 	auditID, err := s.auditor.Begin(ctx, access.Mutation{
 		Invocation: inv,
-		Action:     action,
+		Action:     authority.Action,
 		Resource:   model.Resource{Type: model.ResourceExamSitting, ID: command.SittingID.String()},
 		ScopeType:  model.RoleScopeClass,
 		ScopeID:    sitting.Sitting.ClassID.String(),
@@ -104,7 +100,7 @@ func (s *Service) ReplaceExamAttemptEnvironment(
 
 	stored, err := s.environmentStore.Replace(ctx, &store.AttemptEnvironmentReplacement{
 		ExamID: command.ExamID, SittingID: command.SittingID, AttemptID: command.AttemptID,
-		ActorUserID: principal.UserID, ManagerOverride: management.Override,
+		Authority:           authority,
 		ExpectedIncarnation: command.ExpectedIncarnation, AuditEventID: auditID, AuditAt: s.now(),
 	}, commandIdempotency)
 	if err != nil {

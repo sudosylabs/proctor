@@ -48,7 +48,7 @@ func TestIntegrityReviewHTTPMapsStrictDecisionAndPrivateManagerProjection(t *tes
 	require.Equal(t, int64(1), decision.ExpectedRevision, "decision=%#v", decision)
 	require.Equal(t, model.IntegrityReviewInconclusive, decision.Outcome, "decision=%#v", decision)
 	require.Equal(t, "Manager-only rationale.", decision.PrivateRationale, "decision=%#v", decision)
-	require.Equal(t, f.caller.UserID, decision.ActorUserID, "decision=%#v", decision)
+	require.Equal(t, f.caller.UserID, decision.Authority.UserID(), "decision=%#v", decision)
 	require.Equal(t, sha256.Sum256([]byte("decision-once")), f.reviewStore.commands[0].KeyDigest, "the idempotency key reached the Store")
 	attempts := f.access.Audits.Attempts()
 	require.Len(t, attempts, 1, "the decision was audited")
@@ -84,7 +84,7 @@ func TestIntegrityReviewHTTPReopenSendsTheReasonToTheStore(t *testing.T) {
 	require.Equal(t, f.review.ID, reopen.ReviewID)
 	require.Equal(t, int64(2), reopen.ExpectedRevision)
 	require.Equal(t, "The clip needs another look.", reopen.Reason)
-	require.Equal(t, f.caller.UserID, reopen.ActorUserID)
+	require.Equal(t, f.caller.UserID, reopen.Authority.UserID())
 	require.Equal(t, sha256.Sum256([]byte("reopen-once")), f.reviewStore.commands[0].KeyDigest)
 }
 

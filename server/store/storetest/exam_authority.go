@@ -92,15 +92,7 @@ func examAuthorPrincipal(
 	t.Helper()
 	now := DatabaseNow(t, ss)
 	currentUnitMember(t, ctx, ss, userID, unitID)
-	permissions := make([]string, len(actions))
-	for index, action := range actions {
-		permissions[index] = string(action)
-	}
-	role, err := SaveRole(ctx, ss, &model.Role{Name: "author-" + model.NewRoleID().String(), DisplayName: "Exam author", Permissions: permissions})
-	require.NoError(t, err)
-	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: userID, RoleID: role.ID,
-		ScopeType: model.RoleScopeAcademicUnit, ScopeID: unitID.String(), StartsAt: now.Add(-time.Minute)})
-	require.NoError(t, err)
+	grantInUnit(t, ctx, ss, userID, unitID, actions...)
 	// Suites move the store's clock ahead. A session records its start by this
 	// machine's clock, but the store decides whether it has expired.
 	session, credentials, _ := newSessionAt(userID.String(), now)
@@ -109,11 +101,30 @@ func examAuthorPrincipal(
 		session.AuthenticatedAt = now
 	}
 	session.LastActivityAt = session.AuthenticatedAt
-	session, credentials, err = SaveSession(ctx, ss, testSessionCreation(t, ctx, ss, session, credentials, 10))
+	session, credentials, err := SaveSession(ctx, ss, testSessionCreation(t, ctx, ss, session, credentials, 10))
 	require.NoError(t, err)
-	return model.Principal{UserID: userID, SessionID: session.ID, CredentialID: model.PrincipalCredentialID(credentials[0].ID),
+	return sessionPrincipal(session, credentials[0])
+}
+
+func sessionPrincipal(session *model.Session, access *model.SessionCredential) model.Principal {
+	return model.Principal{UserID: session.UserID, SessionID: session.ID, CredentialID: model.PrincipalCredentialID(access.ID),
 		CredentialType: model.CredentialSessionAccess, AuthenticationMethod: "password", AuthenticationStrength: session.AuthenticationStrength,
 		AuthenticatedAt: session.AuthenticatedAt, ClientType: session.ClientType}
+}
+
+// grantInUnit gives the user a role, held only in the unit, that allows the
+// actions.
+func grantInUnit(t *testing.T, ctx context.Context, ss store.Store, userID model.UserID, unitID model.AcademicUnitID, actions ...model.Action) {
+	t.Helper()
+	permissions := make([]string, len(actions))
+	for index, action := range actions {
+		permissions[index] = string(action)
+	}
+	role, err := SaveRole(ctx, ss, &model.Role{Name: "author-" + model.NewRoleID().String(), DisplayName: "Exam author", Permissions: permissions})
+	require.NoError(t, err)
+	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: userID, RoleID: role.ID,
+		ScopeType: model.RoleScopeAcademicUnit, ScopeID: unitID.String(), StartsAt: DatabaseNow(t, ss).Add(-time.Minute)})
+	require.NoError(t, err)
 }
 
 // currentUnitMember returns the user's current membership of the unit, and

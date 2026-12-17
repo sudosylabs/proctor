@@ -32,7 +32,7 @@ func (examAttemptReallowOutcome) outcomeDocument() {}
 
 // ReallowAttempt closes the attempt's active suspension and returns it to
 // active under command. It keeps all evidence and creates no participation or
-// credential; a retry returns the retained result after rechecking authority.
+// credential.
 func (s *SQLExamAttemptSupervisionStore) ReallowAttempt(
 	ctx context.Context,
 	input *store.ExamAttemptReallow,
@@ -41,12 +41,12 @@ func (s *SQLExamAttemptSupervisionStore) ReallowAttempt(
 	if input == nil ||
 		command == nil ||
 		command.Operation != store.ExamAttemptReallowOperation ||
-		command.UserID != input.ActorUserID ||
+		command.UserID != input.Authority.UserID() ||
 		!input.ExamID.IsValid() ||
 		!input.SittingID.IsValid() ||
 		!input.AttemptID.IsValid() ||
 		!input.SuspensionID.IsValid() ||
-		!input.ActorUserID.IsValid() ||
+		!input.Authority.IsFor(model.ActionExamSittingManage) ||
 		input.ExpectedRevision < 1 ||
 		!input.AuditEventID.IsValid() ||
 		input.AuditAt.IsZero() {
@@ -57,7 +57,9 @@ func (s *SQLExamAttemptSupervisionStore) ReallowAttempt(
 		command:      command,
 		auditEventID: input.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (examAttemptReallowOutcome, error) {
-			return reallowExamAttempt(ctx, tx, input)
+			return changeSupervisedAttempt(ctx, tx, supervisedAttempt{
+				ExamID: input.ExamID, SittingID: input.SittingID, AttemptID: input.AttemptID, Authority: input.Authority,
+			}, func() (examAttemptReallowOutcome, error) { return reallowExamAttempt(ctx, tx, input) })
 		},
 		encode: func(value examAttemptReallowOutcome) ([]byte, error) { return encodeOutcome(value) },
 		decode: func(encoded []byte) (examAttemptReallowOutcome, error) {
@@ -65,9 +67,6 @@ func (s *SQLExamAttemptSupervisionStore) ReallowAttempt(
 			return value, decodeOutcome(encoded, &value)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value examAttemptReallowOutcome, originalAuditID string) error {
-			if err := guardAttemptManagerAuthority(ctx, tx, reallowManagerScope(input), false); err != nil {
-				return err
-			}
 			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptReallowAudit(value, true, originalAuditID))
 		},
 	})
@@ -84,64 +83,55 @@ func (s *SQLExamAttemptSupervisionStore) ReallowAttempt(
 	return aggregate, nil
 }
 
-type examAttemptReallowGuard struct {
-	AttemptState    string `db:"attempt_state"`
-	SittingState    string `db:"sitting_state"`
-	CandidateUserID string `db:"candidate_user_id"`
-	ActorIsManager  bool   `db:"actor_is_manager"`
+// supervisedAttempt is a candidate's attempt and the manager who acts on it.
+type supervisedAttempt struct {
+	ExamID    model.ExamID
+	SittingID model.ExamSittingID
+	AttemptID model.ExamAttemptID
+	Authority store.ExamAuthority
 }
 
-// attemptManagerScope names the attempt a manager acts on, for the checks
-// every manager action on one attempt shares.
-type attemptManagerScope struct {
-	ExamID          model.ExamID
-	SittingID       model.ExamSittingID
-	AttemptID       model.ExamAttemptID
-	ActorUserID     model.UserID
-	ManagerOverride bool
-}
-
-func reallowManagerScope(input *store.ExamAttemptReallow) attemptManagerScope {
-	return attemptManagerScope{ExamID: input.ExamID, SittingID: input.SittingID, AttemptID: input.AttemptID,
-		ActorUserID: input.ActorUserID, ManagerOverride: input.ManagerOverride}
-}
-
-func guardAttemptManagerAuthority(
+// changeSupervisedAttempt makes one change that a manager was authorized to make
+// to a candidate's attempt. The sitting must not be closing or closed, and
+// nobody manages their own attempt.
+func changeSupervisedAttempt[T any](
 	ctx context.Context,
 	tx *sqlxTxWrapper,
-	input attemptManagerScope,
-	lock bool,
-) error {
-	var guard examAttemptReallowGuard
-	query := `SELECT a.state AS attempt_state, s.state AS sitting_state, a.candidate_user_id,
-			` + attemptExamManagerExistsSQL + ` AS actor_is_manager
-		` + attemptSittingFrom + `
+	target supervisedAttempt,
+	change func() (T, error),
+) (T, error) {
+	return changeExam(ctx, tx, target.ExamID, target.Authority, lockExamToKeep, func(*lockedExam) (T, error) {
+		if err := lockSupervisedAttempt(ctx, tx, target); err != nil {
+			var none T
+			return none, err
+		}
+		return change()
+	})
+}
+
+func lockSupervisedAttempt(ctx context.Context, tx *sqlxTxWrapper, target supervisedAttempt) error {
+	var row struct {
+		SittingState    string `db:"sitting_state"`
+		CandidateUserID string `db:"candidate_user_id"`
+	}
+	// The sitting comes first, as everywhere, and is only kept from changing:
+	// every renewal in the sitting shares it too, so acting on one attempt never
+	// holds up the others.
+	if err := tx.Get(ctx, &row, `SELECT s.state AS sitting_state, a.candidate_user_id
+		`+attemptSittingFrom+`
 		WHERE a.id = ?
 			AND a.exam_id = ?
-			AND a.exam_sitting_id = ?`
-	if lock {
-		// The sitting row is only fenced against state changes: FOR SHARE
-		// still conflicts with sitting transitions but not with the FOR SHARE
-		// that every renewal in the sitting takes, so a kick or re-allow of
-		// one attempt never queues the others' renewals. FOR NO KEY UPDATE
-		// would still conflict with that FOR SHARE.
-		query += ` FOR UPDATE OF a FOR SHARE OF s`
+			AND a.exam_sitting_id = ?
+		FOR SHARE OF s
+		FOR UPDATE OF a`, target.AttemptID.String(), target.ExamID.String(), target.SittingID.String()); err != nil {
+		return translateError("exam_attempt", target.AttemptID.String(), err)
 	}
-
-	err := tx.Get(ctx, &guard, query, input.ActorUserID.String(), input.AttemptID.String(), input.ExamID.String(), input.SittingID.String())
-	if err != nil {
-		return translateError("exam_attempt", input.AttemptID.String(), err)
+	if row.CandidateUserID == target.Authority.UserID().String() {
+		return store.NewErrNotFound("exam_attempt", target.AttemptID.String())
 	}
-	if !guard.ActorIsManager && !input.ManagerOverride {
-		return store.NewErrNotFound("exam_manager", input.ActorUserID.String())
-	}
-	if guard.CandidateUserID == input.ActorUserID.String() {
-		return store.NewErrNotFound("exam_attempt", input.AttemptID.String())
-	}
-	if guard.SittingState == string(model.ExamSittingClosing) || guard.SittingState == string(model.ExamSittingClosed) {
+	if row.SittingState == string(model.ExamSittingClosing) || row.SittingState == string(model.ExamSittingClosed) {
 		return store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
 	}
-
 	return nil
 }
 
@@ -172,10 +162,6 @@ type examAttemptReallowRow struct {
 
 func reallowExamAttempt(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamAttemptReallow) (examAttemptReallowOutcome, error) {
 	var zero examAttemptReallowOutcome
-	if err := guardAttemptManagerAuthority(ctx, tx, reallowManagerScope(input), true); err != nil {
-		return zero, err
-	}
-
 	row, err := lockExamAttemptReallowSuspension(ctx, tx, input)
 	if err != nil {
 		return zero, err
@@ -339,7 +325,7 @@ func applyExamAttemptReallow(
 	}
 
 	changedAt = model.TimeUTC(changedAt)
-	if err := suspension.Reallow(input.ActorUserID, input.PrivateReason, changedAt); err != nil {
+	if err := suspension.Reallow(input.Authority.UserID(), input.PrivateReason, changedAt); err != nil {
 		return false, fmt.Errorf("close Attempt Suspension: %w", err)
 	}
 	if err := attempt.Reallow(changedAt); err != nil {

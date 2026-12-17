@@ -68,7 +68,7 @@ func testSittingExtensionLeases(t *testing.T, ctx context.Context, ss store.Stor
 					audit.ID = model.NewAuditEventID()
 				}
 				extension := &store.ExamSittingExtension{
-					ExamID: fixture.examID, SittingID: sitting.ID, ActorUserID: fixture.manager.ID,
+					ExamID: fixture.examID, SittingID: sitting.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage),
 					ExpectedRevision: revision, ScheduledEndAt: end, DeadlineJob: job,
 					PrivateReason: "added time", ChangedAt: DatabaseNow(t, ss), AuditEventID: audit.ID, AuditAt: audit.CreatedAt,
 				}

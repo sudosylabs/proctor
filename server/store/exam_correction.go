@@ -104,22 +104,21 @@ func (s *ExamCorrectionResourceStage) RenditionConsistent() bool {
 // FileEntryID pinned by the base revision. Revision and Lease stay invisible
 // until Apply consumes the ready stage.
 type ExamCorrectionResourceStageReservation struct {
-	StageID         model.ExamCorrectionResourceStageID
-	ExamID          model.ExamID
-	SittingID       model.ExamSittingID
-	BaseRevisionID  model.ExamRevisionID
-	Target          ExamCorrectionResourceStageTarget
-	ResourceID      model.ExamResourceID
-	Entry           *model.FileEntry
-	FileEntryID     model.FileEntryID
-	Revision        *model.FileRevision
-	Lease           *model.UploadLease
-	RenditionID     model.FileRenditionID
-	ActorUserID     model.UserID
-	ManagerOverride bool
-	CreatedAt       time.Time
-	AuditEventID    model.AuditEventID
-	AuditAt         time.Time
+	StageID        model.ExamCorrectionResourceStageID
+	ExamID         model.ExamID
+	SittingID      model.ExamSittingID
+	BaseRevisionID model.ExamRevisionID
+	Target         ExamCorrectionResourceStageTarget
+	ResourceID     model.ExamResourceID
+	Entry          *model.FileEntry
+	FileEntryID    model.FileEntryID
+	Revision       *model.FileRevision
+	Lease          *model.UploadLease
+	RenditionID    model.FileRenditionID
+	Authority      ExamAuthority
+	CreatedAt      time.Time
+	AuditEventID   model.AuditEventID
+	AuditAt        time.Time
 }
 
 type ExamCorrectionResourceStageReadiness struct {
@@ -148,8 +147,7 @@ type ExamCorrectionApplication struct {
 	SittingID               model.ExamSittingID
 	CurrentRevisionID       model.ExamRevisionID
 	ExpectedSittingRevision int64
-	ActorUserID             model.UserID
-	ManagerOverride         bool
+	Authority               ExamAuthority
 	InstructionsMarkdown    *string
 	BrowserPolicy           *model.BrowserPolicy
 	Resources               []ExamCorrectionResourceManifestItem

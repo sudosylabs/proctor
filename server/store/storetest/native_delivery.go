@@ -188,7 +188,7 @@ func TestNativeDeliveryAppendStore(t *testing.T, ss store.Store, refill Delivery
 	audit := func() model.AuditEventID {
 		return saveIntegrityReviewAudit(t, ctx, ss, fixture, sub, model.ActionSubmissionReview).ID
 	}
-	decided, err := ss.ExamIntegrityReview().SaveDecision(ctx, &store.ExamIntegrityReviewDecisionMutation{SubmissionID: sub, ReviewID: model.NewSubmissionReviewID(), DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flags.Items[0].Flag.ID, ActorUserID: fixture.manager.ID, Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "The second display was reported once.", ChangedAt: model.NowUTC(), AuditEventID: audit(), AuditAt: model.NowUTC()}, examCommand(fixture.manager.ID, store.ExamIntegrityReviewDecisionOperation, "native-review-decision", "native-review-decision"))
+	decided, err := ss.ExamIntegrityReview().SaveDecision(ctx, &store.ExamIntegrityReviewDecisionMutation{SubmissionID: sub, ReviewID: model.NewSubmissionReviewID(), DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flags.Items[0].Flag.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionReview), Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "The second display was reported once.", ChangedAt: model.NowUTC(), AuditEventID: audit(), AuditAt: model.NowUTC()}, examCommand(fixture.manager.ID, store.ExamIntegrityReviewDecisionOperation, "native-review-decision", "native-review-decision"))
 	require.NoError(t, err)
 	before, err := ss.ExamIntegrityReview().Get(ctx, sub)
 	require.NoError(t, err)
@@ -215,7 +215,7 @@ func TestNativeDeliveryAppendStore(t *testing.T, ss store.Store, refill Delivery
 	settleReviewUploads(t, ctx, ss, fixture, connected.Attempt.ID)
 	settledReview, err := ss.ExamIntegrityReview().Get(ctx, sub)
 	require.NoError(t, err)
-	_, err = ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{SubmissionID: sub, ReviewID: decided.Review.ID, ExpectedRevision: settledReview.Review.Revision, ActorUserID: fixture.manager.ID, ChangedAt: model.NowUTC(), AuditEventID: audit(), AuditAt: model.NowUTC()}, examCommand(fixture.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "native-review-finalize", "native-review-finalize"))
+	_, err = ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{SubmissionID: sub, ReviewID: decided.Review.ID, ExpectedRevision: settledReview.Review.Revision, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionReview), ChangedAt: model.NowUTC(), AuditEventID: audit(), AuditAt: model.NowUTC()}, examCommand(fixture.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "native-review-finalize", "native-review-finalize"))
 	require.NoError(t, err)
 
 }

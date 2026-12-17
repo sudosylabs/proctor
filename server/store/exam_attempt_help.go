@@ -54,15 +54,14 @@ func (r *ExamAttemptHelpRequestResult) ConsistentWith(attemptID model.ExamAttemp
 // ExamAttemptHelpAnswer is a manager acknowledging or disregarding a waiting
 // request. AuditEventID is an attempt the store completes.
 type ExamAttemptHelpAnswer struct {
-	ExamID          model.ExamID
-	SittingID       model.ExamSittingID
-	AttemptID       model.ExamAttemptID
-	RequestID       model.HelpRequestID
-	State           model.HelpRequestState
-	ActorUserID     model.UserID
-	ManagerOverride bool
-	AuditEventID    model.AuditEventID
-	AuditAt         time.Time
+	ExamID       model.ExamID
+	SittingID    model.ExamSittingID
+	AttemptID    model.ExamAttemptID
+	RequestID    model.HelpRequestID
+	State        model.HelpRequestState
+	Authority    ExamAuthority
+	AuditEventID model.AuditEventID
+	AuditAt      time.Time
 }
 
 // ExamAttemptHelpAnswerResult is a committed or replayed answer.
@@ -81,7 +80,7 @@ func (r *ExamAttemptHelpAnswerResult) ConsistentWith(input *ExamAttemptHelpAnswe
 	return r != nil && input != nil &&
 		r.ExamID == input.ExamID && r.SittingID == input.SittingID && r.ClassID.IsValid() && r.CandidateUserID.IsValid() &&
 		r.Request.ID == input.RequestID && r.Request.AttemptID == input.AttemptID &&
-		r.Request.State == input.State && r.Request.AnsweredByUserID == input.ActorUserID &&
+		r.Request.State == input.State && r.Request.AnsweredByUserID == input.Authority.UserID() &&
 		r.Request.Validate() == nil
 }
 

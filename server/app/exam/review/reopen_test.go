@@ -33,7 +33,7 @@ func TestReopenReturnsAFinalizedReviewToDraft(t *testing.T) {
 	require.Equal(t, []string{"success"}, f.decisions(model.ActionSubmissionReview), "reopening is a review decision")
 	require.Empty(t, f.decisions(model.ActionSubmissionRelease))
 	require.Equal(t, "The clip needs another look.", f.persistence.reopen.Reason, "the reason is trimmed")
-	require.Equal(t, f.userID, f.persistence.reopen.ActorUserID)
+	require.Equal(t, f.userID, f.persistence.reopen.Authority.UserID())
 	require.Equal(t, store.ExamIntegrityReviewReopenOperation, f.persistence.idempotency.Operation)
 	// Contract: reopening tells managers the Review changed, then
 	// invalidates the Sitting board.

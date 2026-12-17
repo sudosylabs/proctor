@@ -286,7 +286,6 @@ var applicationErrorMappings = map[string]applicationErrorMapping{
 	"exam.sitting.deadline_reached":                               {status: http.StatusConflict},
 	"exam.sitting.extension_not_later":                            {status: http.StatusConflict},
 	"exam.sitting.invalid":                                        {status: http.StatusBadRequest},
-	"exam.sitting.no_changes":                                     {status: http.StatusConflict},
 	"exam.sitting.not_found":                                      {status: http.StatusNotFound},
 	"exam.sitting.revision_conflict":                              {status: http.StatusConflict},
 	"exam.sitting.schedule_not_future":                            {status: http.StatusConflict},

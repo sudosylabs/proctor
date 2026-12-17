@@ -345,7 +345,7 @@ func (s *correctionLedger) ReserveResourceStage(_ context.Context, input *store.
 		ID: input.StageID, ExamID: input.ExamID, SittingID: input.SittingID, BaseRevisionID: input.BaseRevisionID,
 		Target: input.Target, ResourceID: input.ResourceID, FileEntryID: input.FileEntryID,
 		FileRevisionID: input.Revision.ID, UploadLeaseID: input.Lease.ID, RenditionID: input.RenditionID,
-		CreatedByUserID: input.ActorUserID, State: store.ExamCorrectionResourceStagePending,
+		CreatedByUserID: input.Authority.UserID(), State: store.ExamCorrectionResourceStagePending,
 		CreatedAt: input.CreatedAt, ExpiresAt: input.CreatedAt.Add(time.Hour),
 	}
 	if s.stages == nil {

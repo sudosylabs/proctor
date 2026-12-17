@@ -33,12 +33,12 @@ type reviewFinalizationDelivery struct {
 	attemptEvidenceInventory model.AttemptEvidenceInventory
 }
 
-func finalizeReview(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamIntegrityReviewFinalize) (examIntegrityReviewOutcome, error) {
-	auth, err := lockReviewScope(ctx, tx, input.SubmissionID, input.ActorUserID, input.ManagerOverride)
-	if err != nil {
-		return examIntegrityReviewOutcome{}, err
-	}
-
+func finalizeReview(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	input *store.ExamIntegrityReviewFinalize,
+	auth *store.ExamIntegrityReviewAuthorization,
+) (examIntegrityReviewOutcome, error) {
 	review, err := loadReviewForMutation(ctx, tx, input.SubmissionID)
 	if err != nil {
 		return examIntegrityReviewOutcome{}, err
@@ -88,7 +88,7 @@ func finalizeReview(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamInt
 	}
 	if err = review.Finalize(
 		input.ExpectedRevision,
-		input.ActorUserID,
+		input.Authority.UserID(),
 		len(inventory.flags),
 		len(inventory.evidence),
 		len(inventory.discrepancies),

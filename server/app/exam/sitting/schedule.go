@@ -135,7 +135,7 @@ func (s *Service) ScheduleExamSitting(
 	}
 	auditID, err := s.auditor.Begin(ctx, access.Mutation{
 		Invocation: inv,
-		Action:     authorization.action,
+		Action:     authorization.authority.Action,
 		Resource:   model.Resource{Type: model.ResourceExam, ID: command.ExamID.String()},
 		ScopeType:  model.RoleScopeAcademicUnit,
 		ScopeID:    authorization.unitID.String(),
@@ -149,14 +149,13 @@ func (s *Service) ScheduleExamSitting(
 	result, err := s.sittings.Schedule(
 		ctx,
 		&store.ExamSittingSchedule{
-			Sitting:         sitting,
-			OpenJob:         openJob,
-			DeadlineJob:     deadlineJob,
-			ActorUserID:     principal.UserID,
-			ManagerOverride: authorization.override,
-			AuditEventID:    auditID,
-			AuditAt:         at,
-			Mail:            fanout,
+			Sitting:      sitting,
+			OpenJob:      openJob,
+			DeadlineJob:  deadlineJob,
+			Authority:    authorization.authority,
+			AuditEventID: auditID,
+			AuditAt:      at,
+			Mail:         fanout,
 		},
 		commandIdempotency,
 	)
@@ -177,7 +176,8 @@ func (s *Service) ScheduleExamSitting(
 
 // UpdateExamSittingSchedule idempotently changes the exam revision, class,
 // start or end, fenced by ExpectedRevision. A nil field is left unchanged, but
-// at least one must be set.
+// at least one must be set. Submitting the schedule the sitting already has
+// succeeds and changes nothing.
 func (s *Service) UpdateExamSittingSchedule(
 	ctx context.Context,
 	inv invocation.Invocation,
@@ -262,14 +262,6 @@ func (s *Service) UpdateExamSittingSchedule(
 	}
 
 	mailNeeded := snapshot.Sitting.ScheduleDiffers(revisionID, classID, startAt, endAt)
-	noChanges := !mailNeeded && joinWindow.Equal(snapshot.Sitting.JoinWindow)
-	if noChanges &&
-		snapshot.Sitting.Revision == command.ExpectedRevision &&
-		snapshot.Sitting.State == model.ExamSittingScheduled &&
-		!authorization.examArchived {
-		return store.ExamSittingSnapshot{}, apperror.New("exam.sitting.no_changes")
-	}
-
 	openJob, deadlineJob, err := s.jobs.BoundaryJobs(command.SittingID, command.ExpectedRevision+1, startAt, endAt)
 	if err != nil || openJob == nil || deadlineJob == nil {
 		return store.ExamSittingSnapshot{}, jobFactoryUnavailable("construct Exam Sitting boundary Jobs", err)
@@ -306,7 +298,7 @@ func (s *Service) UpdateExamSittingSchedule(
 	}
 	auditID, err := s.auditor.Begin(ctx, access.Mutation{
 		Invocation: inv,
-		Action:     authorization.action,
+		Action:     authorization.authority.Action,
 		Resource:   resource,
 		ScopeType:  model.RoleScopeAcademicUnit,
 		ScopeID:    authorization.unitID.String(),
@@ -320,8 +312,7 @@ func (s *Service) UpdateExamSittingSchedule(
 	result, err := s.sittings.UpdateSchedule(ctx, &store.ExamSittingScheduleUpdate{
 		ExamID:           command.ExamID,
 		SittingID:        command.SittingID,
-		ActorUserID:      inv.Principal().UserID,
-		ManagerOverride:  authorization.override,
+		Authority:        authorization.authority,
 		ExpectedRevision: command.ExpectedRevision,
 		ExamRevisionID:   revisionID,
 		ClassID:          classID,
@@ -340,7 +331,8 @@ func (s *Service) UpdateExamSittingSchedule(
 
 	value := *result.Value
 
-	if !result.Replayed {
+	changed := value.Sitting.Revision != command.ExpectedRevision
+	if changed && !result.Replayed {
 		if effectErr := s.publishScheduleUpdated(ctx, value.Sitting, at); effectErr != nil {
 			s.publisher.Report(ctx, "exam_sitting_schedule_updated", effectErr)
 		}

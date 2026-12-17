@@ -179,7 +179,7 @@ func TestExamSubmissionDomainEvents(t *testing.T, ss store.Store, count DomainEv
 		fixture := newExamAttemptFixture(t, ctx, ss)
 		connected, _ := connectFocusLossFixture(t, ctx, ss, fixture, "domain-event-manager-connect")
 		request := store.ExamSubmissionManagerEndRequest{ExamID: fixture.examID, SittingID: fixture.sitting.ID,
-			AttemptID: connected.Attempt.ID, ActorUserID: fixture.manager.ID,
+			AttemptID: connected.Attempt.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage),
 			ExpectedAttemptRevision: connected.Attempt.Revision, PrivateReason: "end the Attempt for the domain event"}
 		end := func(t *testing.T, auditID model.AuditEventID, command *store.CommandIdempotency) (*store.ExamSubmissionManagerEnd, *store.ExamSubmissionManagerEndResult, error) {
 			t.Helper()
@@ -224,7 +224,7 @@ func TestExamSubmissionDomainEvents(t *testing.T, ss store.Store, count DomainEv
 		connected, _ := connectFocusLossFixture(t, ctx, ss, fixture, "domain-event-automatic-connect")
 		closeAt := model.NowUTC()
 		closing, err := ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
-			SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: fixture.sitting.Revision,
+			SittingID: fixture.sitting.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: fixture.sitting.Revision,
 			FinalizeJob:   newExamSittingFinalizeJob(t, fixture.sitting.ID, fixture.sitting.Revision+1, closeAt),
 			PrivateReason: "seal the remaining Attempt", ChangedAt: closeAt,
 			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID,

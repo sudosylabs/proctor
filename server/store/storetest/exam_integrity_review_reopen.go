@@ -34,14 +34,14 @@ func TestExamIntegrityReviewReopen(t *testing.T, ss store.Store) {
 
 	decided, err := reviews.SaveDecision(ctx, &store.ExamIntegrityReviewDecisionMutation{
 		SubmissionID: submissionID, ReviewID: reviewID, DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flagged.Flag.ID,
-		ActorUserID: fixture.manager.ID, Outcome: model.IntegrityReviewConfirmed, PrivateRationale: "the evidence agrees",
+		Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionReview), Outcome: model.IntegrityReviewConfirmed, PrivateRationale: "the evidence agrees",
 		ChangedAt: DatabaseNow(t, ss), AuditEventID: audit(model.ActionSubmissionReview), AuditAt: DatabaseNow(t, ss),
 	}, examCommand(fixture.manager.ID, store.ExamIntegrityReviewDecisionOperation, "reopen-decision", "reopen-decision"))
 	require.NoError(t, err)
 	finalize := func(revision int64, key string) *store.ExamIntegrityReviewMutationResult {
 		t.Helper()
 		finalized, finalizeErr := reviews.Finalize(ctx, &store.ExamIntegrityReviewFinalize{
-			SubmissionID: submissionID, ReviewID: reviewID, ActorUserID: fixture.manager.ID, ExpectedRevision: revision,
+			SubmissionID: submissionID, ReviewID: reviewID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionReview), ExpectedRevision: revision,
 			ChangedAt: DatabaseNow(t, ss), AuditEventID: audit(model.ActionSubmissionReview), AuditAt: DatabaseNow(t, ss),
 		}, examCommand(fixture.manager.ID, store.ExamIntegrityReviewFinalizeOperation, key, key))
 		require.NoError(t, finalizeErr)
@@ -51,7 +51,7 @@ func TestExamIntegrityReviewReopen(t *testing.T, ss store.Store) {
 	reopen := func(revision int64, key, reason string) (*store.ExamIntegrityReviewMutationResult, error) {
 		lastReopenAudit = audit(model.ActionSubmissionReview)
 		return reviews.Reopen(ctx, &store.ExamIntegrityReviewReopen{
-			SubmissionID: submissionID, ReviewID: reviewID, ActorUserID: fixture.manager.ID, ExpectedRevision: revision,
+			SubmissionID: submissionID, ReviewID: reviewID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionReview), ExpectedRevision: revision,
 			Reason: reason, ChangedAt: DatabaseNow(t, ss),
 			AuditEventID: lastReopenAudit, AuditAt: DatabaseNow(t, ss),
 		}, examCommand(fixture.manager.ID, store.ExamIntegrityReviewReopenOperation, key, key))
@@ -94,12 +94,12 @@ func TestExamIntegrityReviewReopen(t *testing.T, ss store.Store) {
 	require.Equal(t, latestReason, snapshot.LatestReopeningReason, "the snapshot reflects the newest reopening")
 	refinalized = finalize(reopenedAgain.Review.Revision, "reopen-refinalize-again")
 
-	preparation, err := reviews.PrepareRelease(ctx, &store.ExamIntegrityReviewReleasePrepare{
+	preparation, err := reviews.PrepareRelease(ctx, &store.ExamIntegrityReviewReleasePrepare{Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionRelease),
 		SubmissionID: submissionID, ReviewID: reviewID, ExpectedRevision: refinalized.Review.Revision,
 	})
 	require.NoError(t, err)
 	release := &store.ExamIntegrityReviewRelease{
-		SubmissionID: submissionID, ReviewID: reviewID, ActorUserID: fixture.manager.ID,
+		SubmissionID: submissionID, ReviewID: reviewID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionRelease),
 		ExpectedRevision: refinalized.Review.Revision, ChangedAt: preparation.ReleaseAt,
 		AuditEventID: audit(model.ActionSubmissionRelease), AuditAt: preparation.ReleaseAt,
 	}

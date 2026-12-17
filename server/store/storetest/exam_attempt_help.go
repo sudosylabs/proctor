@@ -49,15 +49,15 @@ func requestHelp(ctx context.Context, ss store.Store, fixture examAttemptFixture
 	}, examCommand(fixture.candidate.ID, store.ExamAttemptHelpRequestOperation, key, key))
 }
 
-func answerHelp(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture, actor model.UserID,
+func answerHelp(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture, authority store.ExamAuthority,
 	attemptID model.ExamAttemptID, requestID model.HelpRequestID, state model.HelpRequestState, key string,
 ) (*store.ExamAttemptHelpAnswerResult, *store.ExamAttemptHelpAnswer, error) {
 	t.Helper()
 	input := &store.ExamAttemptHelpAnswer{ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: attemptID,
-		RequestID: requestID, State: state, ActorUserID: actor,
+		RequestID: requestID, State: state, Authority: authority,
 		AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	result, err := ss.ExamAttemptSupervision().AnswerHelpRequest(ctx, input,
-		examCommand(actor, store.ExamAttemptHelpAnswerOperation, key, key))
+		examCommand(authority.UserID(), store.ExamAttemptHelpAnswerOperation, key, key))
 	return result, input, err
 }
 
@@ -76,6 +76,8 @@ func TestExamAttemptHelpStore(t *testing.T, ss store.Store) {
 	})
 
 	fixture := newExamAttemptFixtureWithHelp(t, ctx, ss, model.HelpPolicy{Enabled: true, Requests: 2})
+	manage := examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage)
+	self := supervisingCandidate(t, ctx, ss, fixture)
 	connected, proof := connectHelpCandidate(t, ctx, ss, fixture)
 	attemptID := connected.Attempt.ID
 
@@ -136,20 +138,20 @@ func TestExamAttemptHelpStore(t *testing.T, ss store.Store) {
 	require.Contains(t, managers, fixture.manager.ID)
 	require.NotContains(t, managers, fixture.candidate.ID)
 
-	// The candidate can't answer their own request, even as a manager of
-	// another exam would.
-	_, _, err = answerHelp(t, ctx, ss, fixture, fixture.candidate.ID, attemptID, first.Request.ID, model.HelpRequestAcknowledged, "help-self")
+	// The candidate can't answer their own request, whatever else they may
+	// supervise.
+	_, _, err = answerHelp(t, ctx, ss, fixture, self, attemptID, first.Request.ID, model.HelpRequestAcknowledged, "help-self")
 	require.True(t, store.IsNotFound(err), "self answer error=%v", err)
-	_, _, err = answerHelp(t, ctx, ss, fixture, fixture.manager.ID, attemptID, model.NewHelpRequestID(), model.HelpRequestAcknowledged, "help-unknown")
+	_, _, err = answerHelp(t, ctx, ss, fixture, manage, attemptID, model.NewHelpRequestID(), model.HelpRequestAcknowledged, "help-unknown")
 	require.True(t, store.IsNotFound(err), "unknown request error=%v", err)
 
-	acknowledged, input, err := answerHelp(t, ctx, ss, fixture, fixture.manager.ID, attemptID, first.Request.ID, model.HelpRequestAcknowledged, "help-ack")
+	acknowledged, input, err := answerHelp(t, ctx, ss, fixture, manage, attemptID, first.Request.ID, model.HelpRequestAcknowledged, "help-ack")
 	require.NoError(t, err)
 	require.True(t, acknowledged.ConsistentWith(input))
 	require.False(t, acknowledged.Replayed)
 	require.True(t, acknowledged.Request.AnsweredAt.Valid)
 	requireSuccessfulAudit(t, ctx, ss, input.AuditEventID)
-	replayedAnswer, replayInput, err := answerHelp(t, ctx, ss, fixture, fixture.manager.ID, attemptID, first.Request.ID, model.HelpRequestAcknowledged, "help-ack")
+	replayedAnswer, replayInput, err := answerHelp(t, ctx, ss, fixture, manage, attemptID, first.Request.ID, model.HelpRequestAcknowledged, "help-ack")
 	require.NoError(t, err)
 	require.True(t, replayedAnswer.Replayed)
 	require.Equal(t, acknowledged.Request.AnsweredAt, replayedAnswer.Request.AnsweredAt)
@@ -158,7 +160,7 @@ func TestExamAttemptHelpStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.Equal(t, opened.NotificationID, answered.NotificationID)
 	require.Len(t, answered.Changed, 1, "an answered request waits no longer")
-	_, _, err = answerHelp(t, ctx, ss, fixture, fixture.manager.ID, attemptID, first.Request.ID, model.HelpRequestDisregarded, "help-second-answer")
+	_, _, err = answerHelp(t, ctx, ss, fixture, manage, attemptID, first.Request.ID, model.HelpRequestDisregarded, "help-second-answer")
 	requireConflictConstraint(t, err, "help_request_state")
 
 	presentation, err := ss.ExamAttemptView().GetCandidatePresentation(ctx, connectionProof(proof))
@@ -187,7 +189,7 @@ func TestExamAttemptHelpStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.Equal(t, projected.NotificationID, late.NotificationID)
 	require.Empty(t, late.Changed, "a repeated or earlier recount leaves the open request and read marker intact")
-	_, _, err = answerHelp(t, ctx, ss, fixture, fixture.manager.ID, attemptID, second.Request.ID, model.HelpRequestDisregarded, "help-disregard")
+	_, _, err = answerHelp(t, ctx, ss, fixture, manage, attemptID, second.Request.ID, model.HelpRequestDisregarded, "help-disregard")
 	require.NoError(t, err)
 	resolved, err := ss.Notification().ReconcileSittingAttention(ctx, projection)
 	require.NoError(t, err)
@@ -241,13 +243,14 @@ func TestExamAttemptHelpSurvivesSuspension(t *testing.T, ss store.Store) {
 	t.Helper()
 	ctx := context.Background()
 	fixture := newExamAttemptFixtureWithHelp(t, ctx, ss, model.HelpPolicy{Enabled: true, Requests: 3})
+	manage := examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage)
 	connected, proof := connectHelpCandidate(t, ctx, ss, fixture)
 	waiting, err := requestHelp(ctx, ss, fixture, proof, "help-before-kick")
 	require.NoError(t, err)
 
 	_, err = ss.ExamAttemptSupervision().SuspendAttempt(ctx, &store.ExamAttemptManualSuspension{ExamID: fixture.examID,
 		SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID, SuspensionID: model.NewAttemptSuspensionID(),
-		ActorUserID: fixture.manager.ID, ExpectedRevision: connected.Attempt.Revision, PrivateReason: "left the room",
+		Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: connected.Attempt.Revision, PrivateReason: "left the room",
 		AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()},
 		examCommand(fixture.manager.ID, store.ExamAttemptSuspendOperation, "help-kick", "help-kick"))
 	require.NoError(t, err)
@@ -258,7 +261,7 @@ func TestExamAttemptHelpSurvivesSuspension(t *testing.T, ss store.Store) {
 	_, err = requestHelp(ctx, ss, fixture, proof, "help-after-kick")
 	require.Error(t, err, "the kicked participation can't ask again")
 
-	_, _, err = answerHelp(t, ctx, ss, fixture, fixture.manager.ID, connected.Attempt.ID, waiting.Request.ID, model.HelpRequestAcknowledged, "help-ack-suspended")
+	_, _, err = answerHelp(t, ctx, ss, fixture, manage, connected.Attempt.ID, waiting.Request.ID, model.HelpRequestAcknowledged, "help-ack-suspended")
 	require.NoError(t, err)
 }
 
@@ -268,13 +271,14 @@ func TestExamAttemptHelpClosesWithTheAttempt(t *testing.T, ss store.Store) {
 	t.Helper()
 	ctx := context.Background()
 	fixture := newExamAttemptFixtureWithHelp(t, ctx, ss, model.HelpPolicy{Enabled: true, Requests: 3})
+	manage := examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage)
 	connected, proof := connectHelpCandidate(t, ctx, ss, fixture)
 	waiting, err := requestHelp(ctx, ss, fixture, proof, "help-before-end")
 	require.NoError(t, err)
 
 	submissions := ss.ExamSubmission()
 	request := store.ExamSubmissionManagerEndRequest{ExamID: fixture.examID, SittingID: fixture.sitting.ID,
-		AttemptID: connected.Attempt.ID, ActorUserID: fixture.manager.ID,
+		AttemptID: connected.Attempt.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage),
 		ExpectedAttemptRevision: connected.Attempt.Revision, PrivateReason: "time is up"}
 	preparation, err := submissions.PrepareManagerEnd(ctx, request)
 	require.NoError(t, err)
@@ -286,7 +290,7 @@ func TestExamAttemptHelpClosesWithTheAttempt(t *testing.T, ss store.Store) {
 		examCommand(fixture.manager.ID, store.ExamSubmissionManagerEndOperation, "help-end", "help-end"))
 	require.NoError(t, err)
 
-	_, _, err = answerHelp(t, ctx, ss, fixture, fixture.manager.ID, connected.Attempt.ID, waiting.Request.ID, model.HelpRequestAcknowledged, "help-ack-ended")
+	_, _, err = answerHelp(t, ctx, ss, fixture, manage, connected.Attempt.ID, waiting.Request.ID, model.HelpRequestAcknowledged, "help-ack-ended")
 	var conflict *store.ErrConflict
 	require.ErrorAs(t, err, &conflict)
 	require.Equal(t, "exam_attempt_state", conflict.Constraint)

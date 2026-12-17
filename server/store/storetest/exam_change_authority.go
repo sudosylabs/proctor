@@ -230,6 +230,222 @@ func (f managedExam) changes(t *testing.T, ctx context.Context, ss store.Store) 
 	}
 }
 
+// TestExamSupervisionSeesAManagerRemovedWhileTheyWaited verifies the same of
+// running an exam's sittings and judging its submissions.
+func TestExamSupervisionSeesAManagerRemovedWhileTheyWaited(t *testing.T, ss store.Store, removed ExamAuthoritySQLProbe) {
+	ctx := context.Background()
+	f, connected, flagged, sealed, _ := newIntegrityReviewFixture(t, ctx, ss, "supervised")
+	exam, err := ss.ExamAuthoring().Resolve(ctx, f.examID)
+	require.NoError(t, err)
+	owner := f.manager
+	f.manager = saveUser(t, ctx, ss)
+	currentUnitMember(t, ctx, ss, f.manager.ID, f.unitID)
+	add := newExamManagerMutation(t, ctx, ss, f.examID, owner.ID, f.manager.ID, exam.Revision, false)
+	add.Notices = examManagerMailNotices(t, DatabaseNow(t, ss), examManagerMailRecipient{f.manager.ID, model.MailTemplateExamManagerAdded})
+	_, err = ss.ExamAuthoring().AddManager(ctx, add, examCommand(owner.ID, "exam.manager.add", "supervised-add", "supervised-add"))
+	require.NoError(t, err)
+
+	for name, change := range supervisionChanges(t, ctx, ss, f, connected, sealed.Receipt.SubmissionID, flagged.Flag.ID) {
+		t.Run(name, func(t *testing.T) {
+			requireCommandAuthorityRefused(t, removed(t, f.examID, f.manager.ID, change))
+		})
+	}
+	after, err := ss.ExamSitting().Get(ctx, f.examID, f.sitting.ID)
+	require.NoError(t, err)
+	require.Equal(t, f.sitting.Revision, after.Sitting.Revision)
+}
+
+// supervisionChanges is every change the fixture's manager can ask for while an
+// exam runs and after it. The candidate has submitted, so most would then be
+// refused for that; whether their manager still may ask comes first.
+func supervisionChanges(
+	t *testing.T, ctx context.Context, ss store.Store,
+	f examAttemptFixture, connected *store.ExamAttemptConnectResult, submissionID model.SubmissionID, flagID model.IntegrityFlagID,
+) map[string]func() error {
+	t.Helper()
+	at := DatabaseNow(t, ss)
+	attemptID := connected.Attempt.ID
+	authority := func(action model.Action) store.ExamAuthority {
+		return examAuthority(t, ctx, ss, f.examID, f.manager.ID, action)
+	}
+	manage, review := authority(model.ActionExamSittingManage), authority(model.ActionSubmissionReview)
+	command := func(operation string) *store.CommandIdempotency {
+		return examCommand(f.manager.ID, operation, "waited", "waited")
+	}
+	audit := func() model.AuditEventID {
+		return saveExamSittingAudit(t, ctx, ss, f.manager.ID, f.examID, f.unitID).ID
+	}
+	const reason = "the manager was removed meanwhile"
+	next := f.sitting.Revision + 1
+
+	start, end := at.Add(time.Minute), at.Add(time.Hour)
+	planned, err := model.NewExamSitting(model.NewExamSittingID(), f.examID, f.revisionID, f.class.ID, start, end, model.ExamSittingJoinWindow{}, at)
+	require.NoError(t, err)
+	openJob, deadlineJob := newExamSittingLifecycleJobs(t, planned.ID, 1, start, end)
+	schedule := &store.ExamSittingSchedule{Sitting: planned, OpenJob: openJob, DeadlineJob: deadlineJob,
+		Authority: authority(model.ActionExamSittingCreate), AuditEventID: audit(), AuditAt: at,
+		Mail: newExamSittingMailFanout(t, f.manager.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)}
+	openJob, deadlineJob = newExamSittingLifecycleJobs(t, f.sitting.ID, next, start, end)
+	reschedule := &store.ExamSittingScheduleUpdate{ExamID: f.examID, SittingID: f.sitting.ID, Authority: manage,
+		ExpectedRevision: f.sitting.Revision, ExamRevisionID: f.revisionID, ClassID: f.class.ID, ScheduledStartAt: start, ScheduledEndAt: end,
+		OpenJob: openJob, DeadlineJob: deadlineJob, AuditEventID: audit(), AuditAt: at,
+		Mail: newExamSittingMailFanout(t, f.manager.ID, store.ExamSittingMailRescheduled, model.MailTemplateExamSittingRescheduled)}
+	cancel := &store.ExamSittingCancellation{ExamID: f.examID, SittingID: f.sitting.ID, Authority: manage,
+		ExpectedRevision: f.sitting.Revision, PrivateReason: reason, AuditEventID: audit(), AuditAt: at,
+		Mail: newExamSittingMailFanout(t, f.manager.ID, store.ExamSittingMailCanceled, model.MailTemplateExamSittingCanceled)}
+	transition := func(finalize *model.Job) *store.ExamSittingManagerTransition {
+		return &store.ExamSittingManagerTransition{ExamID: f.examID, SittingID: f.sitting.ID, Authority: manage,
+			ExpectedRevision: f.sitting.Revision, PrivateReason: reason, ChangedAt: at, FinalizeJob: finalize, AuditEventID: audit(), AuditAt: at}
+	}
+	pause, resume := transition(nil), transition(nil)
+	earlyClose := transition(newExamSittingFinalizeJob(t, f.sitting.ID, next, at))
+	extendedEnd := f.sitting.ScheduledEndAt.Add(time.Hour)
+	_, extendedDeadline := newExamSittingLifecycleJobs(t, f.sitting.ID, next, f.sitting.ScheduledStartAt, extendedEnd)
+	extend := &store.ExamSittingExtension{ExamID: f.examID, SittingID: f.sitting.ID, Authority: manage,
+		ExpectedRevision: f.sitting.Revision, ScheduledEndAt: extendedEnd, DeadlineJob: extendedDeadline,
+		PrivateReason: reason, ChangedAt: at, AuditEventID: audit(), AuditAt: at}
+
+	instructions := "Read the corrected instructions."
+	correct := &store.ExamCorrectionApplication{RevisionID: model.NewExamRevisionID(), ExamID: f.examID, SittingID: f.sitting.ID,
+		CurrentRevisionID: f.revisionID, ExpectedSittingRevision: f.sitting.Revision, Authority: manage,
+		InstructionsMarkdown: &instructions, Resources: []store.ExamCorrectionResourceManifestItem{},
+		AffectedCapabilities: []model.CandidateCapability{}, CandidateSummary: "Updated instructions.", PrivateReason: reason,
+		AppliedAt: at, AuditEventID: audit(), AuditAt: at}
+	entry, err := model.NewFileEntryForPurpose(model.NewFileEntryID(), model.FilePurposeExamResource, model.FileIndexingNone, at)
+	require.NoError(t, err)
+	revision, err := model.NewFileRevision(model.NewFileRevisionID(), entry.ID, model.FileAvailabilityPending, model.FileIndexingNotRequired, at)
+	require.NoError(t, err)
+	lease, err := model.NewUploadLease(model.NewUploadLeaseID(), revision.ID, f.manager.ID, at, at.Add(model.UploadLeaseMaximumLifetime))
+	require.NoError(t, err)
+	stage := &store.ExamCorrectionResourceStageReservation{StageID: model.NewExamCorrectionResourceStageID(), ExamID: f.examID, SittingID: f.sitting.ID,
+		BaseRevisionID: f.revisionID, Target: store.ExamCorrectionResourceAddition, ResourceID: model.NewExamResourceID(), Entry: entry,
+		FileEntryID: entry.ID, Revision: revision, Lease: lease, RenditionID: model.NewFileRenditionID(), Authority: manage, CreatedAt: at,
+		AuditEventID: audit(), AuditAt: at}
+
+	suspend := &store.ExamAttemptManualSuspension{ExamID: f.examID, SittingID: f.sitting.ID, AttemptID: attemptID,
+		SuspensionID: model.NewAttemptSuspensionID(), Authority: manage, ExpectedRevision: 1, PrivateReason: reason, AuditEventID: audit(), AuditAt: at}
+	reallow := &store.ExamAttemptReallow{ExamID: f.examID, SittingID: f.sitting.ID, AttemptID: attemptID,
+		SuspensionID: model.NewAttemptSuspensionID(), Authority: manage, ExpectedRevision: 1, PrivateReason: reason, AuditEventID: audit(), AuditAt: at}
+	help := &store.ExamAttemptHelpAnswer{ExamID: f.examID, SittingID: f.sitting.ID, AttemptID: attemptID, RequestID: model.NewHelpRequestID(),
+		State: model.HelpRequestAcknowledged, Authority: manage, AuditEventID: audit(), AuditAt: at}
+	replace := &store.AttemptEnvironmentReplacement{ExamID: f.examID, SittingID: f.sitting.ID, AttemptID: attemptID, Authority: manage,
+		AuditEventID: audit(), AuditAt: at}
+	clip := screenClipRequest(t, ctx, ss, f, attemptID)
+	endRequest := store.ExamSubmissionManagerEndRequest{ExamID: f.examID, SittingID: f.sitting.ID, AttemptID: attemptID, Authority: manage,
+		ExpectedAttemptRevision: 1, PrivateReason: reason}
+	ending := &store.ExamSubmissionManagerEnd{Request: endRequest, SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(),
+		Target: store.ExamSubmissionAutomaticSealTarget{AttemptID: attemptID, ExamID: f.examID, SittingID: f.sitting.ID, ClassID: f.class.ID,
+			AcademicUnitID: f.unitID, CandidateUserID: f.candidate.ID, WorkspaceID: connected.Workspace.ID, CurrentRevisionID: f.revisionID,
+			ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, ConnectionID: connected.Connection.ID},
+		AuditEventID: audit(), AuditAt: at}
+	attachManagerEndedSubmissionReceipt(t, f.candidate, ending)
+
+	reviewID := model.NewSubmissionReviewID()
+	decide := &store.ExamIntegrityReviewDecisionMutation{SubmissionID: submissionID, ReviewID: reviewID, DecisionID: model.NewIntegrityReviewDecisionID(),
+		FlagID: flagID, Authority: review, Outcome: model.IntegrityReviewInconclusive, PrivateRationale: reason, ChangedAt: at, AuditEventID: audit(), AuditAt: at}
+	draft := &store.ExamIntegrityReviewDraftMutation{SubmissionID: submissionID, ReviewID: reviewID, Authority: review, ManagerNotes: reason,
+		ChangedAt: at, AuditEventID: audit(), AuditAt: at}
+	finalize := &store.ExamIntegrityReviewFinalize{SubmissionID: submissionID, ReviewID: reviewID, Authority: review, ExpectedRevision: 1,
+		ChangedAt: at, AuditEventID: audit(), AuditAt: at}
+	reopen := &store.ExamIntegrityReviewReopen{SubmissionID: submissionID, ReviewID: reviewID, Authority: review, ExpectedRevision: 1,
+		Reason: reason, ChangedAt: at, AuditEventID: audit(), AuditAt: at}
+	release := &store.ExamIntegrityReviewRelease{SubmissionID: submissionID, ReviewID: reviewID, Authority: authority(model.ActionSubmissionRelease),
+		ExpectedRevision: 1, ChangedAt: at, AuditEventID: audit(), AuditAt: at}
+	attachResultReleaseMail(t, f.candidate, release)
+	prepareRelease := &store.ExamIntegrityReviewReleasePrepare{Authority: release.Authority, SubmissionID: submissionID, ReviewID: reviewID, ExpectedRevision: 1}
+
+	return map[string]func() error{
+		"schedule a sitting": func() error {
+			_, err := ss.ExamSitting().Schedule(ctx, schedule, command("exam.sitting.schedule"))
+			return err
+		},
+		"reschedule": func() error {
+			_, err := ss.ExamSitting().UpdateSchedule(ctx, reschedule, command("exam.sitting.update_schedule"))
+			return err
+		},
+		"cancel": func() error {
+			_, err := ss.ExamSitting().Cancel(ctx, cancel, command("exam.sitting.cancel"))
+			return err
+		},
+		"pause": func() error {
+			_, err := ss.ExamSitting().Pause(ctx, pause, command("exam.sitting.pause"))
+			return err
+		},
+		"resume": func() error {
+			_, err := ss.ExamSitting().Resume(ctx, resume, command("exam.sitting.resume"))
+			return err
+		},
+		"extend": func() error {
+			_, err := ss.ExamSitting().Extend(ctx, extend, command("exam.sitting.extend"))
+			return err
+		},
+		"close early": func() error {
+			_, err := ss.ExamSitting().EarlyClose(ctx, earlyClose, command("exam.sitting.close"))
+			return err
+		},
+		"upload a corrected resource": func() error {
+			_, err := ss.ExamCorrection().ReserveResourceStage(ctx, stage, command(store.ExamCorrectionResourceStageOperation))
+			return err
+		},
+		"correct": func() error {
+			_, err := ss.ExamCorrection().Apply(ctx, correct, command("exam.correction.apply"))
+			return err
+		},
+		"suspend an attempt": func() error {
+			_, err := ss.ExamAttemptSupervision().SuspendAttempt(ctx, suspend, command(store.ExamAttemptSuspendOperation))
+			return err
+		},
+		"let a candidate back in": func() error {
+			_, err := ss.ExamAttemptSupervision().ReallowAttempt(ctx, reallow, command(store.ExamAttemptReallowOperation))
+			return err
+		},
+		"answer a help request": func() error {
+			_, err := ss.ExamAttemptSupervision().AnswerHelpRequest(ctx, help, command(store.ExamAttemptHelpAnswerOperation))
+			return err
+		},
+		"replace an environment": func() error {
+			_, err := ss.AttemptEnvironment().Replace(ctx, replace, command(store.AttemptEnvironmentReplaceOperation))
+			return err
+		},
+		"ask for a screen clip": func() error {
+			_, err := ss.ExamAttemptScreenClip().RequestScreenClip(ctx, clip, command(store.ExamAttemptScreenClipRequestOperation))
+			return err
+		},
+		"prepare to end an attempt": func() error {
+			_, err := ss.ExamSubmission().PrepareManagerEnd(ctx, endRequest)
+			return err
+		},
+		"end an attempt": func() error {
+			_, err := ss.ExamSubmission().EndByManager(ctx, ending, command(store.ExamSubmissionManagerEndOperation))
+			return err
+		},
+		"judge a flag": func() error {
+			_, err := ss.ExamIntegrityReview().SaveDecision(ctx, decide, command(store.ExamIntegrityReviewDecisionOperation))
+			return err
+		},
+		"draft a review": func() error {
+			_, err := ss.ExamIntegrityReview().UpdateDraft(ctx, draft, command(store.ExamIntegrityReviewDraftOperation))
+			return err
+		},
+		"finalize a review": func() error {
+			_, err := ss.ExamIntegrityReview().Finalize(ctx, finalize, command(store.ExamIntegrityReviewFinalizeOperation))
+			return err
+		},
+		"reopen a review": func() error {
+			_, err := ss.ExamIntegrityReview().Reopen(ctx, reopen, command(store.ExamIntegrityReviewReopenOperation))
+			return err
+		},
+		"prepare to release a result": func() error {
+			_, err := ss.ExamIntegrityReview().PrepareRelease(ctx, prepareRelease)
+			return err
+		},
+		"release a result": func() error {
+			_, err := ss.ExamIntegrityReview().Release(ctx, release, command(store.ExamIntegrityReviewReleaseOperation))
+			return err
+		},
+	}
+}
+
 // ExamCreatorSQLProbe runs commit while another transaction has locked the
 // membership for change. Once commit waits for it, that transaction changes the
 // user's role bindings too, as ending a membership does, and commits.
@@ -263,19 +479,9 @@ func TestExamCreationAuthority(t *testing.T, ss store.Store, probe ExamCreatorSQ
 			return err
 		}
 	}
-	grantCreation := func(t *testing.T, userID model.UserID) {
-		t.Helper()
-		role, err := SaveRole(ctx, ss, &model.Role{Name: "creator-" + model.NewRoleID().String(), DisplayName: "Exam creator",
-			Permissions: []string{string(model.ActionExamCreate)}})
-		require.NoError(t, err)
-		_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: userID, RoleID: role.ID, ScopeType: model.RoleScopeAcademicUnit,
-			ScopeID: into.ID.String(), StartsAt: DatabaseNow(t, ss).Add(-time.Minute)})
-		require.NoError(t, err)
-	}
-
 	t.Run("a role without a membership", func(t *testing.T) {
 		principal := examAuthorPrincipal(t, ctx, ss, saveUser(t, ctx, ss).ID, from.ID, model.ActionExamManage)
-		grantCreation(t, principal.UserID)
+		grantInUnit(t, ctx, ss, principal.UserID, into.ID, model.ActionExamCreate)
 		requireCommandAuthorityRefused(t, create(t, principal))
 		requireCommandAuthorityRefused(t, copyInto(t, principal)())
 	})
@@ -288,7 +494,7 @@ func TestExamCreationAuthority(t *testing.T, ss store.Store, probe ExamCreatorSQ
 	t.Run("both, while the membership changes", func(t *testing.T) {
 		principal := examAuthorPrincipal(t, ctx, ss, saveUser(t, ctx, ss).ID, from.ID, model.ActionExamManage)
 		membership := currentUnitMember(t, ctx, ss, principal.UserID, into.ID)
-		grantCreation(t, principal.UserID)
+		grantInUnit(t, ctx, ss, principal.UserID, into.ID, model.ActionExamCreate)
 		require.NoError(t, create(t, principal))
 		require.NoError(t, probe(t, membership.ID, principal.UserID, copyInto(t, principal)))
 	})

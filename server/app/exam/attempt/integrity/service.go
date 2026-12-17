@@ -49,7 +49,7 @@ type Content interface {
 
 // Managers authorizes integrity operations against their sitting or submission.
 type Managers interface {
-	AuthorizeSittingManage(context.Context, invocation.Invocation, model.ExamSittingID) (access.ManagerAuthorization, error)
+	AuthorizeSittingManage(context.Context, invocation.Invocation, model.ExamSittingID) (store.ExamAuthority, error)
 	AuthorizeScreenClipView(context.Context, invocation.Invocation, model.ExamSittingID, model.ExamAttemptID) (ScreenClipViewAuthorization, error)
 	AuthorizeBrowserActivityView(context.Context, invocation.Invocation, model.ExamSittingID) (access.BrowserActivityAuthorization, error)
 }

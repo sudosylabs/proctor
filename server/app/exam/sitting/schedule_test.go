@@ -38,8 +38,8 @@ func TestScheduleCreatesAuthorizedSittingAndPublishesSafeEffect(t *testing.T) {
 	fixture.requireDecision(t, model.ActionExamSittingCreate,
 		model.Resource{Type: model.ResourceExam, ID: fixture.examID.String()}, model.AuditStatusSuccess)
 	require.NotNil(t, fixture.persistence.schedule, "store schedule")
-	require.False(t, fixture.persistence.schedule.ManagerOverride, "store schedule")
-	require.Equal(t, fixture.userID, fixture.persistence.schedule.ActorUserID, "store schedule")
+	require.True(t, fixture.persistence.schedule.Authority.NeedsManager(), "store schedule")
+	require.Equal(t, fixture.userID, fixture.persistence.schedule.Authority.UserID(), "store schedule")
 	require.Equal(t, fixture.sittingID, fixture.persistence.schedule.Sitting.ID, "store schedule")
 	require.Equal(t, start, fixture.persistence.schedule.Sitting.ScheduledStartAt, "store schedule")
 	require.NotNil(t, fixture.persistence.command, "store schedule")
@@ -154,7 +154,7 @@ func TestScheduleUsesExplicitOverrideWithoutCurrentExactUnitMembership(t *testin
 	fixture.requireDecision(t, model.ActionExamSittingCreateOverride,
 		model.Resource{Type: model.ResourceExam, ID: fixture.examID.String()}, model.AuditStatusSuccess)
 	require.NotNil(t, fixture.persistence.schedule, "override authorization/store")
-	require.True(t, fixture.persistence.schedule.ManagerOverride, "override authorization/store")
+	require.False(t, fixture.persistence.schedule.Authority.NeedsManager(), "override authorization/store")
 }
 
 func TestScheduleAuthorizationFailureStopsMutationAndAudit(t *testing.T) {
@@ -235,7 +235,7 @@ func TestUpdateScheduleUsesSittingManagementAndOptimisticFence(t *testing.T) {
 	input := fixture.persistence.update
 	require.NotNil(t, input, "store update")
 	require.Equal(t, int64(1), input.ExpectedRevision, "store update")
-	require.False(t, input.ManagerOverride, "store update")
+	require.True(t, input.Authority.NeedsManager(), "store update")
 	require.NotNil(t, fixture.persistence.command, "store update")
 	wantIdempotency, err := prepareScheduleUpdateIdempotency(fixture.inv, command)
 	require.NoError(t, err)
@@ -269,20 +269,23 @@ func TestUpdateScheduleUsesSittingManagementAndOptimisticFence(t *testing.T) {
 		fixture.publisher.Calls())
 }
 
-func TestUpdateScheduleReturnsCurrentNoChangesOnlyForCurrentActiveScheduledState(t *testing.T) {
+func TestUpdateScheduleWithoutChangesSucceedsWithoutAnEvent(t *testing.T) {
 	t.Parallel()
 	fixture := newFixture(t)
-	current := fixture.sitting(t)
-	fixture.persistence.snapshot = &store.ExamSittingSnapshot{Sitting: current}
+	current := &store.ExamSittingSnapshot{Sitting: fixture.sitting(t)}
+	fixture.persistence.snapshot = current
+	fixture.persistence.result = &store.ExamSittingCommandResult{Value: current}
 	revisionID := fixture.revisionID
 
-	_, err := fixture.service.UpdateExamSittingSchedule(context.Background(), fixture.inv, UpdateScheduleCommand{
+	value, err := fixture.service.UpdateExamSittingSchedule(context.Background(), fixture.inv, UpdateScheduleCommand{
 		ExamID: fixture.examID, SittingID: fixture.sittingID, ExpectedRevision: 1,
 		ExamRevisionID: &revisionID, IdempotencyKey: "test-key",
 	})
-	assertFaultCode(t, err, "exam.sitting.no_changes")
-	require.Nil(t, fixture.persistence.update, "no-op reached mutation boundary: update")
-	require.Empty(t, fixture.control.Audits.Attempts(), "no-op reached mutation boundary: update")
+	require.NoError(t, err)
+	require.Equal(t, int64(1), value.Sitting.Revision)
+	require.Equal(t, "update_schedule", fixture.attempt(t).operation, "the submission is audited")
+	require.Nil(t, fixture.persistence.update.Mail, "nobody is told about a schedule that stayed")
+	require.Empty(t, fixture.publisher.Calls())
 }
 
 func TestUpdateScheduleSendsStaleNoOpToStore(t *testing.T) {

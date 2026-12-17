@@ -59,10 +59,10 @@ func TestSuspendByManagerAuthorizesFirstAndKeepsPrivateReasonOutOfAuditAndEffect
 	require.NoError(t, err)
 	input := f.persistence.manualSuspension
 	require.NotNil(t, input, "result=%#v input=%#v order=%v", result, input, f.order)
-	require.Equal(t, managerID, input.ActorUserID, "result=%#v input=%#v order=%v", result, input, f.order)
+	require.Equal(t, managerID, input.Authority.UserID(), "result=%#v input=%#v order=%v", result, input, f.order)
 	require.Equal(t, int64(3), input.ExpectedRevision, "result=%#v input=%#v order=%v", result, input, f.order)
 	require.Equal(t, reason, input.PrivateReason, "result=%#v input=%#v order=%v", result, input, f.order)
-	require.False(t, input.ManagerOverride, "result=%#v input=%#v order=%v", result, input, f.order)
+	require.True(t, input.Authority.NeedsManager(), "result=%#v input=%#v order=%v", result, input, f.order)
 	require.True(t, input.SuspensionID.IsValid(), "result=%#v input=%#v order=%v", result, input, f.order)
 	require.NotEmpty(t, input.AuditEventID, "result=%#v input=%#v order=%v", result, input, f.order)
 	require.Equal(t, model.ExamAttemptSuspended, result.Attempt.State, "result=%#v input=%#v order=%v", result, input, f.order)
@@ -97,7 +97,7 @@ func TestSuspendByManagerReplaySuppressesEffectAndPropagatesOverride(t *testing.
 	require.NoError(t, err, "result=%#v err=%v effects=%d input=%#v", result, err, len(f.publisher.Calls()), f.persistence.manualSuspension)
 	require.True(t, result.Replayed, "result=%#v err=%v effects=%d input=%#v", result, err, len(f.publisher.Calls()), f.persistence.manualSuspension)
 	require.Empty(t, f.publisher.Calls(), "result=%#v err=%v effects=%d input=%#v", result, err, len(f.publisher.Calls()), f.persistence.manualSuspension)
-	require.True(t, f.persistence.manualSuspension.ManagerOverride, "result=%#v err=%v effects=%d input=%#v", result, err, len(f.publisher.Calls()), f.persistence.manualSuspension)
+	require.False(t, f.persistence.manualSuspension.Authority.NeedsManager(), "result=%#v err=%v effects=%d input=%#v", result, err, len(f.publisher.Calls()), f.persistence.manualSuspension)
 	require.Equal(t, model.ActionExamSittingManageOverride, f.audit().action, "result=%#v err=%v effects=%d input=%#v", result, err, len(f.publisher.Calls()), f.persistence.manualSuspension)
 }
 

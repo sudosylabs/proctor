@@ -22,19 +22,14 @@ type SittingManagerAuthorizer struct {
 	Submissions store.ExamSubmissionStore
 }
 
-// AuthorizeSittingManage authorizes a manager intervention and reports
-// whether it rested on the override action.
+// AuthorizeSittingManage authorizes a manager intervention and returns the
+// authority it rests on.
 func (a SittingManagerAuthorizer) AuthorizeSittingManage(
 	ctx context.Context,
 	inv invocation.Invocation,
 	sittingID model.ExamSittingID,
-) (access.ManagerAuthorization, error) {
-	management, err := a.Sittings.AuthorizeSittingManage(ctx, inv, sittingID)
-	if err != nil {
-		return access.ManagerAuthorization{}, err
-	}
-
-	return management, nil
+) (store.ExamAuthority, error) {
+	return a.Sittings.AuthorizeSittingManage(ctx, inv, sittingID)
 }
 
 // AuthorizeBrowserActivityView reports the academic unit the read is audited
@@ -66,11 +61,7 @@ func (a SittingManagerAuthorizer) AuthorizeScreenClipView(
 		err = a.Sittings.AuthorizeSittingSubmissionView(ctx, inv, sittingID)
 	}
 	if err == nil {
-		action := model.ActionExamSittingManage
-		if management.Override {
-			action = model.ActionExamSittingManageOverride
-		}
-		return ScreenClipViewAuthorization{Action: action,
+		return ScreenClipViewAuthorization{Action: management.Action,
 			Resource:  model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()},
 			ScopeType: model.RoleScopeClass}, nil
 	}
@@ -86,11 +77,7 @@ func (a SittingManagerAuthorizer) AuthorizeScreenClipView(
 	if reviewErr != nil {
 		return ScreenClipViewAuthorization{}, err
 	}
-	action := model.ActionSubmissionReview
-	if review.Override {
-		action = model.ActionSubmissionReviewOverride
-	}
-	return ScreenClipViewAuthorization{Action: action,
+	return ScreenClipViewAuthorization{Action: review.Action,
 		Resource:  model.Resource{Type: model.ResourceSubmission, ID: submission.SubmissionID.String()},
 		ScopeType: model.RoleScopeAcademicUnit, ScopeID: submission.AcademicUnitID.String()}, nil
 }

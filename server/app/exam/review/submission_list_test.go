@@ -253,3 +253,22 @@ func TestBulkReleaseReportsFreshlyWithheldResult(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ResultReleaseFailed, result.Items[0].Outcome)
 }
+
+// Authority lost between the check and the release is still a refusal, not a
+// failure worth retrying.
+func TestBulkReleaseReportsAuthorityLostMeanwhileAsDenied(t *testing.T) {
+	t.Parallel()
+	f := newReviewFixture(t)
+	f.persistence.listed = []store.SubmissionListItem{{
+		SubmissionID: f.submissionID, ExamID: f.examID, SittingID: f.sittingID, AttemptID: f.attemptID,
+		ReviewVisible: true, Review: &store.SubmissionListReview{ID: f.reviewID, State: model.SubmissionReviewFinalized,
+			ReleaseState: model.SubmissionReviewWithheld, Revision: 3, FinalizedByUserID: f.userID},
+	}}
+	f.persistence.prepareErr = store.NewErrConflict("authorization", "authority", nil)
+	result, err := f.service.ReleaseSittingResults(t.Context(), f.inv, ResultReleaseBatchCommand{
+		ExamID: f.examID, SittingID: f.sittingID, SubmissionIDs: []model.SubmissionID{f.submissionID}, IdempotencyKey: "lost-authority",
+	})
+	require.NoError(t, err)
+	require.Equal(t, ResultReleaseDenied, result.Items[0].Outcome)
+	require.Empty(t, result.Items[0].ErrorCode)
+}

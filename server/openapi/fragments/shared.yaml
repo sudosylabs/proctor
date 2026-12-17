@@ -1547,7 +1547,6 @@ components:
         - exam.sitting.deadline_reached
         - exam.sitting.extension_not_later
         - exam.sitting.invalid
-        - exam.sitting.no_changes
         - exam.sitting.not_found
         - exam.sitting.revision_conflict
         - exam.sitting.schedule_not_future

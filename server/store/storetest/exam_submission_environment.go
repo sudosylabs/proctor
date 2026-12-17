@@ -161,7 +161,7 @@ func testEnvironmentChangesBeforeTheSeal(t *testing.T, ctx context.Context, ss s
 		connected, editor := connectEnvironmentFixture(t, ctx, ss, fixture, "manager-end-environment-connect")
 		_, environment := ownTestEnvironment(t, ctx, ss, connected.Attempt.ID, fixture.sitting.ID, connected.Participation.Generation)
 		request := store.ExamSubmissionManagerEndRequest{ExamID: fixture.examID, SittingID: fixture.sitting.ID,
-			AttemptID: connected.Attempt.ID, ActorUserID: fixture.manager.ID,
+			AttemptID: connected.Attempt.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage),
 			ExpectedAttemptRevision: connected.Attempt.Revision, PrivateReason: "candidate requested an assisted early end"}
 		preparation, err := submissions.PrepareManagerEnd(ctx, request)
 		require.NoError(t, err)
@@ -305,7 +305,7 @@ func testVoluntarySealAtSittingEnd(t *testing.T, ctx context.Context, ss store.S
 		require.NoError(t, probe.SetSittingDeadline(ctx, fixture.sitting.ID, deadline))
 		connected, editor := connectEnvironmentFixture(t, ctx, ss, fixture, "renew-at-cutoff")
 		request := store.ExamSubmissionManagerEndRequest{ExamID: fixture.examID, SittingID: fixture.sitting.ID,
-			AttemptID: editor.AttemptID, ActorUserID: fixture.manager.ID, ExpectedAttemptRevision: connected.Attempt.Revision,
+			AttemptID: editor.AttemptID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedAttemptRevision: connected.Attempt.Revision,
 			PrivateReason: "assisted end"}
 		prepared, err := submissions.PrepareManagerEnd(ctx, request)
 		require.NoError(t, err)
@@ -451,7 +451,7 @@ func earlyCloseForVoluntarySeal(t *testing.T, ctx context.Context, ss store.Stor
 	now := DatabaseNow(t, ss)
 	delay := 5 * time.Second
 	closing, err := ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{
-		ExamID: fixture.examID, SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID,
+		ExamID: fixture.examID, SittingID: fixture.sitting.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage),
 		ExpectedRevision: fixture.sitting.Revision, PrivateReason: "finish the sitting early", ChangedAt: now,
 		FinalizeJob: newExamSittingFinalizeJob(t, fixture.sitting.ID, fixture.sitting.Revision+1, now.Add(delay)), FinalizeDelay: delay,
 		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: now,

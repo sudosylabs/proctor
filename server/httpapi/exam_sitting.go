@@ -307,7 +307,6 @@ func examSittingResource(app *sitting.Service, resolver *people.Resolver) route.
 				"exam.sitting.unavailable",
 				"exam.archived",
 				"exam.sitting.revision_conflict",
-				"exam.sitting.no_changes",
 				"exam.sitting.state_conflict",
 				"exam.sitting.class_ineligible",
 				"exam.sitting.schedule_outside_period",

@@ -163,7 +163,7 @@ func (s *Service) AnswerExamAttemptHelp(
 		return model.HelpRequest{}, err
 	}
 
-	management, err := s.sittingAccess.AuthorizeSittingManage(ctx, inv, command.SittingID)
+	authority, err := s.sittingAccess.AuthorizeSittingManage(ctx, inv, command.SittingID)
 	if err != nil {
 		return model.HelpRequest{}, err
 	}
@@ -171,13 +171,9 @@ func (s *Service) AnswerExamAttemptHelp(
 	if err != nil {
 		return model.HelpRequest{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
-	action := model.ActionExamSittingManage
-	if management.Override {
-		action = model.ActionExamSittingManageOverride
-	}
 	auditID, err := s.auditor.Begin(ctx, access.Mutation{
 		Invocation: inv,
-		Action:     action,
+		Action:     authority.Action,
 		Resource:   model.Resource{Type: model.ResourceExamSitting, ID: command.SittingID.String()},
 		ScopeType:  model.RoleScopeClass,
 		ScopeID:    sitting.Sitting.ClassID.String(),
@@ -199,8 +195,8 @@ func (s *Service) AnswerExamAttemptHelp(
 
 	input := &store.ExamAttemptHelpAnswer{
 		ExamID: command.ExamID, SittingID: command.SittingID, AttemptID: command.AttemptID,
-		RequestID: command.RequestID, State: command.State, ActorUserID: principal.UserID,
-		ManagerOverride: management.Override, AuditEventID: auditID, AuditAt: s.now(),
+		RequestID: command.RequestID, State: command.State, Authority: authority,
+		AuditEventID: auditID, AuditAt: s.now(),
 	}
 	stored, err := s.supervision.AnswerHelpRequest(ctx, input, commandIdempotency)
 	if err != nil {

@@ -835,28 +835,9 @@ const examManagementBindingSQL = `(binding.name = ? AND ? = ANY(binding.permissi
 			)
 		)`
 
-// Exam manager fragments. Each binds the actor user and reads exam_managers
-// without locking it, so the answer is as of the embedding statement, which
-// locks the exam or attempt row.
-
-// examManagerExistsSQL tests exam alias e.
-const examManagerExistsSQL = `EXISTS (
-			SELECT 1
-			FROM exam_managers m
-			WHERE m.exam_id = e.id
-				AND m.user_id = ?
-		)`
-
-// attemptExamManagerExistsSQL tests the exam of attempt a.
-const attemptExamManagerExistsSQL = `EXISTS (
-			SELECT 1
-			FROM exam_managers m
-			WHERE m.exam_id = a.exam_id
-				AND m.user_id = ?
-		)`
-
-// actorExamManagerExistsSQL is examManagerExistsSQL under the alias the
-// authoring projections use beside their other exam_managers subqueries.
+// actorExamManagerExistsSQL tests exam alias e for a projection. It reads
+// exam_managers without locking it, so the answer is as of the embedding
+// statement and never decides a change.
 const actorExamManagerExistsSQL = `EXISTS (
 			SELECT 1
 			FROM exam_managers actor_manager

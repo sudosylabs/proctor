@@ -159,7 +159,7 @@ func TestExamIntegrityReviewStore(t *testing.T, ss store.Store, reviews store.Ex
 	decisionInput := &store.ExamIntegrityReviewDecisionMutation{
 		SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID,
 		DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flagged.Flag.ID,
-		ActorUserID: fixture.manager.ID, ExpectedReviewRevision: 0, ExpectedRevision: 0,
+		Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionReview), ExpectedReviewRevision: 0, ExpectedRevision: 0,
 		Outcome: model.IntegrityReviewConfirmed, PrivateRationale: "server evidence is internally consistent",
 		ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, fixture,
 			sealed.Receipt.SubmissionID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss),
@@ -199,7 +199,7 @@ func TestExamIntegrityReviewStore(t *testing.T, ss store.Store, reviews store.Ex
 	requireSuccessfulAudit(t, ctx, ss, replayInput.AuditEventID)
 
 	draftInput := &store.ExamIntegrityReviewDraftMutation{
-		SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID, ActorUserID: fixture.manager.ID,
+		SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionReview),
 		ExpectedRevision: decided.Review.Revision, ManagerNotes: "private operational context",
 		StudentRemarksMarkdown: "Your submission was reviewed. **No action is required.**",
 		ChangedAt:              decided.Review.UpdatedAt.Add(-time.Hour), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, fixture,
@@ -233,7 +233,7 @@ func TestExamIntegrityReviewStore(t *testing.T, ss store.Store, reviews store.Ex
 	require.Equal(t, new(0), ownPending[fixture.examID].PendingReview, "a viewer's own Submission is excluded")
 
 	finalizeInput := &store.ExamIntegrityReviewFinalize{
-		SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID, ActorUserID: fixture.manager.ID,
+		SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionReview),
 		ExpectedRevision: drafted.Review.Revision, ChangedAt: DatabaseNow(t, ss).Add(2 * time.Millisecond),
 		AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, fixture,
 			sealed.Receipt.SubmissionID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss),
@@ -312,20 +312,20 @@ func TestExamIntegrityReviewStore(t *testing.T, ss store.Store, reviews store.Ex
 		store.ExamIntegrityReviewDecisionOperation, "review-late-decision", "review-late-decision"))
 	require.Error(t, err, "SaveDecision(after finalization) succeeded")
 
-	releasePreparation, err := reviews.PrepareRelease(ctx, &store.ExamIntegrityReviewReleasePrepare{SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID, ExpectedRevision: finalized.Review.Revision})
+	releasePreparation, err := reviews.PrepareRelease(ctx, &store.ExamIntegrityReviewReleasePrepare{Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionRelease), SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID, ExpectedRevision: finalized.Review.Revision})
 	require.NoError(t, err)
 	require.NotNil(t, releasePreparation)
 	require.False(t, releasePreparation.Replayed)
 	require.False(t, releasePreparation.ReleaseAt.IsZero())
 	AdvanceClockPast(t, ss, releasePreparation.ReleaseAt.Add(time.Millisecond))
-	retriedReleasePreparation, err := reviews.PrepareRelease(ctx, &store.ExamIntegrityReviewReleasePrepare{SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID, ExpectedRevision: finalized.Review.Revision})
+	retriedReleasePreparation, err := reviews.PrepareRelease(ctx, &store.ExamIntegrityReviewReleasePrepare{Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionRelease), SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID, ExpectedRevision: finalized.Review.Revision})
 	require.NoError(t, err)
 	require.NotNil(t, retriedReleasePreparation, "PrepareRelease(fresh retry)")
 	require.False(t, retriedReleasePreparation.Replayed, "PrepareRelease(fresh retry)")
 	require.True(t, retriedReleasePreparation.ReleaseAt.After(releasePreparation.ReleaseAt), "PrepareRelease(fresh retry)")
 	releasePreparation = retriedReleasePreparation
 	releaseInput := &store.ExamIntegrityReviewRelease{
-		SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID, ActorUserID: fixture.manager.ID,
+		SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionRelease),
 		ExpectedRevision: finalized.Review.Revision, ChangedAt: releasePreparation.ReleaseAt,
 		AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, fixture,
 			sealed.Receipt.SubmissionID, model.ActionSubmissionRelease).ID,
@@ -402,7 +402,7 @@ func TestExamIntegrityReviewStore(t *testing.T, ss store.Store, reviews store.Ex
 	studentResult, err := reviews.GetReleasedStudentResult(ctx, connected.Attempt.ID, fixture.candidate.ID)
 	require.NoError(t, err)
 	require.Equal(t, sealed.Receipt.ReceiptCode, studentResult.ReceiptCode, "the released result names the Submission's receipt")
-	replayPreparation, err := reviews.PrepareRelease(ctx, &store.ExamIntegrityReviewReleasePrepare{SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID, ExpectedRevision: finalized.Review.Revision})
+	replayPreparation, err := reviews.PrepareRelease(ctx, &store.ExamIntegrityReviewReleasePrepare{Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionRelease), SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID, ExpectedRevision: finalized.Review.Revision})
 	require.NoError(t, err)
 	require.NotNil(t, replayPreparation)
 	require.True(t, replayPreparation.Replayed)
@@ -425,9 +425,18 @@ func TestExamIntegrityReviewStore(t *testing.T, ss store.Store, reviews store.Ex
 	revokedReplay := replayRelease
 	revokedReplay.AuditEventID = saveIntegrityReviewAudit(t, ctx, ss, fixture,
 		sealed.Receipt.SubmissionID, model.ActionSubmissionRelease).ID
-	_, revokedErr := reviews.Release(ctx, &revokedReplay, examCommand(fixture.manager.ID,
+	// The application authorizes every request before it asks the Store, a retry
+	// included. The Store then only reports what the first one did.
+	stillReplayed, err := reviews.Release(ctx, &revokedReplay, examCommand(fixture.manager.ID,
 		store.ExamIntegrityReviewReleaseOperation, "review-release", "review-release"))
-	require.Error(t, revokedErr, "Release(retained replay after Manager authority revocation) succeeded")
+	require.NoError(t, err)
+	require.True(t, stillReplayed.Replayed)
+	require.Equal(t, released.Review.ID, stillReplayed.Review.ID)
+	refused := *releaseInput
+	refused.AuditEventID = saveIntegrityReviewAudit(t, ctx, ss, fixture, sealed.Receipt.SubmissionID, model.ActionSubmissionRelease).ID
+	_, err = reviews.Release(ctx, &refused, examCommand(fixture.manager.ID,
+		store.ExamIntegrityReviewReleaseOperation, "review-release-revoked", "review-release-revoked"))
+	requireCommandAuthorityRefused(t, err)
 	result, err = reviews.GetReleasedStudentResult(ctx, connected.Attempt.ID, fixture.candidate.ID)
 	require.NoError(t, err)
 	require.NotNil(t, result)
@@ -548,7 +557,7 @@ func testEndedFocusLossAfterAutomaticSeal(t *testing.T, ctx context.Context, ss 
 		t.Helper()
 		at := DatabaseNow(t, ss)
 		closing, err := ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{
-			ExamID: fixture.examID, SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID,
+			ExamID: fixture.examID, SittingID: fixture.sitting.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage),
 			ExpectedRevision: fixture.sitting.Revision,
 			FinalizeJob:      newExamSittingFinalizeJob(t, fixture.sitting.ID, fixture.sitting.Revision+1, at),
 			PrivateReason:    "seal retained late Focus Loss fixture", ChangedAt: at,
@@ -602,7 +611,7 @@ func testEndedFocusLossAfterAutomaticSeal(t *testing.T, ctx context.Context, ss 
 	t.Run("selector is pinned to submission generation", func(t *testing.T) {
 		fixture, suspended, oldAccess := newSuspended(t, "review-automatic-selector")
 		reallow := &store.ExamAttemptReallow{ExamID: fixture.examID, SittingID: fixture.sitting.ID,
-			AttemptID: suspended.Attempt.ID, SuspensionID: suspended.Suspension.ID, ActorUserID: fixture.manager.ID,
+			AttemptID: suspended.Attempt.ID, SuspensionID: suspended.Suspension.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage),
 			ExpectedRevision: suspended.Attempt.Revision, PrivateReason: "resume exact retained generation",
 			AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID,
 			AuditAt:      DatabaseNow(t, ss)}
@@ -686,7 +695,7 @@ func testIntegrityReviewGappedFinalization(t *testing.T, ctx context.Context, ss
 	reviewID := model.NewSubmissionReviewID()
 	decisionInput := &store.ExamIntegrityReviewDecisionMutation{SubmissionID: sealed.Receipt.SubmissionID,
 		ReviewID: reviewID, DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flagged.Flag.ID,
-		ActorUserID: fixture.manager.ID, Outcome: model.IntegrityReviewInconclusive,
+		Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionReview), Outcome: model.IntegrityReviewInconclusive,
 		PrivateRationale: "The final client sequence retained one explicit gap.", ChangedAt: DatabaseNow(t, ss),
 		AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, fixture, sealed.Receipt.SubmissionID,
 			model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}
@@ -694,7 +703,7 @@ func testIntegrityReviewGappedFinalization(t *testing.T, ctx context.Context, ss
 		store.ExamIntegrityReviewDecisionOperation, "review-gapped-decision", "review-gapped-decision"))
 	require.NoError(t, err)
 	finalize := &store.ExamIntegrityReviewFinalize{SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID,
-		ActorUserID: fixture.manager.ID, ExpectedRevision: decided.Review.Revision, ChangedAt: DatabaseNow(t, ss),
+		Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionReview), ExpectedRevision: decided.Review.Revision, ChangedAt: DatabaseNow(t, ss),
 		AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, fixture, sealed.Receipt.SubmissionID,
 			model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}
 	finalized, err := reviews.Finalize(ctx, finalize, examCommand(fixture.manager.ID,
@@ -712,14 +721,14 @@ func testIntegrityReviewIncomplete(t *testing.T, ctx context.Context, ss store.S
 	settleReviewUploads(t, ctx, ss, fixture, connected.Attempt.ID)
 	reviewID := model.NewSubmissionReviewID()
 	draft := &store.ExamIntegrityReviewDraftMutation{SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID,
-		ActorUserID: fixture.manager.ID, ExpectedRevision: 0, ManagerNotes: "awaiting evidence decision",
+		Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionReview), ExpectedRevision: 0, ManagerNotes: "awaiting evidence decision",
 		ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, fixture,
 			sealed.Receipt.SubmissionID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}
 	created, err := reviews.UpdateDraft(ctx, draft, examCommand(fixture.manager.ID,
 		store.ExamIntegrityReviewDraftOperation, "review-incomplete-draft", "review-incomplete-draft"))
 	require.NoError(t, err)
 	finalize := &store.ExamIntegrityReviewFinalize{SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID,
-		ActorUserID: fixture.manager.ID, ExpectedRevision: created.Review.Revision, ChangedAt: DatabaseNow(t, ss),
+		Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionReview), ExpectedRevision: created.Review.Revision, ChangedAt: DatabaseNow(t, ss),
 		AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, fixture,
 			sealed.Receipt.SubmissionID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}
 	_, err = reviews.Finalize(ctx, finalize, examCommand(fixture.manager.ID,
@@ -734,7 +743,7 @@ func testIntegrityReviewMultiNodeReplay(t *testing.T, ctx context.Context, ss st
 	fixture, _, flagged, sealed, _ := newIntegrityReviewFixture(t, ctx, ss, "review-peer")
 	input := &store.ExamIntegrityReviewDecisionMutation{SubmissionID: sealed.Receipt.SubmissionID,
 		ReviewID: model.NewSubmissionReviewID(), DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flagged.Flag.ID,
-		ActorUserID: fixture.manager.ID, Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "bounded uncertainty remains",
+		Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionReview), Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "bounded uncertainty remains",
 		ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, fixture,
 			sealed.Receipt.SubmissionID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}
 	command := examCommand(fixture.manager.ID, store.ExamIntegrityReviewDecisionOperation,

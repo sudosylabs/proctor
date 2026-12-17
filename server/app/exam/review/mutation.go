@@ -34,45 +34,45 @@ func (s *Service) authorizeReviewMutation(
 	ctx context.Context,
 	inv invocation.Invocation,
 	submissionID model.SubmissionID,
-) (bool, *store.ExamIntegrityReviewAuthorization, error) {
-	management, err := s.authorizer.AuthorizeSubmissionReview(ctx, inv, submissionID)
+) (store.ExamAuthority, *store.ExamIntegrityReviewAuthorization, error) {
+	authority, err := s.authorizer.AuthorizeSubmissionReview(ctx, inv, submissionID)
 	if err != nil {
-		return false, nil, err
+		return store.ExamAuthority{}, nil, err
 	}
 
-	return s.resolveMutationAuthorization(ctx, submissionID, management.Override)
+	return s.resolveMutationAuthorization(ctx, submissionID, authority)
 }
 
 func (s *Service) authorizeReleaseMutation(
 	ctx context.Context,
 	inv invocation.Invocation,
 	submissionID model.SubmissionID,
-) (bool, *store.ExamIntegrityReviewAuthorization, error) {
-	management, err := s.authorizer.AuthorizeSubmissionRelease(ctx, inv, submissionID)
+) (store.ExamAuthority, *store.ExamIntegrityReviewAuthorization, error) {
+	authority, err := s.authorizer.AuthorizeSubmissionRelease(ctx, inv, submissionID)
 	if err != nil {
-		return false, nil, err
+		return store.ExamAuthority{}, nil, err
 	}
 
-	return s.resolveMutationAuthorization(ctx, submissionID, management.Override)
+	return s.resolveMutationAuthorization(ctx, submissionID, authority)
 }
 
 func (s *Service) resolveMutationAuthorization(
 	ctx context.Context,
 	submissionID model.SubmissionID,
-	override bool,
-) (bool, *store.ExamIntegrityReviewAuthorization, error) {
+	authority store.ExamAuthority,
+) (store.ExamAuthority, *store.ExamIntegrityReviewAuthorization, error) {
 	authorization, err := s.reviews.Resolve(ctx, submissionID)
 	if err != nil {
-		return false, nil, storeErrors.Translate(err)
+		return store.ExamAuthority{}, nil, storeErrors.Translate(err)
 	}
 
 	// The self-review denial ran on an earlier resolve, so this projection must
 	// be the requested submission's too, whatever the store returned.
 	if !authorization.ConsistentWith(submissionID) {
-		return false, nil, apperror.New("exam.integrity_review.unavailable").Wrap(errors.New("inconsistent Review authorization"))
+		return store.ExamAuthority{}, nil, apperror.New("exam.integrity_review.unavailable").Wrap(errors.New("inconsistent Review authorization"))
 	}
 
-	return override, authorization, nil
+	return authority, authorization, nil
 }
 
 func projectMutation(stored *store.ExamIntegrityReviewMutationResult) (Result, error) {

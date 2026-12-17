@@ -266,33 +266,27 @@ func (o helpAnswerOutcome) result() *store.ExamAttemptHelpAnswerResult {
 }
 
 // AnswerHelpRequest acknowledges or disregards a waiting request. The
-// attempt's row lock, taken by the manager guard, orders the answer after any
-// request of the same attempt.
+// attempt's row lock orders the answer after any request of the same attempt.
 func (s *SQLExamAttemptSupervisionStore) AnswerHelpRequest(
 	ctx context.Context,
 	input *store.ExamAttemptHelpAnswer,
 	command *store.CommandIdempotency,
 ) (*store.ExamAttemptHelpAnswerResult, error) {
 	if input == nil || !input.ExamID.IsValid() || !input.SittingID.IsValid() || !input.AttemptID.IsValid() ||
-		!input.RequestID.IsValid() || !input.State.IsAnswer() || !input.ActorUserID.IsValid() ||
+		!input.RequestID.IsValid() || !input.State.IsAnswer() || !input.Authority.IsFor(model.ActionExamSittingManage) ||
 		!input.AuditEventID.IsValid() || input.AuditAt.IsZero() {
 		return nil, store.NewErrInvalidInput("exam_attempt_help_request", "answer", nil)
 	}
-	if command == nil || command.Operation != store.ExamAttemptHelpAnswerOperation || command.UserID != input.ActorUserID {
+	if command == nil || command.Operation != store.ExamAttemptHelpAnswerOperation || command.UserID != input.Authority.UserID() {
 		return nil, store.NewErrInvalidInput("exam_attempt_help_request", "idempotency", nil)
-	}
-	guard := attemptManagerScope{
-		ExamID: input.ExamID, SittingID: input.SittingID, AttemptID: input.AttemptID,
-		ActorUserID: input.ActorUserID, ManagerOverride: input.ManagerOverride,
 	}
 	result, err := runIdempotentMutation(ctx, s.SQLStore, "answer Exam Attempt help request", idempotentMutation[helpAnswerOutcome]{
 		command:      command,
 		auditEventID: input.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (helpAnswerOutcome, error) {
-			if err := guardAttemptManagerAuthority(ctx, tx, guard, true); err != nil {
-				return helpAnswerOutcome{}, err
-			}
-			return answerHelpRequest(ctx, tx, input)
+			return changeSupervisedAttempt(ctx, tx, supervisedAttempt{
+				ExamID: input.ExamID, SittingID: input.SittingID, AttemptID: input.AttemptID, Authority: input.Authority,
+			}, func() (helpAnswerOutcome, error) { return answerHelpRequest(ctx, tx, input) })
 		},
 		encode: func(value helpAnswerOutcome) ([]byte, error) { return encodeOutcome(value) },
 		decode: func(data []byte) (helpAnswerOutcome, error) {
@@ -300,9 +294,6 @@ func (s *SQLExamAttemptSupervisionStore) AnswerHelpRequest(
 			return value, decodeOutcome(data, &value)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value helpAnswerOutcome, originalAuditID string) error {
-			if err := guardAttemptManagerAuthority(ctx, tx, guard, false); err != nil {
-				return err
-			}
 			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, commandAudit{result: map[string]any{
 				"exam_attempt_id":         input.AttemptID.String(),
 				"help_request_id":         input.RequestID.String(),
@@ -364,7 +355,7 @@ func answerHelpRequest(ctx context.Context, tx *sqlxTxWrapper, input *store.Exam
 	if _, err = tx.Exec(ctx, `UPDATE exam_attempt_help_requests
 		SET state = ?, answered_at = ?, answered_by_user_id = ?
 		WHERE id = ? AND state = 'waiting'`,
-		string(input.State), now, input.ActorUserID.String(), input.RequestID.String()); err != nil {
+		string(input.State), now, input.Authority.UserID().String(), input.RequestID.String()); err != nil {
 		return zero, fmt.Errorf("answer Exam Attempt help request: %w", err)
 	}
 	if err = insertAttemptAttentionEvent(ctx, tx, input.AttemptID, model.AttemptAttentionHelpAnswered, now); err != nil {
@@ -375,7 +366,7 @@ func answerHelpRequest(ctx context.Context, tx *sqlxTxWrapper, input *store.Exam
 		CandidateUserID: model.UserID(row.CandidateID), RequestID: input.RequestID, AttemptID: input.AttemptID,
 		ParticipationID: model.AttemptParticipationID(row.ParticipationID), Generation: row.Generation,
 		Sequence: row.Sequence, State: input.State, RequestedAt: model.TimeUTC(row.RequestedAt),
-		AnsweredAt: now, AnsweredByUserID: input.ActorUserID,
+		AnsweredAt: now, AnsweredByUserID: input.Authority.UserID(),
 	}
 	err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, commandAudit{result: map[string]any{
 		"exam_attempt_id": input.AttemptID.String(),

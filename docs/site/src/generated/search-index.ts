@@ -3704,11 +3704,11 @@ export const searchEntries = [
     "kind": "endpoint",
     "group": "Sittings",
     "title": "Change the pre-open Exam Revision, Class, or schedule",
-    "description": "Changes the Exam Revision, Class or schedule of a Sitting that has not opened yet. Send the Sitting's current revision; the request fails if the Sitting changed since you read it. After the Sitting opens, these values can't change here. Use live corrections or the lifecycle operations (pause, resume, extend, close) instead.",
+    "description": "Changes the Exam Revision, Class or schedule of a Sitting that has not opened yet. Send the Sitting's current revision; the request fails if the Sitting changed since you read it. Sending the schedule the Sitting already has succeeds and leaves its revision as it was. After the Sitting opens, these values can't change here. Use live corrections or the lifecycle operations (pause, resume, extend, close) instead.",
     "href": "/api/reference/update-exam-sitting-schedule",
     "method": "PATCH",
     "path": "/api/v1/exams/{exam_id}/sittings/{exam_sitting_id}",
-    "searchText": "updateexamsittingschedule change the pre-open exam revision, class, or schedule changes the exam revision, class or schedule of a sitting that has not opened yet. send the sitting's current revision; the request fails if the sitting changed since you read it. after the sitting opens, these values can't change here. use live corrections or the lifecycle operations (pause, resume, extend, close) instead. sittings patch /api/v1/exams/{exam_id}/sittings/{exam_sitting_id} principal_required required authorization.request.invalid authorization.unavailable audit.unavailable request.invalid resource.not_found exam.sitting.invalid exam.sitting.conflict exam.sitting.unavailable exam.archived exam.sitting.revision_conflict exam.sitting.no_changes exam.sitting.state_conflict exam.sitting.class_ineligible exam.sitting.schedule_outside_period exam.sitting.schedule_not_future idempotency.key_required idempotency.key_invalid idempotency.conflict idempotency.in_progress authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid"
+    "searchText": "updateexamsittingschedule change the pre-open exam revision, class, or schedule changes the exam revision, class or schedule of a sitting that has not opened yet. send the sitting's current revision; the request fails if the sitting changed since you read it. sending the schedule the sitting already has succeeds and leaves its revision as it was. after the sitting opens, these values can't change here. use live corrections or the lifecycle operations (pause, resume, extend, close) instead. sittings patch /api/v1/exams/{exam_id}/sittings/{exam_sitting_id} principal_required required authorization.request.invalid authorization.unavailable audit.unavailable request.invalid resource.not_found exam.sitting.invalid exam.sitting.conflict exam.sitting.unavailable exam.archived exam.sitting.revision_conflict exam.sitting.state_conflict exam.sitting.class_ineligible exam.sitting.schedule_outside_period exam.sitting.schedule_not_future idempotency.key_required idempotency.key_invalid idempotency.conflict idempotency.in_progress authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid"
   },
   {
     "id": "operation:listExamAttempts",
@@ -9261,15 +9261,6 @@ export const searchEntries = [
     "description": "An Exam Sitting field is invalid; fields names the rejected input when known.",
     "href": "/problems/exam.sitting.invalid",
     "searchText": "exam.sitting.invalid exam sitting invalid 400 an exam sitting field is invalid; `fields` names the rejected input when known."
-  },
-  {
-    "id": "problem:exam.sitting.no_changes",
-    "kind": "problem",
-    "group": "Error codes / Exam sitting",
-    "title": "exam.sitting.no_changes",
-    "description": "The Sitting change would not change the Sitting.",
-    "href": "/problems/exam.sitting.no_changes",
-    "searchText": "exam.sitting.no_changes exam sitting no changes 409 the sitting change would not change the sitting."
   },
   {
     "id": "problem:exam.sitting.not_found",

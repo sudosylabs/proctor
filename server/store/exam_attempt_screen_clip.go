@@ -19,10 +19,12 @@ const ExamAttemptScreenClipRequestOperation = "exam.attempt.screen_clip.request"
 
 // ExamAttemptScreenClipRequest is a manager's request for a range of a
 // candidate's recorded screen. The store checks Clip against the attempt and
-// the exam's policy in the same transaction that saves it.
+// the exam's policy in the same transaction that saves it. Only a manager of
+// the exam may ask: Authority is never an override.
 type ExamAttemptScreenClipRequest struct {
 	ExamID       model.ExamID
 	SittingID    model.ExamSittingID
+	Authority    ExamAuthority
 	Clip         *model.ScreenClip
 	AuditEventID model.AuditEventID
 	AuditAt      time.Time

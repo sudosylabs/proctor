@@ -471,7 +471,7 @@ func (s *attemptLedger) AnswerHelpRequest(_ context.Context, input *store.ExamAt
 		CandidateUserID: s.f.candidate.UserID,
 		Request: model.HelpRequest{ID: input.RequestID, AttemptID: input.AttemptID, ParticipationID: s.f.participation.ID,
 			Generation: s.f.participation.Generation, Sequence: 1, State: input.State, RequestedAt: attemptFixtureTime,
-			AnsweredAt: model.OptionalTimeFrom(input.AuditAt), AnsweredByUserID: input.ActorUserID}}, nil
+			AnsweredAt: model.OptionalTimeFrom(input.AuditAt), AnsweredByUserID: input.Authority.UserID()}}, nil
 }
 
 // fenced is the seeded Attempt when a manager command expects its current
@@ -497,7 +497,7 @@ func (s *attemptLedger) ReallowAttempt(_ context.Context, input *store.ExamAttem
 	s.f.moveAttemptTo(model.ExamAttemptReady, input.ExpectedRevision+1)
 	s.f.attempt.UpdatedAt = input.AuditAt
 	closed := *s.activeSuspension
-	closed.State, closed.EndedAt, closed.ReallowedByUserID = model.AttemptSuspensionClosed, model.OptionalTimeFrom(input.AuditAt), input.ActorUserID
+	closed.State, closed.EndedAt, closed.ReallowedByUserID = model.AttemptSuspensionClosed, model.OptionalTimeFrom(input.AuditAt), input.Authority.UserID()
 	s.activeSuspension = nil
 	examAttempt := *s.f.attempt
 	return &store.ExamAttemptReallowResult{ExamID: input.ExamID, SittingID: input.SittingID, ClassID: s.f.sitting.ClassID,
@@ -519,7 +519,7 @@ func (s *attemptLedger) SuspendAttempt(_ context.Context, input *store.ExamAttem
 	s.activeSuspension = &store.ExamAttemptSuspensionView{ID: input.SuspensionID, AttemptID: input.AttemptID,
 		ParticipationID: s.f.participation.ID, Generation: s.f.participation.Generation, State: model.AttemptSuspensionActive,
 		Source: model.AttemptSuspensionSourceManual, CandidateReason: model.AttemptSuspensionCandidateReasonManagerSuspended,
-		StartedAt: at, SuspendedByUserID: input.ActorUserID}
+		StartedAt: at, SuspendedByUserID: input.Authority.UserID()}
 	examAttempt, participation, connection, suspension := *s.f.attempt, *s.f.participation, *s.f.connection, *s.activeSuspension
 	return &store.ExamAttemptManualSuspensionResult{ExamID: input.ExamID, SittingID: input.SittingID, ClassID: s.f.sitting.ClassID,
 		CandidateUserID: s.f.candidate.UserID, Attempt: &examAttempt, Participation: &participation, Connection: &connection,

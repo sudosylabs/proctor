@@ -47,18 +47,30 @@ func lockExam(ctx context.Context, tx *sqlxTxWrapper, examID model.ExamID, actor
 	if err != nil {
 		return nil, err
 	}
+	return authority.lockExam(ctx, tx, examID, actor, lock)
+}
+
+// lockExam is the rest of lockExam, for a change that must lock other rows
+// between the actor's credential and the exam.
+func (a *lockedAuthority) lockExam(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	examID model.ExamID,
+	actor store.ExamAuthority,
+	lock examLock,
+) (*lockedExam, error) {
 	exam, err := lockExamRow(ctx, tx, examID, lock)
 	if err != nil {
 		return nil, err
 	}
-	if err = authority.lockExamAction(ctx, tx, actor, examID, exam.AcademicUnitID); err != nil {
+	if err = a.lockExamAction(ctx, tx, actor, examID, exam.AcademicUnitID); err != nil {
 		return nil, err
 	}
-	at, err := authority.requireNow(ctx, tx)
+	at, err := a.requireNow(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	return &lockedExam{Exam: exam, at: at, authority: authority}, nil
+	return &lockedExam{Exam: exam, at: at, authority: a}, nil
 }
 
 // lockExamRow locks an exam that exists. It proves no authority.
@@ -83,8 +95,27 @@ func changeExam[T any](
 	lock examLock,
 	change func(*lockedExam) (T, error),
 ) (T, error) {
+	authority, err := lockAuthority(ctx, tx, actor.Principal)
+	if err != nil {
+		var none T
+		return none, err
+	}
+	return changeExamWith(ctx, tx, authority, examID, actor, lock, change)
+}
+
+// changeExamWith is the rest of changeExam, for a change that must lock other
+// rows between the actor's credential and the exam.
+func changeExamWith[T any](
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	authority *lockedAuthority,
+	examID model.ExamID,
+	actor store.ExamAuthority,
+	lock examLock,
+	change func(*lockedExam) (T, error),
+) (T, error) {
 	var none T
-	exam, err := lockExam(ctx, tx, examID, actor, lock)
+	exam, err := authority.lockExam(ctx, tx, examID, actor, lock)
 	if err != nil {
 		return none, err
 	}
@@ -92,7 +123,7 @@ func changeExam[T any](
 	if err != nil {
 		return none, err
 	}
-	if _, err = exam.authority.requireNow(ctx, tx); err != nil {
+	if _, err = authority.requireNow(ctx, tx); err != nil {
 		return none, err
 	}
 	return value, nil
@@ -108,12 +139,20 @@ func changeActiveExam[T any](
 	change func(*lockedExam) (T, error),
 ) (T, error) {
 	return changeExam(ctx, tx, examID, actor, lock, func(exam *lockedExam) (T, error) {
-		if exam.IsArchived() {
+		if err := exam.requireActive(); err != nil {
 			var none T
-			return none, store.NewErrConflict("exam", "exam_archived", nil)
+			return none, err
 		}
 		return change(exam)
 	})
+}
+
+// requireActive refuses a change that an archived exam does not allow.
+func (e *lockedExam) requireActive() error {
+	if e.IsArchived() {
+		return store.NewErrConflict("exam", "exam_archived", nil)
+	}
+	return nil
 }
 
 // changeExamDraft changes a part of an active exam's draft that has rows of its

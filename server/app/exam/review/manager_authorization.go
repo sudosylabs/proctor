@@ -53,59 +53,49 @@ func (a SittingManagerAuthorizer) AuthorizeSubmissionView(
 }
 
 // AuthorizeSubmissionReview authorizes draft decisions and finalization, and
-// reports whether the override action was used.
+// returns the authority they rest on.
 func (a SittingManagerAuthorizer) AuthorizeSubmissionReview(
 	ctx context.Context,
 	inv invocation.Invocation,
 	submissionID model.SubmissionID,
-) (access.ManagerAuthorization, error) {
+) (store.ExamAuthority, error) {
 	authorization, err := a.resolve(ctx, submissionID)
 	if err != nil {
-		return access.ManagerAuthorization{}, err
+		return store.ExamAuthority{}, err
 	}
 	if authorization.CandidateUserID == inv.Principal().UserID {
-		return access.ManagerAuthorization{}, a.denySelf(ctx, inv, authorization, model.ActionSubmissionReview)
+		return store.ExamAuthority{}, a.denySelf(ctx, inv, authorization, model.ActionSubmissionReview)
 	}
 
-	management, err := a.Sittings.AuthorizeSubmissionReview(
+	return a.Sittings.AuthorizeSubmissionReview(
 		ctx,
 		inv,
 		authorization.ExamID,
 		submissionID,
 	)
-	if err != nil {
-		return access.ManagerAuthorization{}, err
-	}
-
-	return management, nil
 }
 
 // AuthorizeSubmissionRelease authorizes releasing a finalized result to the
-// candidate, and reports whether the override action was used.
+// candidate, and returns the authority it rests on.
 func (a SittingManagerAuthorizer) AuthorizeSubmissionRelease(
 	ctx context.Context,
 	inv invocation.Invocation,
 	submissionID model.SubmissionID,
-) (access.ManagerAuthorization, error) {
+) (store.ExamAuthority, error) {
 	authorization, err := a.resolve(ctx, submissionID)
 	if err != nil {
-		return access.ManagerAuthorization{}, err
+		return store.ExamAuthority{}, err
 	}
 	if authorization.CandidateUserID == inv.Principal().UserID {
-		return access.ManagerAuthorization{}, a.denySelf(ctx, inv, authorization, model.ActionSubmissionRelease)
+		return store.ExamAuthority{}, a.denySelf(ctx, inv, authorization, model.ActionSubmissionRelease)
 	}
 
-	management, err := a.Sittings.AuthorizeSubmissionRelease(
+	return a.Sittings.AuthorizeSubmissionRelease(
 		ctx,
 		inv,
 		authorization.ExamID,
 		submissionID,
 	)
-	if err != nil {
-		return access.ManagerAuthorization{}, err
-	}
-
-	return management, nil
 }
 
 // AuthorizeSubmissionRecordsExport authorizes taking a submission's records

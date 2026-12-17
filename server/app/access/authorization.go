@@ -288,14 +288,6 @@ func (s *Authorizer) AuthorizeWithScope(
 	return AuthorizationScope{ScopeType: scopeType, ScopeID: scopeID}, nil
 }
 
-// ManagerAuthorization is a granted exam manager decision; Override is true
-// when it rested on the override action rather than the manager relationship.
-// It lives here because sitting decides it and attempt and integrity review
-// consume it.
-type ManagerAuthorization struct {
-	Override bool
-}
-
 // BrowserActivityAuthorization carries the unit of the exam whose browser
 // activity the caller may read.
 type BrowserActivityAuthorization struct {

@@ -67,7 +67,7 @@ func TestExamCorrectionStore(t *testing.T, ss store.Store, probe ExamCorrectionS
 	require.NoError(t, err)
 	openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, sitting.Revision, startAt, endAt)
 	_, err = ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob, DeadlineJob: deadlineJob,
-		ActorUserID: fixture.actor.ID, AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
+		Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.actor.ID, model.ActionExamSittingCreate), AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
 		Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)},
 		examCommand(fixture.actor.ID, "exam.sitting.schedule", "correction-sitting", "correction-sitting-command"))
 	require.NoError(t, err)
@@ -76,14 +76,14 @@ func TestExamCorrectionStore(t *testing.T, ss store.Store, probe ExamCorrectionS
 	require.NoError(t, err)
 	scheduledOpen, scheduledDeadline := newExamSittingLifecycleJobs(t, scheduledOnly.ID, scheduledOnly.Revision, scheduledOnly.ScheduledStartAt, scheduledOnly.ScheduledEndAt)
 	_, err = ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: scheduledOnly, OpenJob: scheduledOpen, DeadlineJob: scheduledDeadline,
-		ActorUserID: fixture.actor.ID, AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
+		Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.actor.ID, model.ActionExamSittingCreate), AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
 		Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)},
 		examCommand(fixture.actor.ID, "exam.sitting.schedule", "correction-scheduled-control", "correction-scheduled-control-command"))
 	require.NoError(t, err)
 	forbiddenInstructions := "Cannot correct before opening"
 	scheduledAudit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
 	_, err = ss.ExamCorrection().Apply(ctx, &store.ExamCorrectionApplication{RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID,
-		SittingID: scheduledOnly.ID, CurrentRevisionID: fixture.revisionID, ExpectedSittingRevision: scheduledOnly.Revision, ActorUserID: fixture.actor.ID,
+		SittingID: scheduledOnly.ID, CurrentRevisionID: fixture.revisionID, ExpectedSittingRevision: scheduledOnly.Revision, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.actor.ID, model.ActionExamSittingManage),
 		InstructionsMarkdown: &forbiddenInstructions, AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser, model.CandidateCapabilitySubmission, model.CandidateCapabilityWorkspace}, CandidateSummary: "Scheduled correction control.", AcknowledgementRequired: true,
 		PrivateReason: "Scheduled correction must fail", AppliedAt: DatabaseNow(t, ss),
 		AuditEventID: scheduledAudit.ID, AuditAt: DatabaseNow(t, ss)},
@@ -107,7 +107,7 @@ func TestExamCorrectionStore(t *testing.T, ss store.Store, probe ExamCorrectionS
 	reservation := &store.ExamCorrectionResourceStageReservation{StageID: model.NewExamCorrectionResourceStageID(), ExamID: fixture.examID,
 		SittingID: sitting.ID, BaseRevisionID: fixture.revisionID, Target: store.ExamCorrectionResourceAddition,
 		ResourceID: model.NewExamResourceID(), Entry: entry, FileEntryID: entry.ID, Revision: revision, Lease: lease,
-		RenditionID: model.NewFileRenditionID(), ActorUserID: fixture.actor.ID, CreatedAt: at,
+		RenditionID: model.NewFileRenditionID(), Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.actor.ID, model.ActionExamSittingManage), CreatedAt: at,
 		AuditEventID: stageAudit.ID, AuditAt: DatabaseNow(t, ss)}
 	stageCommand := examCommand(fixture.actor.ID, store.ExamCorrectionResourceStageOperation, "correction-stage", "correction-stage-command")
 	stage, err := ss.ExamCorrection().ReserveResourceStage(ctx, reservation, stageCommand)
@@ -152,7 +152,7 @@ func TestExamCorrectionStore(t *testing.T, ss store.Store, probe ExamCorrectionS
 	instructions := "Corrected **live** instructions"
 	applyAudit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
 	application := &store.ExamCorrectionApplication{RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID, SittingID: sitting.ID,
-		CurrentRevisionID: fixture.revisionID, ExpectedSittingRevision: live.Sitting.Revision, ActorUserID: fixture.actor.ID,
+		CurrentRevisionID: fixture.revisionID, ExpectedSittingRevision: live.Sitting.Revision, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.actor.ID, model.ActionExamSittingManage),
 		InstructionsMarkdown: &instructions, Resources: []store.ExamCorrectionResourceManifestItem{{ResourceID: reservation.ResourceID,
 			DisplayName: "Clarification", DescriptionMarkdown: "Read this **note**.", StageID: stage.ID}},
 		AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser, model.CandidateCapabilitySubmission, model.CandidateCapabilityWorkspace}, CandidateSummary: "Instructions and supporting material were corrected.", AcknowledgementRequired: true,
@@ -191,7 +191,7 @@ func TestExamCorrectionStore(t *testing.T, ss store.Store, probe ExamCorrectionS
 		store.ExamCorrectionResourceReplacement, snapshot.Resources[0].ResourceID, snapshot.Resources[0].FileEntryID, "same-replacement", "hello")
 	noChangeAudit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
 	noChange := &store.ExamCorrectionApplication{RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID, SittingID: sitting.ID,
-		CurrentRevisionID: result.Revision.ID, ExpectedSittingRevision: result.Sitting.Sitting.Revision, ActorUserID: fixture.actor.ID,
+		CurrentRevisionID: result.Revision.ID, ExpectedSittingRevision: result.Sitting.Sitting.Revision, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.actor.ID, model.ActionExamSittingManage),
 		Resources: []store.ExamCorrectionResourceManifestItem{{ResourceID: snapshot.Resources[0].ResourceID,
 			DisplayName: snapshot.Resources[0].DisplayName, DescriptionMarkdown: snapshot.Resources[0].DescriptionMarkdown, StageID: replacementStage.ID}},
 		AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser, model.CandidateCapabilitySubmission, model.CandidateCapabilityWorkspace}, CandidateSummary: "Supporting material was checked.", AcknowledgementRequired: true,
@@ -207,7 +207,8 @@ func TestExamCorrectionStore(t *testing.T, ss store.Store, probe ExamCorrectionS
 	// upload. This also proves a failed Apply leaves the sitting unchanged.
 	otherActor := saveUser(t, ctx, ss)
 	wrongActor := *noChange
-	wrongActor.RevisionID, wrongActor.ActorUserID, wrongActor.ManagerOverride = model.NewExamRevisionID(), otherActor.ID, true
+	wrongActor.RevisionID = model.NewExamRevisionID()
+	wrongActor.Authority = examAuthority(t, ctx, ss, fixture.examID, otherActor.ID, model.ActionExamSittingManageOverride)
 	wrongActor.PrivateReason = "Attempt to use another manager stage"
 	wrongActor.AuditEventID = saveExamSittingAudit(t, ctx, ss, otherActor.ID, fixture.examID, fixture.unitID).ID
 	_, err = ss.ExamCorrection().Apply(ctx, &wrongActor,
@@ -226,7 +227,7 @@ func TestExamCorrectionStore(t *testing.T, ss store.Store, probe ExamCorrectionS
 		store.ExamCorrectionResourceAddition, "", "", "second-addition", "world")
 	secondAudit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
 	secondApply := &store.ExamCorrectionApplication{RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID, SittingID: sitting.ID,
-		CurrentRevisionID: result.Revision.ID, ExpectedSittingRevision: result.Sitting.Sitting.Revision, ActorUserID: fixture.actor.ID,
+		CurrentRevisionID: result.Revision.ID, ExpectedSittingRevision: result.Sitting.Sitting.Revision, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.actor.ID, model.ActionExamSittingManage),
 		Resources: []store.ExamCorrectionResourceManifestItem{
 			{ResourceID: additionStage.ResourceID, DisplayName: "Second", DescriptionMarkdown: "new", StageID: additionStage.ID},
 			{ResourceID: snapshot.Resources[0].ResourceID, DisplayName: "Clarification renamed", DescriptionMarkdown: "updated", StageID: replacementStage.ID},
@@ -248,7 +249,7 @@ func TestExamCorrectionStore(t *testing.T, ss store.Store, probe ExamCorrectionS
 		"correction-oversized", "larger")
 	oversizedAudit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
 	oversizedApply := &store.ExamCorrectionApplication{RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID, SittingID: sitting.ID,
-		CurrentRevisionID: secondResult.Revision.ID, ExpectedSittingRevision: secondResult.Sitting.Sitting.Revision, ActorUserID: fixture.actor.ID,
+		CurrentRevisionID: secondResult.Revision.ID, ExpectedSittingRevision: secondResult.Sitting.Sitting.Revision, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.actor.ID, model.ActionExamSittingManage),
 		Resources: []store.ExamCorrectionResourceManifestItem{
 			{ResourceID: secondSnapshot.Resources[0].ResourceID, DisplayName: secondSnapshot.Resources[0].DisplayName,
 				DescriptionMarkdown: secondSnapshot.Resources[0].DescriptionMarkdown, StageID: oversizedStage.ID},
@@ -265,7 +266,7 @@ func TestExamCorrectionStore(t *testing.T, ss store.Store, probe ExamCorrectionS
 		store.ExamCorrectionResourceAddition, "", "", "correction-over-count", "third")
 	overCountAudit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
 	overCountApply := &store.ExamCorrectionApplication{RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID, SittingID: sitting.ID,
-		CurrentRevisionID: secondResult.Revision.ID, ExpectedSittingRevision: secondResult.Sitting.Sitting.Revision, ActorUserID: fixture.actor.ID,
+		CurrentRevisionID: secondResult.Revision.ID, ExpectedSittingRevision: secondResult.Sitting.Sitting.Revision, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.actor.ID, model.ActionExamSittingManage),
 		Resources: []store.ExamCorrectionResourceManifestItem{
 			{ResourceID: secondSnapshot.Resources[0].ResourceID, DisplayName: secondSnapshot.Resources[0].DisplayName,
 				DescriptionMarkdown: secondSnapshot.Resources[0].DescriptionMarkdown},
@@ -283,7 +284,7 @@ func TestExamCorrectionStore(t *testing.T, ss store.Store, probe ExamCorrectionS
 	// relationship. Older immutable revision snapshots remain exact.
 	removeAudit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
 	removeApply := &store.ExamCorrectionApplication{RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID, SittingID: sitting.ID,
-		CurrentRevisionID: secondResult.Revision.ID, ExpectedSittingRevision: secondResult.Sitting.Sitting.Revision, ActorUserID: fixture.actor.ID,
+		CurrentRevisionID: secondResult.Revision.ID, ExpectedSittingRevision: secondResult.Sitting.Sitting.Revision, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.actor.ID, model.ActionExamSittingManage),
 		Resources: []store.ExamCorrectionResourceManifestItem{{ResourceID: secondSnapshot.Resources[1].ResourceID,
 			DisplayName: secondSnapshot.Resources[1].DisplayName, DescriptionMarkdown: secondSnapshot.Resources[1].DescriptionMarkdown}},
 		AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser, model.CandidateCapabilitySubmission, model.CandidateCapabilityWorkspace}, CandidateSummary: "An unnecessary clarification was removed.", AcknowledgementRequired: true,
@@ -334,7 +335,7 @@ func TestExamCorrectionStore(t *testing.T, ss store.Store, probe ExamCorrectionS
 	rollbackInstructions := "Must roll back"
 	rollbackAudit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
 	rollback := &store.ExamCorrectionApplication{RevisionID: result.Revision.ID, ExamID: fixture.examID, SittingID: sitting.ID,
-		CurrentRevisionID: removed.Revision.ID, ExpectedSittingRevision: removed.Sitting.Sitting.Revision, ActorUserID: fixture.actor.ID,
+		CurrentRevisionID: removed.Revision.ID, ExpectedSittingRevision: removed.Sitting.Sitting.Revision, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.actor.ID, model.ActionExamSittingManage),
 		InstructionsMarkdown: &rollbackInstructions, Resources: []store.ExamCorrectionResourceManifestItem{{ResourceID: removedSnapshot.Resources[0].ResourceID,
 			DisplayName: removedSnapshot.Resources[0].DisplayName, DescriptionMarkdown: removedSnapshot.Resources[0].DescriptionMarkdown}},
 		AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser, model.CandidateCapabilitySubmission, model.CandidateCapabilityWorkspace}, CandidateSummary: "A correction rollback was tested.", AcknowledgementRequired: true,
@@ -362,7 +363,7 @@ func TestExamCorrectionStore(t *testing.T, ss store.Store, probe ExamCorrectionS
 	for index := range applications {
 		auditAttempt := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
 		applications[index] = &store.ExamCorrectionApplication{RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID, SittingID: sitting.ID,
-			CurrentRevisionID: current.Sitting.ExamRevisionID, ExpectedSittingRevision: current.Sitting.Revision, ActorUserID: fixture.actor.ID,
+			CurrentRevisionID: current.Sitting.ExamRevisionID, ExpectedSittingRevision: current.Sitting.Revision, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.actor.ID, model.ActionExamSittingManage),
 			InstructionsMarkdown: &texts[index], Resources: []store.ExamCorrectionResourceManifestItem{{ResourceID: racedSnapshot.Resources[0].ResourceID,
 				DisplayName: racedSnapshot.Resources[0].DisplayName, DescriptionMarkdown: racedSnapshot.Resources[0].DescriptionMarkdown}},
 			AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser, model.CandidateCapabilitySubmission, model.CandidateCapabilityWorkspace}, CandidateSummary: "Concurrent correction notice.", AcknowledgementRequired: true,
@@ -402,7 +403,7 @@ func TestExamCorrectionStore(t *testing.T, ss store.Store, probe ExamCorrectionS
 	probe.ExpireStage(t, ctx, expiredStage.ID)
 	expiredAudit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
 	expiredApply := &store.ExamCorrectionApplication{RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID, SittingID: sitting.ID,
-		CurrentRevisionID: winner.Revision.ID, ExpectedSittingRevision: winner.Sitting.Sitting.Revision, ActorUserID: fixture.actor.ID,
+		CurrentRevisionID: winner.Revision.ID, ExpectedSittingRevision: winner.Sitting.Sitting.Revision, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.actor.ID, model.ActionExamSittingManage),
 		Resources: []store.ExamCorrectionResourceManifestItem{
 			{ResourceID: winnerSnapshot.Resources[0].ResourceID, DisplayName: winnerSnapshot.Resources[0].DisplayName, DescriptionMarkdown: winnerSnapshot.Resources[0].DescriptionMarkdown},
 			{ResourceID: expiredStage.ResourceID, DisplayName: "Expired", StageID: expiredStage.ID},
@@ -507,7 +508,7 @@ func TestExamCorrectionStoreLimits(t *testing.T, ss store.Store, probe ExamCorre
 		input := &store.ExamCorrectionApplication{
 			RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID, SittingID: id,
 			CurrentRevisionID: live.Sitting.ExamRevisionID, ExpectedSittingRevision: live.Sitting.Revision,
-			ActorUserID: fixture.actor.ID, InstructionsMarkdown: &instructions, Resources: resources,
+			Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.actor.ID, model.ActionExamSittingManage), InstructionsMarkdown: &instructions, Resources: resources,
 			AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser, model.CandidateCapabilitySubmission, model.CandidateCapabilityWorkspace},
 			CandidateSummary:     "Updated instructions.", PrivateReason: "Clarify the instructions", AppliedAt: DatabaseNow(t, ss),
 			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
@@ -568,7 +569,7 @@ func reserveReadyCorrectionStage(t *testing.T, ctx context.Context, ss store.Sto
 	audit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
 	reservation := &store.ExamCorrectionResourceStageReservation{StageID: model.NewExamCorrectionResourceStageID(), ExamID: fixture.examID,
 		SittingID: sittingID, BaseRevisionID: baseRevisionID, Target: target, ResourceID: resourceID, Entry: entry, FileEntryID: entryID,
-		Revision: revision, Lease: lease, RenditionID: model.NewFileRenditionID(), ActorUserID: fixture.actor.ID, CreatedAt: at,
+		Revision: revision, Lease: lease, RenditionID: model.NewFileRenditionID(), Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.actor.ID, model.ActionExamSittingManage), CreatedAt: at,
 		AuditEventID: audit.ID, AuditAt: DatabaseNow(t, ss)}
 	command := examCommand(fixture.actor.ID, store.ExamCorrectionResourceStageOperation, key, key+"-command")
 	stage, err := ss.ExamCorrection().ReserveResourceStage(ctx, reservation, command)
@@ -598,7 +599,7 @@ func correctionReservationReplay(t *testing.T, ctx context.Context, ss store.Sto
 			Availability: model.FileAvailabilityPending, IndexingState: model.FileIndexingNotRequired},
 		Lease: &model.UploadLease{ID: stage.UploadLeaseID, FileRevisionID: stage.FileRevisionID, CreatedByUserID: fixture.actor.ID,
 			CreatedAt: stage.CreatedAt, UpdatedAt: stage.CreatedAt, ExpiresAt: stage.ExpiresAt, Revision: 1},
-		RenditionID: stage.RenditionID, ActorUserID: fixture.actor.ID, CreatedAt: stage.CreatedAt,
+		RenditionID: stage.RenditionID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.actor.ID, model.ActionExamSittingManage), CreatedAt: stage.CreatedAt,
 		AuditEventID: audit.ID, AuditAt: DatabaseNow(t, ss)}
 }
 

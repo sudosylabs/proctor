@@ -16,12 +16,12 @@ import (
 	"github.com/sudosylabs/proctor/server/app/exam/manageraccess"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/store"
 )
 
 type authorizationDecision struct {
-	override       bool
+	authority      store.ExamAuthority
 	academicUnitID model.AcademicUnitID
-	action         model.Action
 }
 
 func (s *Service) authorizeSitting(
@@ -69,5 +69,8 @@ func (s *Service) authorizeSitting(
 		return authorizationDecision{}, err
 	}
 
-	return authorizationDecision{action == model.ActionExamSittingManageOverride, examAccess.Exam.AcademicUnitID, action}, nil
+	return authorizationDecision{
+		authority:      store.ExamAuthority{Principal: p, Action: action},
+		academicUnitID: examAccess.Exam.AcademicUnitID,
+	}, nil
 }

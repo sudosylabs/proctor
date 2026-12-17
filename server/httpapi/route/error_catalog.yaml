@@ -677,8 +677,6 @@ codes:
     description: "An extension must move the Sitting end later."
   - code: exam.sitting.invalid
     description: "An Exam Sitting field is invalid; `fields` names the rejected input when known."
-  - code: exam.sitting.no_changes
-    description: "The Sitting change would not change the Sitting."
   - code: exam.sitting.not_found
     description: "The Exam Sitting does not exist or is not visible to the caller."
   - code: exam.sitting.revision_conflict

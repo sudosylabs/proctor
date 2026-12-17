@@ -77,11 +77,11 @@ func (s *Service) RequestScreenClip(
 		return RequestScreenClipResult{}, err
 	}
 
-	management, err := s.managers.AuthorizeSittingManage(ctx, inv, command.SittingID)
+	authority, err := s.managers.AuthorizeSittingManage(ctx, inv, command.SittingID)
 	if err != nil {
 		return RequestScreenClipResult{}, err
 	}
-	if management.Override {
+	if !authority.NeedsManager() {
 		// Only the sitting's managers may ask for a candidate's screen; a
 		// management override does not reach it.
 		return RequestScreenClipResult{}, apperror.New("authorization.denied")
@@ -93,7 +93,7 @@ func (s *Service) RequestScreenClip(
 
 	auditID, err := s.auditor.Begin(ctx, access.Mutation{
 		Invocation: inv,
-		Action:     model.ActionExamSittingManage,
+		Action:     authority.Action,
 		Resource:   model.Resource{Type: model.ResourceExamSitting, ID: command.SittingID.String()},
 		ScopeType:  model.RoleScopeClass,
 		ScopeID:    sitting.Sitting.ClassID.String(),
@@ -112,7 +112,7 @@ func (s *Service) RequestScreenClip(
 	}
 
 	stored, err := s.screenClips.RequestScreenClip(ctx, &store.ExamAttemptScreenClipRequest{
-		ExamID: command.ExamID, SittingID: command.SittingID, Clip: clip,
+		ExamID: command.ExamID, SittingID: command.SittingID, Authority: authority, Clip: clip,
 		AuditEventID: auditID, AuditAt: at,
 	}, commandIdempotency)
 	if err != nil {

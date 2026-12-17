@@ -125,3 +125,24 @@ func TestReleaseReplayReturnsRetainedResultWithoutPreparingMail(t *testing.T) {
 	require.NotNil(t, f.persistence.release, "released=%#v error=%v", released, err)
 	require.Nil(t, f.persistence.release.Notice, "released=%#v error=%v", released, err)
 }
+
+// Someone can judge and release without managing the exam. The record must say
+// that they used that.
+func TestAuditsNameTheOverrideTheyRestOn(t *testing.T) {
+	t.Parallel()
+	f := newReviewFixtureWith(t, model.ActionSubmissionReviewOverride, model.ActionSubmissionReleaseOverride)
+	f.unrelated = true
+	f.persistence.mode = "finalize"
+	_, err := f.service.FinalizeExamIntegrityReview(t.Context(), f.inv, TerminalCommand{SubmissionID: f.submissionID,
+		ReviewID: f.reviewID, ExpectedReviewRevision: 2, IdempotencyKey: "finalize-key"})
+	require.NoError(t, err)
+	f.persistence.mode = "release"
+	_, err = f.service.ReleaseStudentExamResult(t.Context(), f.inv, TerminalCommand{SubmissionID: f.submissionID,
+		ReviewID: f.reviewID, ExpectedReviewRevision: 3, IdempotencyKey: "release-key"})
+	require.NoError(t, err)
+	attempts := f.control.Audits.Attempts()
+	require.Len(t, attempts, 2)
+	require.Equal(t, string(model.ActionSubmissionReviewOverride), attempts[0].Action)
+	require.Equal(t, string(model.ActionSubmissionReleaseOverride), attempts[1].Action)
+	require.Equal(t, model.ActionSubmissionReleaseOverride, f.persistence.release.Authority.Action)
+}

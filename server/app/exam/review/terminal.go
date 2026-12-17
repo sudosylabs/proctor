@@ -104,12 +104,12 @@ func (s *Service) terminalMutation(
 		return Result{}, err
 	}
 
-	var override bool
+	var authority store.ExamAuthority
 	var authorization *store.ExamIntegrityReviewAuthorization
 	if kind == terminalRelease {
-		override, authorization, err = s.authorizeReleaseMutation(ctx, inv, submissionID)
+		authority, authorization, err = s.authorizeReleaseMutation(ctx, inv, submissionID)
 	} else {
-		override, authorization, err = s.authorizeReviewMutation(ctx, inv, submissionID)
+		authority, authorization, err = s.authorizeReviewMutation(ctx, inv, submissionID)
 	}
 
 	if err != nil {
@@ -117,7 +117,7 @@ func (s *Service) terminalMutation(
 	}
 
 	return s.authorizedTerminalMutation(ctx, inv, terminalRun{
-		kind: kind, operation: operation, command: commandIdempotency, override: override,
+		kind: kind, operation: operation, command: commandIdempotency, authority: authority,
 		authorization: authorization, submissionID: submissionID, reviewID: reviewID, expectedRevision: expectedRevision,
 	})
 }
@@ -127,7 +127,7 @@ type terminalRun struct {
 	kind             terminalMutationKind
 	operation        string
 	command          *store.CommandIdempotency
-	override         bool
+	authority        store.ExamAuthority
 	authorization    *store.ExamIntegrityReviewAuthorization
 	submissionID     model.SubmissionID
 	reviewID         model.SubmissionReviewID
@@ -138,18 +138,13 @@ type terminalRun struct {
 // authorizedTerminalMutation audits and commits a run whose caller is already
 // authorized for it.
 func (s *Service) authorizedTerminalMutation(ctx context.Context, inv invocation.Invocation, run terminalRun) (Result, error) {
-	kind, override, authorization := run.kind, run.override, run.authorization
+	kind, authority, authorization := run.kind, run.authority, run.authorization
 	submissionID, reviewID, expectedRevision := run.submissionID, run.reviewID, run.expectedRevision
-	operation, commandIdempotency, principal := run.operation, run.command, inv.Principal()
-
-	action := model.ActionSubmissionReview
-	if kind == terminalRelease {
-		action = model.ActionSubmissionRelease
-	}
+	operation, commandIdempotency := run.operation, run.command
 
 	auditID, err := s.auditor.Begin(ctx, access.Mutation{
 		Invocation: inv,
-		Action:     action,
+		Action:     authority.Action,
 		Resource:   model.Resource{Type: model.ResourceSubmission, ID: submissionID.String()},
 		ScopeType:  model.RoleScopeAcademicUnit,
 		ScopeID:    authorization.AcademicUnitID.String(),
@@ -170,6 +165,7 @@ func (s *Service) authorizedTerminalMutation(ctx context.Context, inv invocation
 		// The release-time reservation is a durable write, so it comes after
 		// the audit begins, like every other write.
 		releasePreparation, err = s.reviews.PrepareRelease(ctx, &store.ExamIntegrityReviewReleasePrepare{
+			Authority:        run.authority,
 			SubmissionID:     submissionID,
 			ReviewID:         reviewID,
 			ExpectedRevision: expectedRevision,
@@ -215,8 +211,7 @@ func (s *Service) authorizedTerminalMutation(ctx context.Context, inv invocation
 		stored, err = s.reviews.Release(ctx, &store.ExamIntegrityReviewRelease{
 			SubmissionID:     submissionID,
 			ReviewID:         reviewID,
-			ActorUserID:      principal.UserID,
-			ManagerOverride:  override,
+			Authority:        authority,
 			ExpectedRevision: expectedRevision,
 			ChangedAt:        at,
 			AuditEventID:     auditID,
@@ -229,8 +224,7 @@ func (s *Service) authorizedTerminalMutation(ctx context.Context, inv invocation
 		stored, err = s.reviews.Finalize(ctx, &store.ExamIntegrityReviewFinalize{
 			SubmissionID:     submissionID,
 			ReviewID:         reviewID,
-			ActorUserID:      principal.UserID,
-			ManagerOverride:  override,
+			Authority:        authority,
 			ExpectedRevision: expectedRevision,
 			ChangedAt:        at,
 			AuditEventID:     auditID,

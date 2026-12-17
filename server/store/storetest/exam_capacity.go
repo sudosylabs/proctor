@@ -53,7 +53,7 @@ func RunExamCapacity(t *testing.T, first, peer store.Store, count int, cutOver f
 	// to see and seal exactly the remaining candidates.
 	start = time.Now()
 	cutOver()
-	closeCapacitySitting(t, peer, f)
+	closeSittingEarly(t, peer, f)
 	t.Logf("capacity peer_takeover_and_close=%s", time.Since(start))
 	ctx := t.Context()
 	sealed := 0
@@ -159,36 +159,9 @@ func exerciseCandidate(t *testing.T, ss store.Store, f examAttemptFixture, submi
 	require.Equal(t, input.SubmissionID, result.Receipt.SubmissionID)
 }
 
-func closeCapacitySitting(t *testing.T, ss store.Store, f examAttemptFixture) {
-	t.Helper()
-	ctx := t.Context()
-	now := DatabaseNow(t, ss)
-	result, err := ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{
-		ExamID: f.examID, SittingID: f.sitting.ID, ActorUserID: f.manager.ID, ExpectedRevision: f.sitting.Revision,
-		FinalizeJob:   newExamSittingFinalizeJob(t, f.sitting.ID, f.sitting.Revision+1, now),
-		PrivateReason: "Capacity fixture", ChangedAt: now,
-		AuditEventID: saveExamSittingAudit(t, ctx, ss, f.manager.ID, f.examID, f.unitID).ID, AuditAt: DatabaseNow(t, ss),
-	}, examCommand(f.manager.ID, "exam.sitting.close", "capacity-close", "capacity-close"))
-	require.NoError(t, err)
-	require.True(t, result.Changed)
-}
-
-func prepareCapacityTarget(t *testing.T, ss store.Store, target store.ExamSubmissionAutomaticSealTarget, candidate *model.User) *store.ExamSubmissionAutomaticSeal {
-	t.Helper()
-	ctx := t.Context()
-	audit := saveExamSittingSystemAudit(t, ctx, ss, target.SittingID, target.AcademicUnitID)
-	prep, err := ss.ExamSubmission().PrepareAutomaticSeal(ctx, target)
-	require.NoError(t, err)
-	input := &store.ExamSubmissionAutomaticSeal{
-		Target: target, SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), AuditEventID: audit.ID, AuditAt: prep.SealAt,
-	}
-	attachAutomaticSubmissionReceipt(t, candidate, input)
-	return input
-}
-
 func sealCapacityTarget(t *testing.T, ss store.Store, target store.ExamSubmissionAutomaticSealTarget, candidate *model.User) {
 	t.Helper()
-	input := prepareCapacityTarget(t, ss, target, candidate)
+	input := newAutomaticSeal(t, ss, target, candidate)
 	result, err := ss.ExamSubmission().SealForSittingClose(t.Context(), input)
 	require.NoError(t, err)
 	require.Equal(t, input.SubmissionID, result.Receipt.SubmissionID)
@@ -251,7 +224,7 @@ func RunExamCapacitySealRace(t *testing.T, first, peer store.Store, count int, i
 		return
 	}
 	t.Logf("capacity race_candidates=%d preclose_phase=%s", count, time.Since(start))
-	closeCapacitySitting(t, peer, fixtures[0])
+	closeSittingEarly(t, peer, fixtures[0])
 	options := store.ExamSubmissionAutomaticSealListOptions{SittingID: fixtures[0].sitting.ID, Limit: 200}
 	targetCount := 0
 	for {
@@ -271,7 +244,7 @@ func RunExamCapacitySealRace(t *testing.T, first, peer store.Store, count int, i
 		options.AfterAttemptID = targets[len(targets)-1].AttemptID
 	}
 	require.Equal(t, count, targetCount)
-	interrupted := prepareCapacityTarget(t, peer, attempts[0].target, fixtures[0].candidate)
+	interrupted := newAutomaticSeal(t, peer, attempts[0].target, fixtures[0].candidate)
 	interrupt(interrupted)
 	start = time.Now()
 	// Recover this specific Attempt first so the recovery interval excludes
@@ -333,7 +306,7 @@ func (r *capacitySealRace) race(t *testing.T, first, peer store.Store, f examAtt
 	require.NoError(t, err)
 	require.False(t, target.Replayed)
 	require.True(t, target.SealAt.Equal(r.voluntary.AuditAt))
-	auto := prepareCapacityTarget(t, peer, r.target, f.candidate)
+	auto := newAutomaticSeal(t, peer, r.target, f.candidate)
 	var voluntary *store.ExamSubmissionSealResult
 	var voluntaryErr error
 	ready, start, done := make(chan struct{}), make(chan struct{}), make(chan struct{})

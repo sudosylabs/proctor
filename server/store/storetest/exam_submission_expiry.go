@@ -96,7 +96,7 @@ func managerSealAfterLoss(t *testing.T, ctx context.Context, ss store.Store, sub
 ) error {
 	t.Helper()
 	request := store.ExamSubmissionManagerEndRequest{ExamID: fixture.examID, SittingID: fixture.sitting.ID,
-		AttemptID: attemptID, ActorUserID: fixture.manager.ID, ExpectedAttemptRevision: revision, PrivateReason: "assisted end"}
+		AttemptID: attemptID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedAttemptRevision: revision, PrivateReason: "assisted end"}
 	preparation, err := submissions.PrepareManagerEnd(ctx, request)
 	if err != nil {
 		return err

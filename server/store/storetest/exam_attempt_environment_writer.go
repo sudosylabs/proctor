@@ -308,7 +308,7 @@ func testAttemptEnvironmentWriterLifecycle(t *testing.T, ctx context.Context, ss
 	// A kick freezes the environment but leaves its owner writing, as does
 	// a revoked session.
 	kick := &store.ExamAttemptManualSuspension{ExamID: fixture.examID, SittingID: fixture.sitting.ID,
-		AttemptID: attemptID, SuspensionID: model.NewAttemptSuspensionID(), ActorUserID: fixture.manager.ID,
+		AttemptID: attemptID, SuspensionID: model.NewAttemptSuspensionID(), Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage),
 		ExpectedRevision: connected.Attempt.Revision, PrivateReason: "candidate left the examination room",
 		AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	_, err = ss.ExamAttemptSupervision().SuspendAttempt(ctx, kick,

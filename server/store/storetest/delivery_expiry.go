@@ -72,11 +72,11 @@ func TestDeliveryExpiryStore(t *testing.T, ss store.Store, corrupt ...func(strin
 	require.NoError(t, err)
 	require.Empty(t, due, "unexpired upload selected")
 	subID := sealed.Receipt.SubmissionID
-	draft, err := ss.ExamIntegrityReview().UpdateDraft(ctx, &store.ExamIntegrityReviewDraftMutation{SubmissionID: subID, ReviewID: model.NewSubmissionReviewID(), ActorUserID: f.manager.ID, ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, store.ExamIntegrityReviewDraftOperation, "expiry-review", "expiry-review"))
+	draft, err := ss.ExamIntegrityReview().UpdateDraft(ctx, &store.ExamIntegrityReviewDraftMutation{SubmissionID: subID, ReviewID: model.NewSubmissionReviewID(), Authority: examAuthority(t, ctx, ss, f.examID, f.manager.ID, model.ActionSubmissionReview), ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, store.ExamIntegrityReviewDraftOperation, "expiry-review", "expiry-review"))
 	require.NoError(t, err)
 	finalize := func(revision int64, key string) (*store.ExamIntegrityReviewMutationResult, error) {
 		return ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{
-			SubmissionID: subID, ReviewID: draft.Review.ID, ExpectedRevision: revision, ActorUserID: f.manager.ID,
+			SubmissionID: subID, ReviewID: draft.Review.ID, ExpectedRevision: revision, Authority: examAuthority(t, ctx, ss, f.examID, f.manager.ID, model.ActionSubmissionReview),
 			ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionReview).ID,
 			AuditAt: DatabaseNow(t, ss),
 		}, examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, key, key))
@@ -164,13 +164,13 @@ func TestDeliveryExpiryStore(t *testing.T, ss store.Store, corrupt ...func(strin
 
 	finalized, err := finalize(settled.Review.Revision, "expiry-review-final")
 	require.NoError(t, err)
-	prepared, err := ss.ExamIntegrityReview().PrepareRelease(ctx, &store.ExamIntegrityReviewReleasePrepare{
+	prepared, err := ss.ExamIntegrityReview().PrepareRelease(ctx, &store.ExamIntegrityReviewReleasePrepare{Authority: examAuthority(t, ctx, ss, f.examID, f.manager.ID, model.ActionSubmissionRelease),
 		SubmissionID: subID, ReviewID: finalized.Review.ID, ExpectedRevision: finalized.Review.Revision,
 	})
 	require.NoError(t, err)
 	release := &store.ExamIntegrityReviewRelease{
 		SubmissionID: subID, ReviewID: finalized.Review.ID, ExpectedRevision: finalized.Review.Revision,
-		ActorUserID: f.manager.ID, ChangedAt: prepared.ReleaseAt, AuditAt: prepared.ReleaseAt,
+		Authority: examAuthority(t, ctx, ss, f.examID, f.manager.ID, model.ActionSubmissionRelease), ChangedAt: prepared.ReleaseAt, AuditAt: prepared.ReleaseAt,
 		AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionRelease).ID,
 	}
 	attachResultReleaseMail(t, f.candidate, release)

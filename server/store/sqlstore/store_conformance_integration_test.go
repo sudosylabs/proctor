@@ -216,6 +216,23 @@ func TestExamRevisionStore(t *testing.T) {
 	StoreTest(t, storetest.TestExamRevisionStore)
 }
 
+// The notification, search and recent item suites ran only through the local
+// cache layer's conformance run; they run directly since that layer went.
+func TestNotificationStore(t *testing.T) {
+	t.Parallel()
+	StoreTest(t, storetest.TestNotificationStore)
+}
+
+func TestSearchStore(t *testing.T) {
+	t.Parallel()
+	StoreTest(t, storetest.TestSearchStore)
+}
+
+func TestRecentItemStore(t *testing.T) {
+	t.Parallel()
+	StoreTest(t, storetest.TestRecentItemStore)
+}
+
 func TestExamDraftRestoreStore(t *testing.T) {
 	t.Parallel()
 	StoreTest(t, storetest.TestExamDraftRestoreStore)

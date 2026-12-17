@@ -43,7 +43,7 @@ type createAcademicPeriodRequest struct {
 	OwnerID     string `json:"owner_id"`
 	Name        string `json:"name"`
 	DisplayName string `json:"display_name"`
-	Description string `json:"description"`
+	Description string `json:"description,omitempty"`
 	StartAt     string `json:"start_at"`
 	EndAt       string `json:"end_at"`
 }

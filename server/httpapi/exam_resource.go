@@ -34,7 +34,7 @@ type examResourceHandlers struct {
 type examResourceUploadMetadata struct {
 	ExpectedDraftRevision int64  `json:"expected_revision"`
 	DisplayName           string `json:"display_name"`
-	DescriptionMarkdown   string `json:"description_markdown"`
+	DescriptionMarkdown   string `json:"description_markdown,omitempty"`
 	MediaType             string `json:"media_type"`
 	Size                  *int64 `json:"size"`
 	SHA256                string `json:"sha256"`

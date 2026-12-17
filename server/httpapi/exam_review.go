@@ -84,36 +84,6 @@ type terminalExamIntegrityReviewRequest struct {
 	ExpectedReviewRevision int64  `json:"expected_revision"`
 }
 
-func (b *saveExamIntegrityDecisionRequest) UnmarshalJSON(encoded []byte) error {
-	type wire saveExamIntegrityDecisionRequest
-	var decoded wire
-	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
-		return err
-	}
-	*b = saveExamIntegrityDecisionRequest(decoded)
-	return nil
-}
-
-func (b *updateExamIntegrityReviewRequest) UnmarshalJSON(encoded []byte) error {
-	type wire updateExamIntegrityReviewRequest
-	var decoded wire
-	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
-		return err
-	}
-	*b = updateExamIntegrityReviewRequest(decoded)
-	return nil
-}
-
-func (b *terminalExamIntegrityReviewRequest) UnmarshalJSON(encoded []byte) error {
-	type wire terminalExamIntegrityReviewRequest
-	var decoded wire
-	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
-		return err
-	}
-	*b = terminalExamIntegrityReviewRequest(decoded)
-	return nil
-}
-
 type examIntegrityReviewDecisionResponse struct {
 	InventoryStale   bool               `json:"inventory_stale"`
 	ID               string             `json:"id"`

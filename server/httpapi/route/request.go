@@ -20,14 +20,17 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 )
 
 // DecodeJSON reads one application/json body and rejects unknown or duplicate
-// members. The kernel has already bounded the body for this endpoint.
+// members, and members missing, null or misnamed for target's type (see
+// checkJSONShape). The kernel has already bounded the body for this endpoint.
 func DecodeJSON(request *http.Request, target any) error {
 	if err := RequireJSONMediaType(request); err != nil {
 		return err
@@ -52,6 +55,11 @@ func DecodeJSONObject(data []byte, target any) error {
 }
 
 func decodeJSONValue(data []byte, target any) error {
+	// encoding/json would replace invalid UTF-8 with U+FFFD and decode text
+	// the client never sent.
+	if !utf8.Valid(data) {
+		return errors.New("request body must be valid UTF-8")
+	}
 	tokens := json.NewDecoder(bytes.NewReader(data))
 	tokens.UseNumber()
 	if err := checkJSONMembers(tokens, 0); err != nil {
@@ -61,6 +69,9 @@ func decodeJSONValue(data []byte, target any) error {
 		if err == nil {
 			return errors.New("request body must contain one JSON value")
 		}
+		return err
+	}
+	if err := checkJSONShape(data, reflect.TypeOf(target)); err != nil {
 		return err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))

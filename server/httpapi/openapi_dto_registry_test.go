@@ -634,26 +634,11 @@ var openAPIDTOExceptions = map[string]dtoSchemaException{
 	},
 	// Multipart metadata carries *int64 so the handler can reject a missing
 	// size rather than read it as zero.
-	"ExamResourceUploadMetadata": {
-		Required: []string{"size"},
-		Optional: []string{"description_markdown"},
-	},
+	"ExamResourceUploadMetadata":                  {Required: []string{"size"}},
 	"ExamResourceContentReplacementMetadata":      {Required: []string{"size"}},
 	"ExamSittingCorrectionResourceStageMetadata":  {Required: []string{"size"}},
 	"ExamStarterWorkspaceFileReplacementMetadata": {Required: []string{"size"}},
 	"ExamStarterWorkspaceFileUploadMetadata":      {Required: []string{"size"}},
-	// Creation defaults: an omitted description, instruction, or interval
-	// boundary is empty or starts now.
-	"CreateAcademicPeriodRequest":     {Optional: []string{"description"}},
-	"CreateAcademicUnitRequest":       {Optional: []string{"description"}},
-	"CreateClassRequest":              {Optional: []string{"description"}},
-	"CreateProgrammeRequest":          {Optional: []string{"description"}},
-	"CreateProgrammeLevelRequest":     {Optional: []string{"description"}},
-	"CreateExamRequest":               {Optional: []string{"instructions_markdown"}},
-	"CreateAcademicUnitMemberRequest": {Optional: []string{"start_at"}},
-	"CreateRoleBindingRequest":        {Optional: []string{"start_at"}},
-	"CreateAffiliationRequest":        {Optional: []string{"start_at", "end_at"}},
-	"EnrollClassMemberRequest":        {Optional: []string{"start_at", "end_at"}},
 	// Presence-aware members that may be omitted but never cleared.
 	"ApplyExamSittingCorrectionRequest": {NonNullable: []string{"instructions_markdown", "browser_policy"}},
 	"ArchiveAcademicRequest":            {NonNullable: []string{"expected_revision"}},

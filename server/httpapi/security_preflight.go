@@ -8,11 +8,9 @@
 package httpapi
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
@@ -21,9 +19,9 @@ import (
 )
 
 type prepareSecurityPreflightRequest struct {
-	AttemptID                        string `json:"attempt_id,omitempty"`
-	NativeRegistryDigest             string `json:"native_registry_digest"`
-	ConfigurationManifestFingerprint string `json:"configuration_manifest_fingerprint"`
+	AttemptID                        optionalID `json:"attempt_id,omitempty"`
+	NativeRegistryDigest             string     `json:"native_registry_digest"`
+	ConfigurationManifestFingerprint string     `json:"configuration_manifest_fingerprint"`
 }
 
 func (r *prepareSecurityPreflightRequest) UnmarshalJSON(data []byte) error {
@@ -33,29 +31,12 @@ func (r *prepareSecurityPreflightRequest) UnmarshalJSON(data []byte) error {
 		return err
 	}
 
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(data, &members); err != nil {
-		return err
-	}
-
-	for name, value := range members {
-		if !slices.Contains(
-			[]string{"attempt_id", "native_registry_digest", "configuration_manifest_fingerprint"},
-			name,
-		) ||
-			bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			return errors.New("invalid security preflight member")
-		}
-	}
-
+	// An attempt_id that is present must name an attempt; optionalID refuses
+	// an empty one.
 	if decoded.AttemptID != "" && !model.ExamAttemptID(decoded.AttemptID).IsValid() ||
 		!model.IsValidSHA256Fingerprint(decoded.NativeRegistryDigest) ||
 		!model.IsValidSHA256Fingerprint(decoded.ConfigurationManifestFingerprint) {
 		return errors.New("invalid security preflight identity")
-	}
-
-	if _, exists := members["attempt_id"]; exists && decoded.AttemptID == "" {
-		return errors.New("attempt_id must be omitted or a canonical ID")
 	}
 
 	*r = prepareSecurityPreflightRequest(decoded)

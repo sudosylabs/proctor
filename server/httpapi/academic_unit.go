@@ -64,7 +64,7 @@ type createAcademicUnitRequest struct {
 	Kind        string `json:"kind,omitempty"`
 	Name        string `json:"name"`
 	DisplayName string `json:"display_name"`
-	Description string `json:"description"`
+	Description string `json:"description,omitempty"`
 }
 
 // updateAcademicUnitRequest is a frozen v1 shape: its pointers make an omitted

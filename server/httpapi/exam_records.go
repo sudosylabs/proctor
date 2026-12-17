@@ -192,43 +192,6 @@ type releaseRetentionHoldRequest struct {
 	PrivateReason    string                 `json:"private_reason"`
 }
 
-func (b *completeExamRecordsRequest) UnmarshalJSON(data []byte) error {
-	type wire completeExamRecordsRequest
-	var value wire
-	if err := decodeUTF8JSONObject(data, &value); err != nil {
-		return err
-	}
-	*b = completeExamRecordsRequest(value)
-	return nil
-}
-func (b *waiveSubmissionReviewRequest) UnmarshalJSON(data []byte) error {
-	type wire waiveSubmissionReviewRequest
-	var value wire
-	if err := decodeUTF8JSONObject(data, &value); err != nil {
-		return err
-	}
-	*b = waiveSubmissionReviewRequest(value)
-	return nil
-}
-func (b *createRetentionHoldRequest) UnmarshalJSON(data []byte) error {
-	type wire createRetentionHoldRequest
-	var value wire
-	if err := decodeUTF8JSONObject(data, &value); err != nil {
-		return err
-	}
-	*b = createRetentionHoldRequest(value)
-	return nil
-}
-func (b *releaseRetentionHoldRequest) UnmarshalJSON(data []byte) error {
-	type wire releaseRetentionHoldRequest
-	var value wire
-	if err := decodeUTF8JSONObject(data, &value); err != nil {
-		return err
-	}
-	*b = releaseRetentionHoldRequest(value)
-	return nil
-}
-
 type examRecordsCompletionResponse struct {
 	SittingID                 string `json:"exam_sitting_id"`
 	Revision                  int64  `json:"revision"`

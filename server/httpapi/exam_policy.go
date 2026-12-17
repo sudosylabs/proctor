@@ -8,39 +8,12 @@
 package httpapi
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
 )
-
-// decodeWholeObject decodes a JSON object in which no member may be null and
-// the required ones may not be left out. Go decodes a missing or null member as
-// its zero value, which for a policy reads as turned off, so a policy someone
-// forgot to send would disable the one they have.
-func decodeWholeObject(data []byte, target any, required ...string) error {
-	if err := route.DecodeJSONObject(data, target); err != nil {
-		return err
-	}
-	var present map[string]json.RawMessage
-	if err := json.Unmarshal(data, &present); err != nil {
-		return err
-	}
-	for name, value := range present {
-		if bytes.Equal(value, []byte("null")) {
-			return fmt.Errorf("%s must not be null", name)
-		}
-	}
-	for _, name := range required {
-		if _, ok := present[name]; !ok {
-			return fmt.Errorf("%s is required", name)
-		}
-	}
-	return nil
-}
 
 // optionalID is an identifier a request may leave out. It is empty only when
 // the request did: an empty or malformed one is refused, not read as absent.
@@ -81,7 +54,7 @@ func (d *browserPolicyDocument) UnmarshalJSON(encoded []byte) error {
 	}
 	type wire browserPolicyDocument
 	var decoded wire
-	if err := decodeWholeObject(encoded, &decoded, "enabled"); err != nil {
+	if err := route.DecodeJSONObject(encoded, &decoded); err != nil {
 		return err
 	}
 	var members map[string]json.RawMessage
@@ -96,17 +69,6 @@ func (d *browserPolicyDocument) UnmarshalJSON(encoded []byte) error {
 		return errors.New("disabled browser policy contains enabled fields")
 	}
 	*d = browserPolicyDocument(decoded)
-	return nil
-}
-
-func (d *browserPolicyRuleDocument) UnmarshalJSON(encoded []byte) error {
-	type wire browserPolicyRuleDocument
-	var decoded wire
-	if err := decodeWholeObject(encoded, &decoded, "rule_id", "origin", "path_prefix", "host_match",
-		"allow_redirects", "blocked_navigation_outcome", "institution_http_exception"); err != nil {
-		return err
-	}
-	*d = browserPolicyRuleDocument(decoded)
 	return nil
 }
 
@@ -166,28 +128,13 @@ type examExecutionPolicyDocument struct {
 	Preview     examPreviewPolicyDocument `json:"preview"`
 }
 
-func (d *examExecutionPolicyDocument) UnmarshalJSON(data []byte) error {
-	type wire examExecutionPolicyDocument
-	return decodeWholeObject(data, (*wire)(d), "enabled", "record_input", "terminals", "preview")
-}
-
 type examPreviewPolicyDocument struct {
 	Enabled bool              `json:"enabled"`
 	Ports   []model.PortRange `json:"ports"`
-}
-
-func (d *examPreviewPolicyDocument) UnmarshalJSON(data []byte) error {
-	type wire examPreviewPolicyDocument
-	return decodeWholeObject(data, (*wire)(d), "enabled", "ports")
 }
 
 // examHelpPolicyDocument is the help policy, as requested and as returned.
 type examHelpPolicyDocument struct {
 	Enabled  bool `json:"enabled"`
 	Requests int  `json:"requests"`
-}
-
-func (d *examHelpPolicyDocument) UnmarshalJSON(data []byte) error {
-	type wire examHelpPolicyDocument
-	return decodeWholeObject(data, (*wire)(d), "enabled", "requests")
 }

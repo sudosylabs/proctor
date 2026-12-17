@@ -29,11 +29,16 @@ import (
 
 // InvalidRequest returns request.invalid wrapping err: the one code for a
 // request the transport cannot decode, or whose path, query or body value is
-// malformed. The cause is kept for diagnostics and never presented.
+// malformed. The cause is kept for diagnostics and never presented; a body
+// member the request got wrong is named in the field.
 func InvalidRequest(err error) error {
 	out := apperror.New("request.invalid")
 	if err != nil {
 		out = out.Wrap(err)
+	}
+	var member *MemberError
+	if errors.As(err, &member) && member.Path != "" {
+		out = out.WithField("field", member.Path)
 	}
 	return out
 }

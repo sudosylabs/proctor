@@ -126,8 +126,9 @@ required work, commit a Job or fact with the change instead.
 - Is the credential and assurance classification explicit?
 - Are the CSRF and Origin rules for cookie mutations correct?
 - Is the request body size limited before decoding?
-- Does strict JSON reject unknown fields, duplicates where required, and
-  trailing values?
+- Do the request type's tags say which fields are required and nullable, so
+  the strict decoder and the OpenAPI document agree, without a hand-written
+  presence check?
 - Are request and response DTOs separate from domain and Store types?
 - Are public errors allowlisted, and do unknown errors fail closed?
 - Does concealment avoid revealing that a protected resource exists?

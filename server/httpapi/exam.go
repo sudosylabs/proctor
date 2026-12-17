@@ -22,7 +22,7 @@ import (
 type createExamRequest struct {
 	AcademicUnitID       string `json:"academic_unit_id"`
 	Title                string `json:"title"`
-	InstructionsMarkdown string `json:"instructions_markdown"`
+	InstructionsMarkdown string `json:"instructions_markdown,omitempty"`
 }
 
 type archiveExamRequest struct {

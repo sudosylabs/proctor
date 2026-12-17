@@ -28,8 +28,8 @@ type affiliationResponse struct {
 
 type createAffiliationRequest struct {
 	Kind    model.AffiliationKind `json:"kind"`
-	StartAt string                `json:"start_at"`
-	EndAt   string                `json:"end_at"`
+	StartAt string                `json:"start_at,omitempty"`
+	EndAt   string                `json:"end_at,omitempty"`
 }
 
 type affiliationHandlers struct {

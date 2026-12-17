@@ -123,7 +123,8 @@ const rehearseRetriesVariable = "PROCTOR_TEST_REHEARSE_RETRIES"
 // runOnce stops rehearsing retries on a test Store, for a test that pins one
 // interleaving of concurrent transactions or counts attempts: a rehearsed
 // retry rolls the first attempt back, which lets the other transaction go
-// first, an order the test does not expect but the Store allows.
+// first, an order the test does not expect but the Store allows. The Store
+// then runs every transaction once, as test Stores do without rehearsal.
 func (ss *SQLStore) runOnce() *SQLStore {
 	ss.retrier.rehearse = false
 	return ss
@@ -141,13 +142,9 @@ func openStore(t *testing.T, dataSource string, offset *TestClockOffset) *SQLSto
 	t.Helper()
 	settings := databaseSettings(dataSource)
 	settings.ClockOffset = offset
-	rehearse := os.Getenv(rehearseRetriesVariable) != ""
-	if rehearse {
-		settings.TransactionRetry = TransactionRetry{Attempts: 2, InitialBackoff: time.Millisecond, MaxBackoff: time.Millisecond}
-	}
 	sqlStore, err := New(context.Background(), settings)
 	require.NoError(t, err)
-	sqlStore.retrier.rehearse = rehearse
+	sqlStore.retrier.rehearse = os.Getenv(rehearseRetriesVariable) != ""
 	if _, err := sqlStore.ApplyPendingMigrations(context.Background()); err != nil {
 		_ = sqlStore.Close()
 		require.NoError(t, err)

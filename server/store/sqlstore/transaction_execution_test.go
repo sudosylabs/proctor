@@ -279,7 +279,8 @@ func (t *transactionTestTx) Rollback() error {
 func TestRehearsedRetryRunsEveryBodyTwiceAndCommitsOnce(t *testing.T) {
 	t.Parallel()
 
-	retrier := &transactionRetrier{policy: TransactionRetry{Attempts: 2, InitialBackoff: time.Millisecond, MaxBackoff: time.Millisecond}, rehearse: true}
+	// A rehearsing retrier needs no policy: see transactionRetrier.rehearse.
+	retrier := &transactionRetrier{rehearse: true}
 	run := func(once bool) []string {
 		var events []string
 		begin := func(context.Context) (*transactionTestTx, error) {

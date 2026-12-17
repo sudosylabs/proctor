@@ -64,7 +64,9 @@ type transactionRetrier struct {
 	exhausted atomic.Uint64
 	// rehearse, for tests only, fails the first attempt of every transaction
 	// as a deadlock once its body has run, so the body runs again on a fresh
-	// transaction: see rehearsedDeadlock.
+	// transaction: see rehearsedDeadlock. It needs no policy: the rehearsal is
+	// the one failure a rehearsing retrier retries, and turning rehearse off
+	// leaves a test Store's zero policy, which runs every transaction once.
 	rehearse bool
 }
 
@@ -95,12 +97,20 @@ func (ss *SQLStore) TransactionRetries() TransactionRetryCounts {
 // when the context ends during the backoff, so a caller that went away is not
 // reported as a deadlock. A nil retrier runs once.
 func (r *transactionRetrier) again(ctx context.Context, attempt int, delay *time.Duration, err error) (bool, error) {
-	if r == nil || r.policy.Attempts <= 1 || !IsTransientError(err) {
+	if r == nil {
 		return false, err
 	}
-	// A rehearsing test Store retries only its own rehearsal, so a real
-	// deadlock still fails a lock-order test on its first occurrence.
-	if r.rehearse && err != rehearsedDeadlock { //nolint:errorlint // the rehearsal's own value, never wrapped
+	// A rehearsing test Store retries its own rehearsal and nothing else,
+	// whatever its policy says, so a real deadlock still fails a lock-order
+	// test on its first occurrence.
+	if r.rehearse {
+		if err != rehearsedDeadlock { //nolint:errorlint // the rehearsal's own value, never wrapped
+			return false, err
+		}
+		r.retried.Add(1)
+		return true, nil
+	}
+	if r.policy.Attempts <= 1 || !IsTransientError(err) {
 		return false, err
 	}
 	if attempt >= r.policy.Attempts {

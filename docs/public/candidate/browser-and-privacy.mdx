@@ -37,14 +37,13 @@ How much of the address is kept depends on what happened:
   case.
 - For an invalid URL, it keeps an empty scheme, host and path.
 
-## What Proctor never collects
+## What Browser Activity never includes
 
 Query strings, fragments, user names or passwords in URLs, page content, page
 titles, referrers, headers, cookies, page structure (DOM data), downloads,
 local file paths and anything carried inside a scheme are not part of the
-policy and are not recorded. The first version of integrity evidence also
-leaves out screenshots, webcam, clipboard, source code and any other
-open-ended data.
+policy and are not recorded. Browser evidence also leaves out pictures of the
+pages, webcam, clipboard, source code and any other open-ended data.
 
 Activity is evidence kept to a minimum to protect your privacy. It isn't a
 verdict. Neither the time on your computer nor anything Desktop claims decides
@@ -55,6 +54,27 @@ invents navigation that didn't happen.
 Desktop may keep sending records while the Sitting is paused, or while a
 correction is waiting for you to acknowledge it. That lets the records catch
 up, but it doesn't let you interact with the Exam.
+
+## When the Exam records your screen
+
+Some Exams also record your screen. This is off unless the Exam's creator turns
+it on, and you can't start such an Exam until your computer lets Desktop record.
+
+Desktop records the whole session, from when the Exam opens until you submit,
+and keeps the recording on your computer. A recording can show anything on your
+screen, including things that have nothing to do with the Exam, so close what
+you don't want in it.
+
+Only the parts the server asks for are uploaded:
+
+- the minute before and after a moment that raised a Flag;
+- a range that one of the Exam's Managers asks for, with a written reason.
+
+Each kind is limited to ten requests per Attempt. People who supervise the
+Sitting and may see Submissions can watch an uploaded part, and so can those who
+review your Submission once you have handed it in. Every request and every
+viewing is audited. The uploaded parts are integrity evidence, and are kept as
+long as the rest of it.
 
 ## Who can see it and how long it is kept
 

@@ -1115,7 +1115,7 @@
         "status": "approved",
         "basis": "Contains product concepts and synthetic labels only; no Institution, User, Exam, credential, hostname, or operational data."
       },
-      "alt": "The Browser Policy decides which pages open, three kinds of top-level events are recorded, and a minimal record is kept. A separate list shows what is never collected, such as query strings, page content, cookies and screenshots.",
+      "alt": "The Browser Policy decides which pages open, three kinds of top-level events are recorded, and a minimal record is kept. A separate list shows what is never part of it, such as query strings, page content, cookies and pictures of pages.",
       "caption": "Proctor keeps a cut-down record of top-level pages only, never page content, and marks missing records as gaps.",
       "theme": "site",
       "visual_system": "proctor-diagrams-v2",

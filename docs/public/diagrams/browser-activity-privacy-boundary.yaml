@@ -14,11 +14,11 @@ blocks:
         accent: true
     gap: wide
   - row:
-      - card: Never collected
+      - card: Never part of it
         dashed: true
         items:
           - Query strings and fragments
           - Page content and titles
           - Headers, cookies and referrers
           - Downloads and local paths
-          - Screenshots, webcam and clipboard
+          - Page pictures, webcam and clipboard

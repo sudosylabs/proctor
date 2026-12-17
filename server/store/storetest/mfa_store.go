@@ -116,6 +116,17 @@ func testMFALifecycleAndSessionAssurance(t *testing.T, ss store.Store) {
 	require.True(t, store.IsNotFound(ss.MFA().ConsumeSecondFactor(
 		ctx, &store.MFASecondFactorConsumption{UserID: user.ID, CredentialID: activated.Credential.ID, TimeStep: step, RecoveryCodeHash: "", VerifiedAt: now.Add(2 * time.Millisecond)},
 	)), "replayed TOTP time step error")
+	// The node checks its own clock; the store allows a step more for skew
+	// between node and database, and no further.
+	require.NoError(t, ss.MFA().ConsumeSecondFactor(
+		ctx, &store.MFASecondFactorConsumption{UserID: user.ID, CredentialID: activated.Credential.ID, TimeStep: step + 1, VerifiedAt: now.Add(2 * time.Millisecond)},
+	), "a step the node accepted across a boundary")
+	farErr := ss.MFA().ConsumeSecondFactor(
+		ctx, &store.MFASecondFactorConsumption{UserID: user.ID, CredentialID: activated.Credential.ID, TimeStep: step + 3, VerifiedAt: now.Add(2 * time.Millisecond)},
+	)
+	var far *store.ErrConflict
+	require.ErrorAs(t, farErr, &far, "a step far from the database clock")
+	require.Equal(t, "verification_expired", far.Constraint, "a step far from the database clock")
 	require.NoError(t, ss.MFA().ConsumeSecondFactor(
 		ctx, &store.MFASecondFactorConsumption{UserID: user.ID, CredentialID: activated.Credential.ID, TimeStep: 0, RecoveryCodeHash: firstHash, VerifiedAt: now.Add(3 * time.Millisecond)},
 	))

@@ -289,8 +289,12 @@ func consumeExactMFAFactor(
 	at time.Time,
 ) error {
 	if step > 0 {
+		// The node accepted the code within one step of its own clock. One
+		// more step here absorbs node-database skew, so a code verified just
+		// across a step boundary is not refused; the replay guard below, not
+		// this window, is what makes a step usable once.
 		currentStep := at.Unix() / 30
-		if step < currentStep-1 || step > currentStep+1 {
+		if step < currentStep-2 || step > currentStep+2 {
 			return store.NewErrConflict("mfa_credential", "verification_expired", nil)
 		}
 

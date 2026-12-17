@@ -585,3 +585,16 @@ func administrativeReplayAudit(idField, id string, noOp bool, originalAuditID st
 	}
 	return commandAudit{result: data, operation: "administrative replay"}
 }
+
+// markReplayAudit adds to a replayed command's audit result what every replay
+// records: that it replayed, and the audit event of the run it repeats when
+// one was recorded. A command written as an explicit sequence (draft edits,
+// Exam Resources) closes its replay's audit with this, so a replay is never
+// left open for the abandonment sweep.
+func markReplayAudit(result map[string]any, earlier *commandOutcomeRow) map[string]any {
+	result["idempotency_replayed"] = true
+	if earlier.OriginalAuditID.Valid && earlier.OriginalAuditID.String != "" {
+		result["original_audit_event_id"] = earlier.OriginalAuditID.String
+	}
+	return result
+}

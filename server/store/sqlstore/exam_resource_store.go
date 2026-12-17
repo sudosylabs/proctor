@@ -384,9 +384,7 @@ func replayExamResourceCommand(
 	if err := decodeOutcome([]byte(earlier.Outcome), &outcome); err != nil {
 		return nil, invalidPersistedState("command_outcome", "outcome", err)
 	}
-	audit := examResourceAudit(input.ExamID, outcome)
-	audit["idempotency_replayed"] = true
-	audit["original_audit_event_id"] = earlier.OriginalAuditID.String
+	audit := markReplayAudit(examResourceAudit(input.ExamID, outcome), earlier)
 	if err := completeCommandAuditNow(ctx, tx, input.AuditEventID, commandAudit{result: audit}); err != nil {
 		return nil, err
 	}

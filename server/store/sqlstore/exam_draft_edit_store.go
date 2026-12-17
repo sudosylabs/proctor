@@ -125,12 +125,10 @@ func replayExamDraftEdit(
 	if err != nil {
 		return nil, err
 	}
-	result := map[string]any{
-		"exam_id":                 edit.ExamID.String(),
-		"draft_revision":          outcome.Revision,
-		"idempotency_replayed":    true,
-		"original_audit_event_id": earlier.OriginalAuditID.String,
-	}
+	result := markReplayAudit(map[string]any{
+		"exam_id":        edit.ExamID.String(),
+		"draft_revision": outcome.Revision,
+	}, earlier)
 	if !outcome.Changed {
 		result["no_op"] = true
 	}

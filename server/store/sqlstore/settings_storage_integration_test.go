@@ -135,8 +135,7 @@ func checkFencedReservations(t *testing.T, db *SQLStore, actor model.UserID) {
 	require.NoError(t, err)
 	_, err = db.File().CreateRevisionUpload(ctx, &store.FileRevisionUploadCreation{EntryID: entry.ID, Revision: revision, Lease: lease})
 	require.ErrorIs(t, err, model.ErrStorageMoving)
-	_, err = db.ExamResource().ReserveUpload(ctx, &store.ExamResourceUploadReservation{ExamID: exam.ID, ActorUserID: actor, ExpectedDraftRevision: 1,
-		ResourceID: model.NewExamResourceID(), Entry: entry, Revision: revision, Lease: lease})
+	_, err = db.ExamResource().ReserveUpload(ctx, &store.ExamResourceUploadReservation{ActorUserID: actor, Entry: entry, Revision: revision, Lease: lease})
 	require.ErrorIs(t, err, model.ErrStorageMoving)
 	err = db.ExamAttemptScreenClip().RecordScreenClipChunk(ctx, &store.ExamAttemptScreenClipChunk{})
 	require.ErrorIs(t, err, model.ErrStorageMoving)

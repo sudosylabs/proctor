@@ -179,9 +179,16 @@ func TestExamAuthoringIntegration(t *testing.T) {
 	require.True(t, remainsManager)
 	require.False(t, owner)
 	require.True(t, relationships[managerUser.ID])
-	removedCreator, appErr := helper.App.ExamAuthoring.RemoveExamManager(ctx, managerInvocation, exam.ManagerChangeCommand{
+	removeCreator := exam.ManagerChangeCommand{
 		ExamID: created.Exam.ID, UserID: teacher.ID, ExpectedExamRevision: 3, IdempotencyKey: "exam-manager-remove-creator",
-	})
+	}
+	_, appErr = helper.App.ExamAuthoring.RemoveExamManager(ctx, managerInvocation, removeCreator)
+	require.True(t, apperror.Is(appErr, "authentication.token_invalid"), "a session revoked with the account changes nothing: %v", appErr)
+	managerLogin = loginIntegrationUser(t, helper.Handler(), managerUser.Username, password, model.SessionClientCLI, "exam-manager-cli")
+	managerPrincipal, appErr = helper.App.Identity.AuthenticateAccess(ctx, managerLogin.Tokens.AccessToken)
+	require.NoError(t, appErr)
+	managerInvocation = invocation.New(*managerPrincipal, model.RequestMetadata{RequestID: "exam-manager-integration"})
+	removedCreator, appErr := helper.App.ExamAuthoring.RemoveExamManager(ctx, managerInvocation, removeCreator)
 	require.NoError(t, appErr, "creator relationship removal = %#v", removedCreator)
 	require.Equal(t, int64(4), removedCreator.Exam.Revision, "creator relationship removal = %#v", removedCreator)
 	require.Equal(t, teacher.ID, removedCreator.Manager.UserID, "creator relationship removal = %#v", removedCreator)

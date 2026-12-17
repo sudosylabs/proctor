@@ -1466,7 +1466,7 @@ func newExamAttemptFixtureWithAssistantOptions(t *testing.T, ctx context.Context
 		draftRevision = finalized.Value.DraftRevision
 	}
 	directory := starterWorkspaceMutation(t, ctx, ss, created.Value.Exam.ID, manager.ID, programme.AcademicUnitID, draftRevision,
-		model.NewStarterWorkspaceEntryID(), "cmd", now.Add(time.Millisecond))
+		model.NewStarterWorkspaceEntryID(), "cmd")
 	_, err := ss.ExamStarterWorkspace().CreateDirectory(ctx, directory,
 		examCommand(manager.ID, "exam.starter_workspace.directory.create", "attempt-dir", "attempt-dir"))
 	require.NoError(t, err)
@@ -1477,11 +1477,11 @@ func newExamAttemptFixtureWithAssistantOptions(t *testing.T, ctx context.Context
 		examCommand(manager.ID, "exam.starter_workspace.file.create", "attempt-file", "attempt-file"))
 	require.NoError(t, err)
 	draftRevision++
-	publication := examRevisionPublication(t, ctx, ss, created.Value.Exam.ID, manager.ID, programme.AcademicUnitID, draftRevision, now.Add(3*time.Millisecond))
-	publication.ExecutionEnabled = execution != nil
+	publication := examRevisionPublication(t, ctx, ss, created.Value.Exam.ID, manager.ID, programme.AcademicUnitID, draftRevision)
+	publication.Installation.ExecutionEnabled = execution != nil
 	if assistant != nil {
-		publication.AssistantEnabled = true
-		publication.AssistantProviders = []string{"campus"}
+		publication.Installation.AssistantEnabled = true
+		publication.Installation.AssistantProviders = []string{"campus"}
 	}
 	published, err := ss.ExamRevision().Publish(ctx, publication, examCommand(manager.ID, "exam.revision.publish", "attempt-revision", "attempt-revision"))
 	require.NoError(t, err)

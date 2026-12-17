@@ -88,7 +88,7 @@ func TestEditDraftRecordsEveryKindOfChange(t *testing.T) {
 			edited, editErr := fixture.editDraft(test.change)
 			require.NoError(t, editErr)
 			require.Equal(t, EditedDraft{ExamID: fixture.examID, Revision: 2, UpdatedAt: authoringNow(), Changed: true}, edited)
-			require.Equal(t, &store.ExamDraftEdit{ExamID: fixture.examID, Principal: fixture.inv.Principal(), Action: model.ActionExamManage, ExpectedRevision: 1,
+			require.Equal(t, &store.ExamDraftEdit{ExamID: fixture.examID, Authority: store.ExamAuthority{Principal: fixture.inv.Principal(), Action: model.ActionExamManage}, ExpectedRevision: 1,
 				Change: test.change, AuditEventID: fixture.onlyAttempt(t).ID}, fixture.persistence.draftEdit)
 
 			// Equality also shows that no authored text or profile is audited.
@@ -205,7 +205,7 @@ func TestEditDraftUsesTheOverrideOnlyForSomeoneWhoIsNotAManager(t *testing.T) {
 	outsider.persistence.actorIsManager = false
 	_, err := outsider.editDraft(model.HelpPolicy{Enabled: true, Requests: 2})
 	require.NoError(t, err)
-	require.Equal(t, model.ActionExamManageOverride, outsider.persistence.draftEdit.Action)
+	require.Equal(t, model.ActionExamManageOverride, outsider.persistence.draftEdit.Authority.Action)
 	require.Equal(t, []string{decided(model.ActionExamManageOverride, outsider.examResource(), model.AuditStatusSuccess)}, outsider.decisions())
 
 	// A manager needs exam.manage; holding the override does not stand in.

@@ -495,7 +495,7 @@ func revokeIntegrityReviewManager(t *testing.T, ctx context.Context, ss store.St
 	require.True(t, access.ConsistentWith(fixture.examID, fixture.unitID), "Access returned a result inconsistent with its request")
 	at := DatabaseNow(t, ss)
 	add := newExamManagerMutation(t, ctx, ss, fixture.examID, fixture.manager.ID, replacement.ID,
-		access.Exam.Revision, at, false)
+		access.Exam.Revision, false)
 	add.Notices = examManagerMailNotices(t, at,
 		examManagerMailRecipient{replacement.ID, model.MailTemplateExamManagerAdded})
 	added, err := ss.ExamAuthoring().AddManager(ctx, add,
@@ -503,7 +503,7 @@ func revokeIntegrityReviewManager(t *testing.T, ctx context.Context, ss store.St
 	require.NoError(t, err)
 	transferAt := at.Add(time.Millisecond)
 	transfer := newExamManagerMutation(t, ctx, ss, fixture.examID, fixture.manager.ID, replacement.ID,
-		added.Exam.Revision, transferAt, false)
+		added.Exam.Revision, false)
 	transfer.Notices = examManagerMailNotices(t, transferAt,
 		examManagerMailRecipient{fixture.manager.ID, model.MailTemplateExamOwnershipTransferredFromYou},
 		examManagerMailRecipient{replacement.ID, model.MailTemplateExamOwnershipTransferredToYou})
@@ -512,7 +512,7 @@ func revokeIntegrityReviewManager(t *testing.T, ctx context.Context, ss store.St
 	require.NoError(t, err)
 	removeAt := transferAt.Add(time.Millisecond)
 	remove := newExamManagerMutation(t, ctx, ss, fixture.examID, replacement.ID, fixture.manager.ID,
-		transferred.Exam.Revision, removeAt, false)
+		transferred.Exam.Revision, false)
 	remove.Notices = examManagerMailNotices(t, removeAt,
 		examManagerMailRecipient{fixture.manager.ID, model.MailTemplateExamManagerRemoved})
 	_, err = ss.ExamAuthoring().RemoveManager(ctx, remove,

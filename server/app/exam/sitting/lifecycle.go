@@ -77,7 +77,6 @@ func (s *Service) CancelExamSitting(
 		resource,
 		at,
 		model.ActionExamSittingManage,
-		model.ActionExamSittingManageOverride,
 	)
 	if err != nil {
 		return store.ExamSittingSnapshot{}, err
@@ -269,7 +268,6 @@ func (s *Service) ExtendExamSitting(
 		resource,
 		at,
 		model.ActionExamSittingManage,
-		model.ActionExamSittingManageOverride,
 	)
 	if err != nil {
 		return store.ExamSittingSnapshot{}, err
@@ -368,7 +366,6 @@ func (s *Service) runManagerTransition(
 		resource,
 		at,
 		model.ActionExamSittingManage,
-		model.ActionExamSittingManageOverride,
 	)
 	if err != nil {
 		return store.ExamSittingSnapshot{}, err

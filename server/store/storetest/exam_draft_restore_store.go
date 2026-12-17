@@ -34,7 +34,7 @@ func TestExamDraftRestoreStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	resourceID, original := added.Value.Resource.ID, added.Value.Resource.SelectedFileRevisionID
 	directoryID := model.NewStarterWorkspaceEntryID()
-	_, err = ss.ExamStarterWorkspace().CreateDirectory(ctx, starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 2, directoryID, "cmd", at.Add(2*time.Second)),
+	_, err = ss.ExamStarterWorkspace().CreateDirectory(ctx, starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 2, directoryID, "cmd"),
 		examCommand(creator.ID, "exam.starter_workspace.directory.create", "restore-directory", "restore-directory-command"))
 	require.NoError(t, err)
 	fileID := model.NewStarterWorkspaceEntryID()
@@ -43,7 +43,7 @@ func TestExamDraftRestoreStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	frozenObject := created.Object
 
-	published, err := ss.ExamRevision().Publish(ctx, examRevisionPublication(t, ctx, ss, examID, creator.ID, unit.ID, 4, at.Add(4*time.Second)),
+	published, err := ss.ExamRevision().Publish(ctx, examRevisionPublication(t, ctx, ss, examID, creator.ID, unit.ID, 4),
 		examCommand(creator.ID, "exam.revision.publish", "restore-publish", "restore-publish-command"))
 	require.NoError(t, err)
 	revisionID := published.Revision.ID
@@ -69,9 +69,9 @@ func TestExamDraftRestoreStore(t *testing.T, ss store.Store) {
 	// file revision again and names them.
 	editor := saveUser(t, ctx, ss)
 	restoreResource := func(expected int64, key string) (*store.ExamResourceCommandResult, error) {
-		return ss.ExamResource().RestoreContent(ctx, &store.ExamResourceContentRestore{ExamID: examID, ActorUserID: editor.ID, ManagerOverride: true,
-			ExpectedDraftRevision: expected, ResourceID: resourceID, FromRevisionID: revisionID, ChangedAt: at.Add(8 * time.Second),
-			AuditEventID: saveExamResourceAudit(t, ctx, ss, examID, editor.ID, unit.ID).ID, AuditAt: at.Add(8 * time.Second)},
+		return ss.ExamResource().RestoreContent(ctx, &store.ExamResourceContentRestore{
+			ExamDraftContentChange: examDraftContentChange(t, ctx, ss, examID, editor.ID, expected, model.ActionExamManageOverride),
+			ResourceID:             resourceID, FromRevisionID: revisionID},
 			examCommand(editor.ID, "exam.resource.restore", key, key+"-command"))
 	}
 	restoredResource, err := restoreResource(8, "restore-resource-content")
@@ -79,15 +79,16 @@ func TestExamDraftRestoreStore(t *testing.T, ss store.Store) {
 	require.Equal(t, original, restoredResource.Value.Resource.SelectedFileRevisionID)
 	require.Equal(t, editor.ID, restoredResource.Value.Resource.UpdatedByUserID)
 	require.Equal(t, int64(9), restoredResource.Value.DraftRevision)
-	_, err = restoreResource(9, "restore-resource-again")
-	require.ErrorAs(t, err, &conflict)
-	require.Equal(t, "exam_resource_no_changes", conflict.Constraint, "restoring what the draft already holds changes nothing")
+	unchangedResource, err := restoreResource(9, "restore-resource-again")
+	require.NoError(t, err)
+	require.False(t, unchangedResource.Changed, "restoring what the draft already holds changes nothing")
+	require.Equal(t, int64(9), unchangedResource.Value.DraftRevision)
 
 	// The starter file comes back as the frozen object, current again, and the
 	// replaced object waits for cleanup.
 	restoreFile := func(expected int64, entryID model.StarterWorkspaceEntryID, key string) (*store.ExamStarterWorkspaceMutationResult, error) {
-		mutation := starterWorkspaceMutation(t, ctx, ss, examID, editor.ID, unit.ID, expected, entryID, "", at.Add(9*time.Second))
-		mutation.ManagerOverride = true
+		mutation := starterWorkspaceMutation(t, ctx, ss, examID, editor.ID, unit.ID, expected, entryID, "")
+		mutation.Authority.Action = model.ActionExamManageOverride
 		mutation.FromRevisionID = revisionID
 		return ss.ExamStarterWorkspace().RestoreFile(ctx, mutation, examCommand(editor.ID, "exam.starter_workspace.file.restore", key, key+"-command"))
 	}
@@ -109,16 +110,17 @@ func TestExamDraftRestoreStore(t *testing.T, ss store.Store) {
 	require.Equal(t, int64(10), replay.DraftRevision)
 
 	// Refusals change nothing.
-	_, err = restoreFile(10, fileID, "restore-file-again")
-	require.ErrorAs(t, err, &conflict)
-	require.Equal(t, "workspace_no_changes", conflict.Constraint)
+	unchangedFile, err := restoreFile(10, fileID, "restore-file-again")
+	require.NoError(t, err)
+	require.False(t, unchangedFile.Changed)
+	require.Equal(t, int64(10), unchangedFile.DraftRevision)
 	_, err = restoreFile(10, newFileID, "restore-new-file")
 	require.ErrorAs(t, err, &conflict)
 	require.Equal(t, "workspace_not_in_revision", conflict.Constraint, "the revision never had this file")
 	_, err = restoreFile(10, directoryID, "restore-directory")
 	require.ErrorAs(t, err, &conflict)
 	require.Equal(t, "workspace_entry_kind", conflict.Constraint)
-	_, err = ss.ExamStarterWorkspace().RemoveEntry(ctx, starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 10, newFileID, "", at.Add(10*time.Second)),
+	_, err = ss.ExamStarterWorkspace().RemoveEntry(ctx, starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 10, newFileID, ""),
 		examCommand(creator.ID, "exam.starter_workspace.entry.remove", "restore-remove", "restore-remove-command"))
 	require.NoError(t, err)
 	_, err = restoreFile(11, newFileID, "restore-removed")

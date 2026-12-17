@@ -24387,7 +24387,6 @@
           "exam.resource.content_invalid",
           "exam.resource.invalid",
           "exam.resource.limit",
-          "exam.resource.no_changes",
           "exam.resource.not_found",
           "exam.resource.not_in_revision",
           "exam.resource.order_invalid",
@@ -24441,7 +24440,6 @@
           "exam.starter_workspace.entry_limit",
           "exam.starter_workspace.invalid",
           "exam.starter_workspace.move_conflict",
-          "exam.starter_workspace.no_changes",
           "exam.starter_workspace.not_found",
           "exam.starter_workspace.not_in_revision",
           "exam.starter_workspace.object_conflict",
@@ -57926,7 +57924,7 @@
         }
       ],
       "put": {
-        "description": "Sets a new order for all of the Draft's Resources. The change is made only if expected_revision still matches the Draft's current revision. List every current Resource ID exactly once. If the list is out of date or incomplete, the request fails and no Resource moves.",
+        "description": "Sets a new order for all of the Draft's Resources. The change is made only if expected_revision still matches the Draft's current revision. List every current Resource ID exactly once. If the list is out of date or incomplete, the request fails and no Resource moves. Sending the order the Draft already has succeeds and leaves its revision as it is.",
         "operationId": "reorderExamDraftResources",
         "parameters": [
           {
@@ -57994,7 +57992,6 @@
           "idempotency.key_invalid",
           "idempotency.conflict",
           "idempotency.in_progress",
-          "exam.resource.no_changes",
           "exam.resource.order_invalid",
           "authentication.required",
           "authentication.token_invalid",
@@ -58099,7 +58096,7 @@
         }
       ],
       "patch": {
-        "description": "Changes the display name, the Markdown description, or both, for one Resource on the Draft. The change is made only if expected_revision still matches the Draft's current revision. The content, its digest and the Resource's position stay the same. A field you leave out stays as it is.",
+        "description": "Changes the display name, the Markdown description, or both, for one Resource on the Draft. The change is made only if expected_revision still matches the Draft's current revision. The content, its digest and the Resource's position stay the same. A field you leave out stays as it is. Sending what the Resource already says succeeds and leaves the Draft's revision as it is.",
         "operationId": "editExamDraftResourceMetadata",
         "parameters": [
           {
@@ -58167,7 +58164,6 @@
           "idempotency.key_invalid",
           "idempotency.conflict",
           "idempotency.in_progress",
-          "exam.resource.no_changes",
           "exam.resource.revision_conflict",
           "authentication.required",
           "authentication.token_invalid",
@@ -58382,7 +58378,7 @@
         }
       ],
       "post": {
-        "description": "Makes the Resource show the file that from_revision_id published for it, with nothing uploaded. The display name, description and position stay as they are. The change is made only if expected_revision still matches the Draft's current revision. A revision without this Resource fails with exam.resource.not_in_revision, and one that already matches with exam.resource.no_changes. A Resource removed from the Draft can't be restored.",
+        "description": "Makes the Resource show the file that from_revision_id published for it, with nothing uploaded. The display name, description and position stay as they are. The change is made only if expected_revision still matches the Draft's current revision. A revision without this Resource fails with exam.resource.not_in_revision. If the Draft already shows that file, the request succeeds and leaves the Draft's revision as it is. A Resource removed from the Draft can't be restored.",
         "operationId": "restoreExamDraftResourceContent",
         "parameters": [
           {
@@ -58450,7 +58446,6 @@
           "idempotency.key_invalid",
           "idempotency.conflict",
           "idempotency.in_progress",
-          "exam.resource.no_changes",
           "exam.resource.not_in_revision",
           "exam.resource.limit",
           "exam.resource.revision_conflict",
@@ -58800,7 +58795,7 @@
         }
       ],
       "patch": {
-        "description": "Renames or moves one file or directory to a new path in a single step. The change is made only if expected_revision still matches the Draft's current revision. The request fails, and nothing changes, if the new parent doesn't exist, the path is taken, a directory would move inside itself, or the path is the same as before.",
+        "description": "Renames or moves one file or directory to a new path in a single step. The change is made only if expected_revision still matches the Draft's current revision. The request fails, and nothing changes, if the new parent doesn't exist, the path is taken, or a directory would move inside itself. Moving an entry to the path it already has succeeds and leaves the Draft's revision as it is.",
         "operationId": "moveExamDraftStarterWorkspaceEntry",
         "parameters": [
           {
@@ -58870,7 +58865,6 @@
           "idempotency.in_progress",
           "exam.starter_workspace.path_conflict",
           "exam.starter_workspace.parent_not_found",
-          "exam.starter_workspace.no_changes",
           "exam.starter_workspace.move_conflict",
           "authentication.required",
           "authentication.token_invalid",
@@ -58894,7 +58888,7 @@
         }
       ],
       "post": {
-        "description": "Gives the file the content from_revision_id published for it, at the file's current path, with nothing uploaded; its content_version is the revision's again. The change is made only if expected_revision still matches the Draft's current revision. A revision without this file fails with exam.starter_workspace.not_in_revision, a directory with exam.starter_workspace.entry_kind, and content that already matches with exam.starter_workspace.no_changes. A file removed from the Draft can't be restored.",
+        "description": "Gives the file the content from_revision_id published for it, at the file's current path, with nothing uploaded; its content_version is the revision's again. The change is made only if expected_revision still matches the Draft's current revision. A revision without this file fails with exam.starter_workspace.not_in_revision, and a directory with exam.starter_workspace.entry_kind. If the file already has that content, the request succeeds and leaves the Draft's revision as it is. A file removed from the Draft can't be restored.",
         "operationId": "restoreExamDraftStarterWorkspaceFile",
         "parameters": [
           {
@@ -58962,7 +58956,6 @@
           "idempotency.key_invalid",
           "idempotency.conflict",
           "idempotency.in_progress",
-          "exam.starter_workspace.no_changes",
           "exam.starter_workspace.not_in_revision",
           "exam.starter_workspace.entry_kind",
           "exam.starter_workspace.object_conflict",
@@ -59370,7 +59363,6 @@
           "idempotency.in_progress",
           "exam.starter_workspace.path_conflict",
           "exam.starter_workspace.parent_not_found",
-          "exam.starter_workspace.no_changes",
           "exam.starter_workspace.move_conflict",
           "authentication.required",
           "authentication.token_invalid",

@@ -134,16 +134,16 @@ func testExamCatalogListAndArchive(t *testing.T, ss store.Store) {
 	})
 	require.NoError(t, err)
 
-	archiveAt := firstAt.Add(2 * time.Hour)
-	archive := newExamArchive(t, ctx, ss, first.Value.Exam.ID, creator.ID, 1, archiveAt)
+	beforeArchive := DatabaseNow(t, ss)
+	archive := newExamArchive(t, ctx, ss, first.Value.Exam.ID, creator.ID, 1)
 	command := examCommand(creator.ID, "exam.archive", "archive-key", "archive-command")
 	archived, err := ss.ExamAuthoring().Archive(ctx, archive, command)
 	require.NoError(t, err)
 	require.False(t, archived.Replayed)
 	require.True(t, archived.Value.IsArchived())
 	require.Equal(t, int64(2), archived.Value.Revision)
-	require.True(t, archived.Value.ArchivedAt.Time.Equal(archiveAt))
-	replay := newExamArchive(t, ctx, ss, first.Value.Exam.ID, creator.ID, 1, archiveAt.Add(time.Minute))
+	require.False(t, archived.Value.ArchivedAt.Time.Before(beforeArchive), "the archive time is the Store's")
+	replay := newExamArchive(t, ctx, ss, first.Value.Exam.ID, creator.ID, 1)
 	replayed, err := ss.ExamAuthoring().Archive(ctx, replay, command)
 	require.NoError(t, err)
 	require.True(t, replayed.Replayed)
@@ -152,12 +152,12 @@ func testExamCatalogListAndArchive(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.Len(t, archivedPage, 1)
 	require.Equal(t, first.Value.Exam.ID, archivedPage[0].ID)
-	_, err = ss.ExamAuthoring().Archive(ctx, newExamArchive(t, ctx, ss, first.Value.Exam.ID, creator.ID, 2, archiveAt.Add(time.Minute)), examCommand(creator.ID, "exam.archive", "archive-again", "archive-again-command"))
+	_, err = ss.ExamAuthoring().Archive(ctx, newExamArchive(t, ctx, ss, first.Value.Exam.ID, creator.ID, 2), examCommand(creator.ID, "exam.archive", "archive-again", "archive-again-command"))
 	var conflict *store.ErrConflict
 	require.ErrorAs(t, err, &conflict)
 	require.Equal(t, "exam_archived", conflict.Constraint)
 
-	unarchive := newExamArchive(t, ctx, ss, first.Value.Exam.ID, creator.ID, 2, archiveAt.Add(time.Hour))
+	unarchive := newExamArchive(t, ctx, ss, first.Value.Exam.ID, creator.ID, 2)
 	unarchived, err := ss.ExamAuthoring().Unarchive(ctx, unarchive, examCommand(creator.ID, "exam.unarchive", "unarchive", "unarchive-command"))
 	require.NoError(t, err)
 	require.False(t, unarchived.Value.IsArchived())
@@ -169,18 +169,18 @@ func testExamCatalogListAndArchive(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.True(t, slices.ContainsFunc(activePage, func(summary store.ExamSummary) bool { return summary.ID == first.Value.Exam.ID }),
 		"the unarchived exam is missing from the active list")
-	_, err = ss.ExamAuthoring().Unarchive(ctx, newExamArchive(t, ctx, ss, first.Value.Exam.ID, creator.ID, 3, archiveAt.Add(2*time.Hour)),
+	_, err = ss.ExamAuthoring().Unarchive(ctx, newExamArchive(t, ctx, ss, first.Value.Exam.ID, creator.ID, 3),
 		examCommand(creator.ID, "exam.unarchive", "unarchive-again", "unarchive-again-command"))
 	require.ErrorAs(t, err, &conflict)
 	require.Equal(t, "exam_active", conflict.Constraint)
-	reArchived, err := ss.ExamAuthoring().Archive(ctx, newExamArchive(t, ctx, ss, first.Value.Exam.ID, creator.ID, 3, archiveAt.Add(3*time.Hour)),
+	reArchived, err := ss.ExamAuthoring().Archive(ctx, newExamArchive(t, ctx, ss, first.Value.Exam.ID, creator.ID, 3),
 		examCommand(creator.ID, "exam.archive", "archive-after-restore", "archive-after-restore-command"))
 	require.NoError(t, err)
 	require.Equal(t, int64(4), reArchived.Value.Revision)
 
 	concurrent := createCatalogExam(t, ctx, ss, unit.ID, creator.ID, firstAt.Add(3*time.Minute), "catalog-concurrent")
-	left := newExamArchive(t, ctx, ss, concurrent.Value.Exam.ID, creator.ID, 1, archiveAt.Add(2*time.Minute))
-	right := newExamArchive(t, ctx, ss, concurrent.Value.Exam.ID, creator.ID, 1, archiveAt.Add(3*time.Minute))
+	left := newExamArchive(t, ctx, ss, concurrent.Value.Exam.ID, creator.ID, 1)
+	right := newExamArchive(t, ctx, ss, concurrent.Value.Exam.ID, creator.ID, 1)
 	commands := []*store.CommandIdempotency{
 		examCommand(creator.ID, "exam.archive", "archive-concurrent-left", "archive-concurrent-left-command"),
 		examCommand(creator.ID, "exam.archive", "archive-concurrent-right", "archive-concurrent-right-command"),
@@ -219,7 +219,7 @@ func testExamCatalogListAndArchive(t *testing.T, ss store.Store) {
 	require.Equal(t, 1, conflicted, "concurrent archives: successes")
 }
 
-func createCatalogExam(t *testing.T, ctx context.Context, ss store.Store, unitID model.AcademicUnitID, creatorID model.UserID, at time.Time, key string) *store.ExamAuthoringCommandResult {
+func createCatalogExam(t *testing.T, ctx context.Context, ss store.Store, unitID model.AcademicUnitID, creatorID model.UserID, at time.Time, key string) *store.ExamCreationResult {
 	t.Helper()
 	creation := newExamAuthoringCreation(t, ctx, ss, unitID, creatorID, at)
 	creation.Draft.Title = key
@@ -228,7 +228,7 @@ func createCatalogExam(t *testing.T, ctx context.Context, ss store.Store, unitID
 	return created
 }
 
-func newExamArchive(t *testing.T, ctx context.Context, ss store.Store, examID model.ExamID, actorID model.UserID, expectedRevision int64, at time.Time) *store.ExamArchive {
+func newExamArchive(t *testing.T, ctx context.Context, ss store.Store, examID model.ExamID, actorID model.UserID, expectedRevision int64) *store.ExamArchive {
 	t.Helper()
 	exam, err := ss.ExamAuthoring().Resolve(ctx, examID)
 	require.NoError(t, err)
@@ -236,6 +236,6 @@ func newExamArchive(t *testing.T, ctx context.Context, ss store.Store, examID mo
 		Resource: model.Resource{Type: model.ResourceExam, ID: examID.String()}, ScopeType: model.RoleScopeAcademicUnit,
 		ScopeID: exam.AcademicUnitID.String(), Status: model.AuditStatusAttempt, NodeID: "test-node"})
 	require.NoError(t, err)
-	return &store.ExamArchive{ExamID: examID, ActorUserID: actorID, ExpectedRevision: expectedRevision,
-		At: at, AuditEventID: audit.ID, AuditAt: at}
+	return &store.ExamArchive{ExamID: examID, Authority: examAuthority(t, ctx, ss, examID, actorID, model.ActionExamManage),
+		ExpectedRevision: expectedRevision, AuditEventID: audit.ID}
 }

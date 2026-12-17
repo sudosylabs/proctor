@@ -41,8 +41,8 @@ func TestCheckExamDraftReportsEveryProblemWithPublishingsCodes(t *testing.T) {
 	}, check.Problems)
 	require.Equal(t, []string{decided(model.ActionExamPublish, f.examResource(), model.AuditStatusSuccess)}, f.decisions(),
 		"the check is authorized like publishing")
-	require.False(t, revisions.checkInput.ManagerOverride)
-	require.Equal(t, "https://institution.example", revisions.checkInput.InstitutionOrigin)
+	require.Equal(t, store.ExamAuthority{Principal: f.inv.Principal(), Action: model.ActionExamPublish}, revisions.checkInput.Authority)
+	require.Equal(t, "https://institution.example", revisions.checkInput.Installation.InstitutionOrigin)
 }
 
 func TestCheckExamDraftEveryReasonHasAPresentation(t *testing.T) {

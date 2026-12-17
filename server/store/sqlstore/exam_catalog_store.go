@@ -303,12 +303,13 @@ func (s SQLExamAuthoringStore) setExamArchived(
 	command *store.CommandIdempotency,
 	archived bool,
 ) (*store.ExamArchiveCommandResult, error) {
-	prepared, err := prepareExamArchive(input)
-	if err != nil || command == nil {
-		if err != nil {
-			return nil, err
-		}
-		return nil, store.NewErrInvalidInput("exam", "idempotency", nil)
+	if input == nil ||
+		!input.ExamID.IsValid() ||
+		!input.Authority.IsFor(model.ActionExamManage) ||
+		input.ExpectedRevision < 1 ||
+		!input.AuditEventID.IsValid() ||
+		command == nil {
+		return nil, store.NewErrInvalidInput("exam", "archive", nil)
 	}
 
 	name := "exam archive"
@@ -317,9 +318,17 @@ func (s SQLExamAuthoringStore) setExamArchived(
 	}
 	result, err := runIdempotentMutation(ctx, s.SQLStore, name, idempotentMutation[*model.Exam]{
 		command:      command,
-		auditEventID: prepared.AuditEventID,
+		auditEventID: input.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (*model.Exam, error) {
-			return setExamArchived(ctx, tx, prepared, archived)
+			return changeExam(ctx, tx, input.ExamID, input.Authority, lockExamToChange, func(exam *lockedExam) (*model.Exam, error) {
+				if err := setExamArchived(ctx, tx, input, exam, archived); err != nil {
+					return nil, err
+				}
+				return exam.Exam, completeCommandAudit(ctx, tx, input.AuditEventID, exam.at, commandAudit{
+					operation: name,
+					result:    map[string]any{"exam_id": exam.ID.String(), "exam_revision": exam.Revision},
+				})
+			})
 		},
 		encode: func(exam *model.Exam) ([]byte, error) {
 			return encodeOutcome(examArchiveOutcome{Exam: newExamDocument(exam)})
@@ -333,18 +342,12 @@ func (s SQLExamAuthoringStore) setExamArchived(
 			return outcome.Exam.model()
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, exam *model.Exam, originalAuditID string) error {
-			encoded, encodeErr := model.EncodeAuditData(map[string]any{
+			return completeCommandAuditNow(ctx, tx, input.AuditEventID, commandAudit{result: map[string]any{
 				"exam_id":                 exam.ID.String(),
 				"exam_revision":           exam.Revision,
 				"idempotency_replayed":    true,
 				"original_audit_event_id": originalAuditID,
-			})
-			if encodeErr != nil {
-				return encodeErr
-			}
-
-			_, completeErr := completeAuditEvent(ctx, tx, prepared.AuditEventID, model.AuditStatusSuccess, "", encoded, prepared.AuditAt)
-			return completeErr
+			}})
 		},
 	})
 	if err != nil {
@@ -369,86 +372,24 @@ func validateExamListOptions(options store.ExamListOptions) error {
 	return nil
 }
 
-func prepareExamArchive(input *store.ExamArchive) (*store.ExamArchive, error) {
-	if input == nil ||
-		!input.ExamID.IsValid() ||
-		!input.ActorUserID.IsValid() ||
-		input.ExpectedRevision < 1 ||
-		input.At.IsZero() ||
-		!input.AuditEventID.IsValid() ||
-		input.AuditAt.IsZero() {
-		return nil, store.NewErrInvalidInput("exam", "archive", nil)
-	}
-
-	prepared := *input
-	return &prepared, nil
-}
-
-func setExamArchived(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamArchive, archived bool) (*model.Exam, error) {
-	var row examAccessRow
-	if err := tx.Get(ctx, &row, examAccessSelect+` FOR UPDATE OF e`, input.ActorUserID.String(), input.ExamID.String()); err != nil {
-		return nil, translateError("exam", input.ExamID.String(), err)
-	}
-	if !row.ActorIsManager && !input.ManagerOverride {
-		return nil, store.NewErrNotFound("exam_manager", input.ActorUserID.String())
-	}
-
-	exam, err := row.model()
-	if err != nil {
-		return nil, err
-	}
+func setExamArchived(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamArchive, exam *lockedExam, archived bool) error {
 	switch {
 	case archived && exam.IsArchived():
-		return nil, store.NewErrConflict("exam", "exam_archived", nil)
+		return store.NewErrConflict("exam", "exam_archived", nil)
 	case !archived && !exam.IsArchived():
-		return nil, store.NewErrConflict("exam", "exam_active", nil)
+		return store.NewErrConflict("exam", "exam_active", nil)
 	}
 	if exam.Revision != input.ExpectedRevision {
-		return nil, store.NewErrConflict("exam", "exam_revision", nil)
+		return store.NewErrConflict("exam", "exam_revision", nil)
 	}
 	change, apply := "archive", exam.Archive
 	if !archived {
 		change, apply = "unarchive", exam.Unarchive
 	}
-	if err = apply(model.TimeUTC(input.At)); err != nil {
-		return nil, store.NewErrInvalidInput("exam", change, nil).Wrap(err)
+	if err := apply(exam.at); err != nil {
+		return store.NewErrInvalidInput("exam", change, nil).Wrap(err)
 	}
-
-	var archivedAt any
-	if exam.ArchivedAt.Valid {
-		archivedAt = exam.ArchivedAt.Time
-	}
-	result, err := tx.Exec(
-		ctx,
-		`UPDATE exams
-		SET updated_at = ?, archived_at = ?, revision = ?
-		WHERE id = ?
-			AND revision = ?`,
-		exam.UpdatedAt,
-		archivedAt,
-		exam.Revision,
-		exam.ID.String(),
-		input.ExpectedRevision,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("%s Exam: %w", change, translateError("exam", exam.ID.String(), err))
-	}
-
-	if affected, rowsErr := result.RowsAffected(); rowsErr != nil {
-		return nil, fmt.Errorf("inspect Exam %s: %w", change, rowsErr)
-	} else if affected != 1 {
-		return nil, store.NewErrConflict("exam", "exam_revision", nil)
-	}
-
-	encoded, err := model.EncodeAuditData(map[string]any{"exam_id": exam.ID.String(), "exam_revision": exam.Revision})
-	if err != nil {
-		return nil, err
-	}
-	if _, err := completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", encoded, input.AuditAt); err != nil {
-		return nil, fmt.Errorf("complete Exam %s audit: %w", change, err)
-	}
-
-	return exam, nil
+	return saveExam(ctx, tx, exam.Exam)
 }
 
 func (r examSummaryRow) model() (store.ExamSummary, error) {

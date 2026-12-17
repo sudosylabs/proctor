@@ -227,11 +227,7 @@ func (s *Service) stageAndFinalize(
 	}
 
 	mutation := &store.ExamStarterWorkspaceMutation{
-		ExamID:                 examID,
-		ActorUserID:            inv.Principal().UserID,
-		ManagerOverride:        authorization.override,
-		ExpectedDraftRevision:  expectedRevision,
-		ChangedAt:              at,
+		ExamDraftContentChange: contentChange(inv, authorization, examID, expectedRevision),
 		EntryID:                entryID,
 		Path:                   path,
 		ObjectID:               objectID,
@@ -311,13 +307,9 @@ func (s *Service) RestoreExamStarterWorkspaceFile(
 	}
 
 	mutation := &store.ExamStarterWorkspaceMutation{
-		ExamID:                command.ExamID,
-		ActorUserID:           inv.Principal().UserID,
-		ManagerOverride:       authorization.override,
-		ExpectedDraftRevision: command.ExpectedDraftRevision,
-		ChangedAt:             model.TimeUTC(s.now()),
-		EntryID:               command.EntryID,
-		FromRevisionID:        command.FromRevisionID,
+		ExamDraftContentChange: contentChange(inv, authorization, command.ExamID, command.ExpectedDraftRevision),
+		EntryID:                command.EntryID,
+		FromRevisionID:         command.FromRevisionID,
 	}
 	// Clients see a restore as new content, like a replacement.
 	return s.runMutation(ctx, inv, authorization, "file_restore", ChangeFileReplaced, mutation, commandIdempotency, s.workspaces.RestoreFile)

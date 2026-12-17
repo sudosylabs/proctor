@@ -1508,7 +1508,6 @@ components:
         - exam.resource.content_invalid
         - exam.resource.invalid
         - exam.resource.limit
-        - exam.resource.no_changes
         - exam.resource.not_found
         - exam.resource.not_in_revision
         - exam.resource.order_invalid
@@ -1562,7 +1561,6 @@ components:
         - exam.starter_workspace.entry_limit
         - exam.starter_workspace.invalid
         - exam.starter_workspace.move_conflict
-        - exam.starter_workspace.no_changes
         - exam.starter_workspace.not_found
         - exam.starter_workspace.not_in_revision
         - exam.starter_workspace.object_conflict

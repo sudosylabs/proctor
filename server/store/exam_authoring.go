@@ -74,7 +74,10 @@ func (s *ExamAccessSnapshot) ConsistentAndValidWith(examID model.ExamID) bool {
 		s.Exam.ID != examID)
 }
 
-type ExamAuthoringCommandResult struct {
+// ExamCreationResult is the exam a creation or a copy made. A replay describes
+// the exam as it is now: it may have changed since, and the caller may no longer
+// manage it.
+type ExamCreationResult struct {
 	Value    *ExamAuthoringSnapshot
 	Replayed bool
 }
@@ -187,13 +190,10 @@ type ExamManagerListOptions struct {
 // TransferOwner.
 type ExamManagerMutation struct {
 	ExamID           model.ExamID
-	ActorUserID      model.UserID
+	Authority        ExamAuthority
 	TargetUserID     model.UserID
-	ManagerOverride  bool
 	ExpectedRevision int64
-	ChangedAt        time.Time
 	AuditEventID     model.AuditEventID
-	AuditAt          time.Time
 	Notices          []ExamManagerMail
 }
 
@@ -211,15 +211,12 @@ type ExamManagerCommandResult struct {
 	Replayed bool
 }
 
-// ExamArchive archives or unarchives an exam at At.
+// ExamArchive archives or unarchives an exam that is still at ExpectedRevision.
 type ExamArchive struct {
 	ExamID           model.ExamID
-	ActorUserID      model.UserID
-	ManagerOverride  bool
+	Authority        ExamAuthority
 	ExpectedRevision int64
-	At               time.Time
 	AuditEventID     model.AuditEventID
-	AuditAt          time.Time
 }
 
 type ExamArchiveCommandResult struct {
@@ -233,21 +230,16 @@ type ExamAuthoringCreation struct {
 	Exam         *model.Exam
 	Draft        *model.ExamDraft
 	Manager      *model.ExamManager
+	Authority    ExamCreationAuthority
 	AuditEventID model.AuditEventID
-	AuditAt      time.Time
 }
 
 // ExamDraftEdit is one change to the draft of an active exam, made only if the
-// draft is still at ExpectedRevision. Action is what the application
-// authorized Principal to do: exam.manage as one of the exam's managers, or
-// exam.manage.override. It must still hold when the edit is made, so an edit
-// whose authority ended in between is refused as an authorization conflict.
-// AuditEventID is a begun attempt of this submission's own, also when the
-// command is a replay.
+// draft is still at ExpectedRevision. AuditEventID is a begun attempt of this
+// submission's own, also when the command is a replay.
 type ExamDraftEdit struct {
 	ExamID           model.ExamID
-	Principal        model.Principal
-	Action           model.Action
+	Authority        ExamAuthority
 	ExpectedRevision int64
 	Change           model.ExamDraftChange
 	AuditEventID     model.AuditEventID
@@ -267,24 +259,24 @@ type ExamDraftEditReceipt struct {
 // ExamAuthoringStore persists exams and their drafts. Create commits the exam,
 // its draft, the creator as manager and the audit together.
 type ExamAuthoringStore interface {
-	Create(context.Context, *ExamAuthoringCreation, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
+	Create(context.Context, *ExamAuthoringCreation, *CommandIdempotency) (*ExamCreationResult, error)
 	// ReserveCopy commits an invisible copy reservation; CommitCopy makes it
 	// visible with its Resources and Starter Workspace in one transaction. A
 	// replay of CommitCopy returns the copy first committed, and the replay's
 	// own reservation lapses.
 	ReserveCopy(context.Context, *ExamCopyReservation) error
-	// FindCopy returns the retained outcome. It returns ErrNotFound before
-	// a copy has committed for the command.
-	FindCopy(context.Context, *CommandIdempotency) (*ExamAuthoringSnapshot, error)
-	// ReplayCopy acknowledges the retained outcome and commits both audit receipts.
+	// FindCopy returns which exam the command made. It returns ErrNotFound
+	// before a copy has committed for the command.
+	FindCopy(context.Context, *CommandIdempotency) (model.ExamID, error)
+	// ReplayCopy returns the copy the command made, and completes both audits.
 	ReplayCopy(context.Context, *CommandIdempotency, ExamCopyReplay) (*ExamAuthoringSnapshot, error)
-	CommitCopy(context.Context, *ExamCopyCommit, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
+	CommitCopy(context.Context, *ExamCopyCommit, *CommandIdempotency) (*ExamCreationResult, error)
 	// EditDraft commits one change to a draft with its audit and its receipt.
 	// It first resolves a replay. Otherwise it locks the exam, rechecks the
-	// manager relationship unless overridden, and refuses an archived exam, a
-	// stale revision, and a policy that is invalid or names an unusable
-	// profile, in that order. A valid change that alters nothing succeeds and
-	// leaves the draft, its revision included, as it was.
+	// caller's authority, and refuses an archived exam, a stale revision, and a
+	// policy that is invalid or names an unusable profile, in that order. A
+	// valid change that alters nothing succeeds and leaves the draft, its
+	// revision included, as it was.
 	EditDraft(context.Context, *ExamDraftEdit, *CommandIdempotency) (*ExamDraftEditReceipt, error)
 	// List orders by (UpdatedAt, ExamID) descending. Unit, archive state, role
 	// scope, membership and manager checks, manager counts and draft titles all
@@ -298,18 +290,18 @@ type ExamAuthoringStore interface {
 	// grouped query per count.
 	CountExamActions(context.Context, ExamActionCountOptions) (map[model.ExamID]ExamActionCounts, error)
 	// Archive resolves a replay first. Otherwise it locks the exam, rechecks
-	// the manager relationship unless overridden, rejects archived or stale
-	// state, and records the archive time without deleting rows. Of concurrent
-	// new commands one commits and the rest get a conflict.
+	// the caller's authority, rejects archived or stale state, and records the
+	// archive time without deleting rows. Of concurrent new commands one
+	// commits and the rest get a conflict.
 	Archive(context.Context, *ExamArchive, *CommandIdempotency) (*ExamArchiveCommandResult, error)
 	// Unarchive is Archive's reverse: it rejects an exam that is not
 	// archived, then clears the archive time.
 	Unarchive(context.Context, *ExamArchive, *CommandIdempotency) (*ExamArchiveCommandResult, error)
 	// ListManagers orders by (GrantedAt, UserID) descending.
 	ListManagers(context.Context, ExamManagerListOptions) ([]ExamManagerSummary, error)
-	// AddManager, RemoveManager and TransferOwner lock the exam and recheck its
-	// state, revision, the actor's relationship unless overridden, and the
-	// target's eligibility. A deferred constraint also keeps the owner a
+	// AddManager, RemoveManager and TransferOwner lock the exam and recheck the
+	// actor's authority, the exam's state and revision, and the target's
+	// eligibility. A deferred constraint also keeps the owner a
 	// manager.
 	AddManager(context.Context, *ExamManagerMutation, *CommandIdempotency) (*ExamManagerCommandResult, error)
 	RemoveManager(context.Context, *ExamManagerMutation, *CommandIdempotency) (*ExamManagerCommandResult, error)
@@ -364,12 +356,4 @@ func (o ExamListOptions) Validate() error {
 	}
 
 	return nil
-}
-
-// ExamCopyReplay identifies the two audit attempts for an authorized replay.
-type ExamCopyReplay struct {
-	SourceExamID       model.ExamID
-	CreateAuditEventID model.AuditEventID
-	SourceAuditEventID model.AuditEventID
-	AuditAt            time.Time
 }

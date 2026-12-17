@@ -70,7 +70,7 @@ func (a *Authoring) EditDraft(ctx context.Context, inv invocation.Invocation, co
 	if err != nil {
 		return EditedDraft{}, examStoreErrors.Translate(err)
 	}
-	action, err := a.actionForAccess(ctx, principal.UserID, examAccess, model.TimeUTC(a.now()), model.ActionExamManage, model.ActionExamManageOverride)
+	action, err := a.actionForAccess(ctx, principal.UserID, examAccess, model.TimeUTC(a.now()), model.ActionExamManage)
 	if err != nil {
 		return EditedDraft{}, err
 	}
@@ -99,14 +99,13 @@ func (a *Authoring) EditDraft(ctx context.Context, inv invocation.Invocation, co
 
 	receipt, err := a.exams.EditDraft(ctx, &store.ExamDraftEdit{
 		ExamID:           command.ExamID,
-		Principal:        principal,
-		Action:           action,
+		Authority:        store.ExamAuthority{Principal: principal, Action: action},
 		ExpectedRevision: command.ExpectedDraftRevision,
 		Change:           command.Change,
 		AuditEventID:     auditID,
 	}, key)
 	if err != nil {
-		failures := examDraftEditStoreErrors
+		failures := examStoreErrors
 		failures.InvalidField = edit.part
 		failure := failures.Translate(err)
 		return EditedDraft{}, errors.Join(failure, a.auditor.Fail(ctx, auditID, apperror.CodeOf(failure, "exam.unavailable")))

@@ -11,6 +11,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 
 func TestExamAuthoringStore(t *testing.T, ss store.Store) {
 	t.Run("CreateGetAndReplay", func(t *testing.T) { testExamAuthoringCreateGetAndReplay(t, ss) })
+	t.Run("CreateTheLongest", func(t *testing.T) { testExamAuthoringCreateTheLongest(t, ss) })
 	t.Run("EditDraft", func(t *testing.T) { testExamDraftEdit(t, ss) })
 	t.Run("ListCatalogAndArchive", func(t *testing.T) { testExamCatalogListAndArchive(t, ss) })
 	t.Run("ManageManagersAndOwnership", func(t *testing.T) { testExamManagersAndOwnership(t, ss) })
@@ -104,6 +106,32 @@ func testExamAuthoringCreateGetAndReplay(t *testing.T, ss store.Store) {
 	require.Equal(t, managerView.Capacity, outsiderView.Capacity, "persisted capacity")
 }
 
+// Instructions may fill more than a retained command outcome holds. Repeating
+// the creation answers with the exam as it is by then, not as it was made.
+func testExamAuthoringCreateTheLongest(t *testing.T, ss store.Store) {
+	ctx := context.Background()
+	institution := saveInstitution(t, ctx, ss)
+	unit := saveAcademicUnit(t, ctx, ss, institution.ID.String(), "", "longest-exam-unit")
+	creator := saveUser(t, ctx, ss)
+	command := examCommand(creator.ID, "exam.create", "longest", "longest")
+	creation := newExamAuthoringCreation(t, ctx, ss, unit.ID, creator.ID, DatabaseNow(t, ss))
+	creation.Draft.InstructionsMarkdown = strings.Repeat(`"`, model.ExamInstructionsMarkdownMaxBytes)
+	created, err := ss.ExamAuthoring().Create(ctx, creation, command)
+	require.NoError(t, err)
+	require.Equal(t, creation.Draft.InstructionsMarkdown, created.Value.Draft.InstructionsMarkdown)
+
+	title := "Renamed since"
+	_, err = editExamDraft(t, ctx, ss, creation.Exam.ID, creator.ID, 1, model.ExamDraftText{Title: &title}, "longest-rename")
+	require.NoError(t, err)
+	again := newExamAuthoringCreation(t, ctx, ss, unit.ID, creator.ID, DatabaseNow(t, ss))
+	replayed, err := ss.ExamAuthoring().Create(ctx, again, command)
+	require.NoError(t, err)
+	require.True(t, replayed.Replayed)
+	require.Equal(t, creation.Exam.ID, replayed.Value.Exam.ID)
+	require.Equal(t, title, replayed.Value.Draft.Title)
+	require.Equal(t, creation.Draft.InstructionsMarkdown, replayed.Value.Draft.InstructionsMarkdown)
+}
+
 func testExamAuthoringAuditAtomicity(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	institution := saveInstitution(t, ctx, ss)
@@ -130,6 +158,15 @@ func examCommand(userID model.UserID, operation, key, fingerprint string) *store
 
 func newExamAuthoringCreation(t *testing.T, ctx context.Context, ss store.Store, unitID model.AcademicUnitID, creatorID model.UserID, at time.Time) *store.ExamAuthoringCreation {
 	t.Helper()
+	return newExamAuthoringCreationBy(t, ctx, ss, unitID, examCreationAuthority(t, ctx, ss, creatorID, unitID), at)
+}
+
+func newExamAuthoringCreationBy(
+	t *testing.T, ctx context.Context, ss store.Store,
+	unitID model.AcademicUnitID, authority store.ExamCreationAuthority, at time.Time,
+) *store.ExamAuthoringCreation {
+	t.Helper()
+	creatorID := authority.Principal.UserID
 	exam, err := model.NewExam(model.NewExamID(), unitID, creatorID, at)
 	require.NoError(t, err)
 	draft, err := model.NewExamDraft(exam.ID, "Programming Languages", "", model.DefaultExamPolicySet(), creatorID, at)
@@ -145,6 +182,7 @@ func newExamAuthoringCreation(t *testing.T, ctx context.Context, ss store.Store,
 	require.NoError(t, err)
 	return &store.ExamAuthoringCreation{
 		Exam: exam, Draft: draft, Manager: manager,
-		AuditEventID: audit.ID, AuditAt: at,
+		Authority:    authority,
+		AuditEventID: audit.ID,
 	}
 }

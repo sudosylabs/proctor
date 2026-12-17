@@ -46,7 +46,6 @@ func (r *Records) GetSubmissionReviewWaiver(
 		inv,
 		scope,
 		model.ActionExamRecordsComplete,
-		model.ActionExamRecordsCompleteOverride,
 		true,
 	); err != nil {
 		return nil, err
@@ -54,7 +53,7 @@ func (r *Records) GetSubmissionReviewWaiver(
 
 	value, found, err := r.records.FindReviewWaiver(ctx, scope)
 	if err != nil {
-		return nil, examAuthorityStoreErrors.Translate(err)
+		return nil, examStoreErrors.Translate(err)
 	}
 	if !found && value == nil {
 		return nil, nil
@@ -96,7 +95,6 @@ func (r *Records) WaiveSubmissionReview(
 		inv,
 		command.Scope,
 		model.ActionExamRecordsComplete,
-		model.ActionExamRecordsCompleteOverride,
 		true,
 	)
 	if err != nil {

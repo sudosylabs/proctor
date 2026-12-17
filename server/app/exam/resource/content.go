@@ -16,7 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -126,14 +125,10 @@ func (s *Service) CreateExamResource(
 	}
 
 	if _, err = s.resources.ReserveUpload(ctx, &store.ExamResourceUploadReservation{
-		ExamID:                command.ExamID,
-		ActorUserID:           principal.UserID,
-		ManagerOverride:       authorization.override,
-		ExpectedDraftRevision: command.ExpectedDraftRevision,
-		ResourceID:            resourceID,
-		Entry:                 entry,
-		Revision:              revision,
-		Lease:                 lease,
+		ActorUserID: principal.UserID,
+		Entry:       entry,
+		Revision:    revision,
+		Lease:       lease,
 	}); err != nil {
 		return store.ExamResourceRecord{}, storeErrors.Translate(err)
 	}
@@ -218,15 +213,11 @@ func (s *Service) ReplaceExamResourceContent(
 	}
 
 	if _, err = s.resources.ReserveUpload(ctx, &store.ExamResourceUploadReservation{
-		ExamID:                command.ExamID,
-		ActorUserID:           principal.UserID,
-		ManagerOverride:       authorization.override,
-		ExpectedDraftRevision: command.ExpectedDraftRevision,
-		ResourceID:            command.ResourceID,
-		EntryID:               current.Resource.FileEntryID,
-		Revision:              revision,
-		Lease:                 lease,
-		Replacement:           true,
+		ActorUserID: principal.UserID,
+		EntryID:     current.Resource.FileEntryID,
+		Revision:    revision,
+		Lease:       lease,
+		Replacement: true,
 	}); err != nil {
 		return store.ExamResourceRecord{}, storeErrors.Translate(err)
 	}
@@ -270,55 +261,21 @@ func (s *Service) finalizeUpload(
 	commandIdempotency *store.CommandIdempotency,
 	operation string,
 ) (store.ExamResourceRecord, error) {
-	action := model.ActionExamManage
-	if authorization.override {
-		action = model.ActionExamManageOverride
-	}
-
-	auditID, err := s.auditor.Begin(ctx, access.Mutation{
-		Invocation: inv,
-		Action:     action,
-		Resource:   model.Resource{Type: model.ResourceExam, ID: resource.ExamID.String()},
-		ScopeType:  model.RoleScopeAcademicUnit,
-		ScopeID:    authorization.academicUnitID.String(),
-		Operation:  operation,
-		Value: map[string]any{
-			"exam_id":          resource.ExamID.String(),
-			"exam_resource_id": resource.ID.String(),
-			"file_revision_id": resource.SelectedFileRevisionID.String(),
-		},
+	change, err := s.beginChange(ctx, inv, authorization, resource.ExamID, expected, operation, map[string]any{
+		"exam_resource_id": resource.ID.String(),
+		"file_revision_id": resource.SelectedFileRevisionID.String(),
 	})
 	if err != nil {
 		_ = s.content.RemoveExamResource(ctx, rendition.RevisionID, rendition.ID)
 		return store.ExamResourceRecord{}, err
 	}
-
-	at := model.TimeUTC(s.now())
-	result, err := s.resources.FinalizeUpload(
-		ctx,
-		&store.ExamResourceUploadFinalization{
-			ExamID:                resource.ExamID,
-			ActorUserID:           inv.Principal().UserID,
-			ManagerOverride:       authorization.override,
-			ExpectedDraftRevision: expected,
-			Resource:              resource,
-			LeaseID:               leaseID,
-			Rendition:             rendition,
-			ChangedAt:             at,
-			AuditEventID:          auditID,
-			AuditAt:               at,
-		},
-		commandIdempotency,
-	)
-	if err != nil {
-		return store.ExamResourceRecord{}, s.failAudit(ctx, auditID, err)
-	}
-	if result == nil || result.Value == nil {
-		return store.ExamResourceRecord{}, apperror.New("exam.resource.unavailable").Wrap(errors.New("missing resource outcome"))
-	}
-
-	s.publishChanged(ctx, result)
-	return *result.Value, nil
+	result, err := s.resources.FinalizeUpload(ctx, &store.ExamResourceUploadFinalization{
+		ExamDraftContentChange: change,
+		Resource:               resource,
+		LeaseID:                leaseID,
+		Rendition:              rendition,
+	}, commandIdempotency)
+	return s.finishChange(ctx, change, result, err)
 }
 
 func validSHA256(value string) bool {

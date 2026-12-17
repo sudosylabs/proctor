@@ -9,7 +9,6 @@ package store
 
 import (
 	"context"
-	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -29,85 +28,70 @@ func (r *ExamResourceRecord) Consistent() bool {
 		r.Rendition == nil)
 }
 
+// ExamResourceUploadReservation stages the file of an upload, before anything
+// is known about whether the exam will accept it.
 type ExamResourceUploadReservation struct {
-	ExamID                model.ExamID
-	ActorUserID           model.UserID
-	ManagerOverride       bool
-	ExpectedDraftRevision int64
-	ResourceID            model.ExamResourceID
-	Entry                 *model.FileEntry
-	EntryID               model.FileEntryID
-	Revision              *model.FileRevision
-	Lease                 *model.UploadLease
-	Replacement           bool
+	ActorUserID model.UserID
+	Entry       *model.FileEntry
+	EntryID     model.FileEntryID
+	Revision    *model.FileRevision
+	Lease       *model.UploadLease
+	Replacement bool
 }
 
+// ExamResourceUploadFinalization selects an uploaded file for Resource. It adds
+// the resource to the draft if the draft does not have it.
 type ExamResourceUploadFinalization struct {
-	ExamID                model.ExamID
-	ActorUserID           model.UserID
-	ManagerOverride       bool
-	ExpectedDraftRevision int64
-	Resource              *model.ExamResource
-	LeaseID               model.UploadLeaseID
-	Rendition             *model.FileRendition
-	ChangedAt             time.Time
-	AuditEventID          model.AuditEventID
-	AuditAt               time.Time
+	ExamDraftContentChange
+	Resource  *model.ExamResource
+	LeaseID   model.UploadLeaseID
+	Rendition *model.FileRendition
 }
 
+// ExamResourceMetadataUpdate leaves a nil field as it is.
 type ExamResourceMetadataUpdate struct {
-	ExamID                model.ExamID
-	ActorUserID           model.UserID
-	ManagerOverride       bool
-	ExpectedDraftRevision int64
-	ResourceID            model.ExamResourceID
-	DisplayName           string
-	DescriptionMarkdown   string
-	ChangedAt             time.Time
-	AuditEventID          model.AuditEventID
-	AuditAt               time.Time
+	ExamDraftContentChange
+	ResourceID          model.ExamResourceID
+	DisplayName         *string
+	DescriptionMarkdown *string
 }
 
 // ExamResourceContentRestore selects again the file a published revision
 // froze for an active resource.
 type ExamResourceContentRestore struct {
-	ExamID                model.ExamID
-	ActorUserID           model.UserID
-	ManagerOverride       bool
-	ExpectedDraftRevision int64
-	ResourceID            model.ExamResourceID
-	FromRevisionID        model.ExamRevisionID
-	ChangedAt             time.Time
-	AuditEventID          model.AuditEventID
-	AuditAt               time.Time
+	ExamDraftContentChange
+	ResourceID     model.ExamResourceID
+	FromRevisionID model.ExamRevisionID
 }
 
 type ExamResourceReorder struct {
-	ExamID                model.ExamID
-	ActorUserID           model.UserID
-	ManagerOverride       bool
-	ExpectedDraftRevision int64
-	ResourceIDs           []model.ExamResourceID
-	ChangedAt             time.Time
-	AuditEventID          model.AuditEventID
-	AuditAt               time.Time
+	ExamDraftContentChange
+	ResourceIDs []model.ExamResourceID
 }
 
 type ExamResourceRemoval struct {
-	ExamID                model.ExamID
-	ActorUserID           model.UserID
-	ManagerOverride       bool
-	ExpectedDraftRevision int64
-	ResourceID            model.ExamResourceID
-	ChangedAt             time.Time
-	AuditEventID          model.AuditEventID
-	AuditAt               time.Time
+	ExamDraftContentChange
+	ResourceID model.ExamResourceID
 }
 
+// ExamResourceCommandResult is a resource after a change, with the draft
+// revision the change left. Changed is false when the draft already said what
+// was submitted, and then neither the resource nor the draft has moved.
+//
+// A replay describes the resource as it is now, which may be later than the
+// command it repeats, and may be removed.
 type ExamResourceCommandResult struct {
-	Value         *ExamResourceRecord
+	Value    *ExamResourceRecord
+	Changed  bool
+	Replayed bool
+}
+
+// ExamResourceOrderResult is every active resource in its order. A replay
+// describes them as they are now.
+type ExamResourceOrderResult struct {
 	Items         []ExamResourceRecord
 	DraftRevision int64
+	Changed       bool
 	Replayed      bool
 }
 
@@ -115,7 +99,7 @@ type ExamResourceCommandResult struct {
 // ReserveUpload stores only pending file metadata and deliberately ignores the
 // exam and draft, so a retry can still reach its stored outcome after the
 // original advanced the draft. FinalizeUpload rechecks the active exam, draft
-// revision, manager relationship, lease, purpose and rendition, then
+// revision, the caller's authority, lease, purpose and rendition, then
 // atomically publishes the file revision, selects it, advances the draft and
 // completes the audit. The other mutations recheck the same things.
 // RestoreContent selects the file revision a published revision froze for
@@ -127,7 +111,7 @@ type ExamResourceStore interface {
 	Get(context.Context, model.ExamID, model.ExamResourceID) (*ExamResourceRecord, error)
 	UpdateMetadata(context.Context, *ExamResourceMetadataUpdate, *CommandIdempotency) (*ExamResourceCommandResult, error)
 	RestoreContent(context.Context, *ExamResourceContentRestore, *CommandIdempotency) (*ExamResourceCommandResult, error)
-	Reorder(context.Context, *ExamResourceReorder, *CommandIdempotency) (*ExamResourceCommandResult, error)
+	Reorder(context.Context, *ExamResourceReorder, *CommandIdempotency) (*ExamResourceOrderResult, error)
 	Remove(context.Context, *ExamResourceRemoval, *CommandIdempotency) (*ExamResourceCommandResult, error)
 }
 

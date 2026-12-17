@@ -32,14 +32,14 @@ func TestExamStarterWorkspaceStore(t *testing.T, ss store.Store, probes ...Start
 	examID := created.Value.Exam.ID
 
 	directoryID := model.NewStarterWorkspaceEntryID()
-	directory := starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 1, directoryID, "cmd", at.Add(time.Second))
+	directory := starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 1, directoryID, "cmd")
 	directoryResult, err := ss.ExamStarterWorkspace().CreateDirectory(ctx, directory, examCommand(creator.ID, "exam.starter_workspace.directory.create", "workspace-dir", "workspace-dir-command"))
 	require.NoError(t, err)
 	require.Equal(t, int64(2), directoryResult.DraftRevision)
 	require.Equal(t, "cmd", directoryResult.Entry.Path)
 	require.Equal(t, creator.ID, directoryResult.Entry.UpdatedByUserID, "a new entry names its creator")
 	subdirectoryID := model.NewStarterWorkspaceEntryID()
-	subdirectory := starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 2, subdirectoryID, "cmd/app", at.Add(2*time.Second))
+	subdirectory := starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 2, subdirectoryID, "cmd/app")
 	_, err = ss.ExamStarterWorkspace().CreateDirectory(ctx, subdirectory, examCommand(creator.ID, "exam.starter_workspace.directory.create", "workspace-subdir", "workspace-subdir-command"))
 	require.NoError(t, err)
 
@@ -70,8 +70,8 @@ func TestExamStarterWorkspaceStore(t *testing.T, ss store.Store, probes ...Start
 
 	// Another manager moves the tree: every moved entry names them.
 	mover := saveUser(t, ctx, ss)
-	move := starterWorkspaceMutation(t, ctx, ss, examID, mover.ID, unit.ID, 4, directoryID, "src", at.Add(4*time.Second))
-	move.ManagerOverride = true
+	move := starterWorkspaceMutation(t, ctx, ss, examID, mover.ID, unit.ID, 4, directoryID, "src")
+	move.Authority.Action = model.ActionExamManageOverride
 	moved, err := ss.ExamStarterWorkspace().MoveEntry(ctx, move, examCommand(mover.ID, "exam.starter_workspace.entry.move", "workspace-move", "workspace-move-command"))
 	require.NoError(t, err)
 	require.Equal(t, int64(5), moved.DraftRevision)
@@ -87,7 +87,7 @@ func TestExamStarterWorkspaceStore(t *testing.T, ss store.Store, probes ...Start
 		require.Equal(t, mover.ID, item.Entry.UpdatedByUserID, "the stored entry %s names its last editor", item.Entry.Path)
 	}
 
-	nonempty := starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 5, directoryID, "", at.Add(5*time.Second))
+	nonempty := starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 5, directoryID, "")
 	_, err = ss.ExamStarterWorkspace().RemoveEntry(ctx, nonempty, examCommand(creator.ID, "exam.starter_workspace.entry.remove", "workspace-nonempty", "workspace-nonempty-command"))
 	var conflict *store.ErrConflict
 	require.ErrorAs(t, err, &conflict)
@@ -158,7 +158,7 @@ func TestExamStarterWorkspaceStore(t *testing.T, ss store.Store, probes ...Start
 	require.Equal(t, int64(7), raceWinner.DraftRevision, "concurrent replacement winner")
 	require.Equal(t, 1, losers, "concurrent replacement winner")
 
-	removeFile := starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 7, fileID, "", at.Add(7*time.Second))
+	removeFile := starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 7, fileID, "")
 	removed, err := ss.ExamStarterWorkspace().RemoveEntry(ctx, removeFile, examCommand(creator.ID, "exam.starter_workspace.entry.remove", "workspace-remove-file", "workspace-remove-file-command"))
 	require.NoError(t, err)
 	require.Equal(t, int64(8), removed.DraftRevision)
@@ -166,7 +166,7 @@ func TestExamStarterWorkspaceStore(t *testing.T, ss store.Store, probes ...Start
 	require.Equal(t, raceWinner.Object.ID, removed.ReclaimableObject)
 	for index, entryID := range []model.StarterWorkspaceEntryID{subdirectoryID, directoryID} {
 		revision := int64(8 + index)
-		remove := starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, revision, entryID, "", at.Add(time.Duration(revision+1)*time.Second))
+		remove := starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, revision, entryID, "")
 		_, err = ss.ExamStarterWorkspace().RemoveEntry(ctx, remove, examCommand(creator.ID, "exam.starter_workspace.entry.remove", "workspace-remove-"+entryID.String(), "workspace-remove-command-"+entryID.String()))
 		require.NoError(t, err)
 	}
@@ -188,12 +188,12 @@ func TestExamStarterWorkspaceStore(t *testing.T, ss store.Store, probes ...Start
 	require.ErrorAs(t, err, &conflict)
 	require.Equal(t, "workspace_total_size", conflict.Constraint)
 	bounded := starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 10,
-		model.NewStarterWorkspaceEntryID(), "bounded", at.Add(12*time.Second))
+		model.NewStarterWorkspaceEntryID(), "bounded")
 	_, err = ss.ExamStarterWorkspace().CreateDirectory(ctx, bounded,
 		examCommand(creator.ID, "exam.starter_workspace.directory.create", "workspace-bounded", "workspace-bounded-command"))
 	require.NoError(t, err)
 	overflow := starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 11,
-		model.NewStarterWorkspaceEntryID(), "overflow", at.Add(13*time.Second))
+		model.NewStarterWorkspaceEntryID(), "overflow")
 	_, err = ss.ExamStarterWorkspace().CreateDirectory(ctx, overflow,
 		examCommand(creator.ID, "exam.starter_workspace.directory.create", "workspace-overflow", "workspace-overflow-command"))
 	require.ErrorAs(t, err, &conflict)
@@ -230,11 +230,11 @@ func TestExamStarterWorkspaceStore(t *testing.T, ss store.Store, probes ...Start
 }
 
 func starterWorkspaceMutation(t *testing.T, ctx context.Context, ss store.Store, examID model.ExamID, actorID model.UserID,
-	unitID model.AcademicUnitID, expected int64, entryID model.StarterWorkspaceEntryID, path string, at time.Time) *store.ExamStarterWorkspaceMutation {
+	unitID model.AcademicUnitID, expected int64, entryID model.StarterWorkspaceEntryID, path string) *store.ExamStarterWorkspaceMutation {
 	t.Helper()
-	audit := saveExamResourceAudit(t, ctx, ss, examID, actorID, unitID)
-	return &store.ExamStarterWorkspaceMutation{ExamID: examID, ActorUserID: actorID, ExpectedDraftRevision: expected,
-		ChangedAt: at, AuditEventID: audit.ID, AuditAt: at, EntryID: entryID, Path: path}
+	return &store.ExamStarterWorkspaceMutation{
+		ExamDraftContentChange: examDraftContentChange(t, ctx, ss, examID, actorID, expected, model.ActionExamManage),
+		EntryID:                entryID, Path: path}
 }
 
 func reserveStarterWorkspaceObject(t *testing.T, ctx context.Context, ss store.Store, examID model.ExamID, actorID model.UserID,
@@ -244,7 +244,7 @@ func reserveStarterWorkspaceObject(t *testing.T, ctx context.Context, ss store.S
 	require.NoError(t, err)
 	_, err = ss.ExamStarterWorkspace().ReserveObject(ctx, &store.ExamStarterWorkspaceReservation{Object: object})
 	require.NoError(t, err)
-	mutation := starterWorkspaceMutation(t, ctx, ss, examID, actorID, unitID, expected, entryID, path, at)
+	mutation := starterWorkspaceMutation(t, ctx, ss, examID, actorID, unitID, expected, entryID, path)
 	mutation.ObjectID = object.ID
 	mutation.ContentVersion = model.NewWorkspaceContentVersion()
 	mutation.MediaType = "text/plain"

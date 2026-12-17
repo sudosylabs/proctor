@@ -47,7 +47,6 @@ func (s *Service) AuthorizeSittingView(ctx context.Context, inv invocation.Invoc
 		model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()},
 		model.TimeUTC(s.now()),
 		model.ActionExamSittingView,
-		model.ActionExamSittingViewOverride,
 	)
 	return err
 }
@@ -127,7 +126,6 @@ func (s *Service) AuthorizeSubmissionView(
 		examID,
 		submissionID,
 		model.ActionSubmissionView,
-		model.ActionSubmissionViewOverride,
 	)
 	return err
 }
@@ -146,7 +144,6 @@ func (s *Service) AuthorizeSubmissionRecordsExport(
 		examID,
 		submissionID,
 		model.ActionExamRecordsExport,
-		model.ActionExamRecordsExportOverride,
 	)
 	return err
 }
@@ -165,7 +162,6 @@ func (s *Service) AuthorizeSubmissionReview(
 		examID,
 		submissionID,
 		model.ActionSubmissionReview,
-		model.ActionSubmissionReviewOverride,
 	)
 	return access.ManagerAuthorization{Override: override}, err
 }
@@ -184,7 +180,6 @@ func (s *Service) AuthorizeSubmissionRelease(
 		examID,
 		submissionID,
 		model.ActionSubmissionRelease,
-		model.ActionSubmissionReleaseOverride,
 	)
 	return access.ManagerAuthorization{Override: override}, err
 }
@@ -194,7 +189,7 @@ func (s *Service) authorizeSubmission(
 	inv invocation.Invocation,
 	examID model.ExamID,
 	submissionID model.SubmissionID,
-	action, overrideAction model.Action,
+	action model.Action,
 ) (bool, error) {
 	if !examID.IsValid() || !submissionID.IsValid() {
 		return false, apperror.Invalid("exam.sitting.invalid", "submission_id")
@@ -210,7 +205,6 @@ func (s *Service) authorizeSubmission(
 		model.Resource{Type: model.ResourceSubmission, ID: submissionID.String()},
 		model.TimeUTC(s.now()),
 		action,
-		overrideAction,
 	)
 	if err != nil {
 		return false, err
@@ -235,14 +229,14 @@ func (s *Service) authorizeSittingManage(
 	inv invocation.Invocation,
 	sittingID model.ExamSittingID,
 ) (bool, error) {
-	decision, err := s.authorizeSittingAction(ctx, inv, sittingID, model.ActionExamSittingManage, model.ActionExamSittingManageOverride)
+	decision, err := s.authorizeSittingAction(ctx, inv, sittingID, model.ActionExamSittingManage)
 	return decision.override, err
 }
 
 // AuthorizeSittingSubmissionView requires the same manager access
 // to submissions as the sitting's submission list.
 func (s *Service) AuthorizeSittingSubmissionView(ctx context.Context, inv invocation.Invocation, sittingID model.ExamSittingID) error {
-	_, err := s.authorizeSittingAction(ctx, inv, sittingID, model.ActionSubmissionView, model.ActionSubmissionViewOverride)
+	_, err := s.authorizeSittingAction(ctx, inv, sittingID, model.ActionSubmissionView)
 	return err
 }
 
@@ -250,7 +244,7 @@ func (s *Service) authorizeSittingAction(
 	ctx context.Context,
 	inv invocation.Invocation,
 	sittingID model.ExamSittingID,
-	action, override model.Action,
+	action model.Action,
 ) (authorizationDecision, error) {
 	if !sittingID.IsValid() {
 		return authorizationDecision{}, apperror.Invalid("exam.sitting.invalid", "exam_sitting_id")
@@ -274,7 +268,6 @@ func (s *Service) authorizeSittingAction(
 		model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()},
 		model.TimeUTC(s.now()),
 		action,
-		override,
 	)
 }
 
@@ -290,7 +283,7 @@ func (s *Service) authorizeExam(
 	inv invocation.Invocation,
 	examID model.ExamID,
 	at time.Time,
-	ordinaryAction, overrideAction model.Action,
+	managerAction model.Action,
 ) (authorizationDecision, error) {
 	return s.authorizeManagerAction(
 		ctx,
@@ -298,8 +291,7 @@ func (s *Service) authorizeExam(
 		examID,
 		model.Resource{Type: model.ResourceExam, ID: examID.String()},
 		at,
-		ordinaryAction,
-		overrideAction,
+		managerAction,
 	)
 }
 
@@ -309,7 +301,7 @@ func (s *Service) authorizeManagerAction(
 	examID model.ExamID,
 	resource model.Resource,
 	at time.Time,
-	ordinaryAction, overrideAction model.Action,
+	managerAction model.Action,
 ) (authorizationDecision, error) {
 	principal := inv.Principal()
 	if principal.Validate() != nil || !examID.IsValid() {
@@ -321,7 +313,7 @@ func (s *Service) authorizeManagerAction(
 		return authorizationDecision{}, storeErrors.Translate(err)
 	}
 
-	action, err := manageraccess.SelectAction(ctx, s.academicUnitMembers, principal.UserID, examAccess, at, ordinaryAction, overrideAction)
+	action, err := manageraccess.SelectAction(ctx, s.academicUnitMembers, principal.UserID, examAccess, at, managerAction)
 	if err != nil {
 		return authorizationDecision{}, apperror.New("exam.sitting.unavailable").Wrap(err)
 	}
@@ -332,7 +324,7 @@ func (s *Service) authorizeManagerAction(
 	return authorizationDecision{
 		action:       action,
 		unitID:       examAccess.Exam.AcademicUnitID,
-		override:     action == overrideAction,
+		override:     action != managerAction,
 		examArchived: examAccess.Exam.IsArchived(),
 	}, nil
 }
@@ -362,13 +354,13 @@ func (s *Service) AuthorizeSittingSubmissions(
 	}
 	at := model.TimeUTC(s.now())
 	decision, err := s.authorizeManagerAction(ctx, inv, examID, resource, at,
-		model.ActionSubmissionView, model.ActionSubmissionViewOverride)
+		model.ActionSubmissionView)
 	if err != nil {
 		return SittingSubmissionsAuthorization{}, err
 	}
 	authorization := SittingSubmissionsAuthorization{AcademicUnitID: decision.unitID}
 	_, err = s.authorizeManagerAction(ctx, inv, examID, resource, at,
-		model.ActionSubmissionReview, model.ActionSubmissionReviewOverride)
+		model.ActionSubmissionReview)
 	switch {
 	case err == nil:
 		authorization.ReviewVisible = true
@@ -392,7 +384,7 @@ func (s *Service) AuthorizeSittingRelease(
 		return access.ManagerAuthorization{}, "", err
 	}
 	decision, err := s.authorizeManagerAction(ctx, inv, examID, resource, model.TimeUTC(s.now()),
-		model.ActionSubmissionRelease, model.ActionSubmissionReleaseOverride)
+		model.ActionSubmissionRelease)
 	if err != nil {
 		return access.ManagerAuthorization{}, "", err
 	}
@@ -417,11 +409,11 @@ func (s *Service) AuthorizeLiveEvidence(
 	}
 	at := model.TimeUTC(s.now())
 	if _, err = s.authorizeManagerAction(ctx, inv, examID, resource, at,
-		model.ActionExamSittingManage, model.ActionExamSittingManageOverride); err != nil {
+		model.ActionExamSittingManage); err != nil {
 		return "", err
 	}
 	decision, err := s.authorizeManagerAction(ctx, inv, examID, resource, at,
-		model.ActionSubmissionView, model.ActionSubmissionViewOverride)
+		model.ActionSubmissionView)
 	if err != nil {
 		return "", err
 	}
@@ -438,11 +430,11 @@ func (s *Service) AuthorizeSubmissionList(
 	if inv.Principal().Validate() != nil {
 		return store.ExamListVisibility{}, store.ExamListVisibility{}, apperror.Invalid("exam.sitting.invalid", "principal")
 	}
-	view, err = s.authorizer.AuthorizeExamManagerList(ctx, inv, model.ActionSubmissionView, model.ActionSubmissionViewOverride)
+	view, err = s.authorizer.AuthorizeExamManagerList(ctx, inv, model.ActionSubmissionView)
 	if err != nil {
 		return store.ExamListVisibility{}, store.ExamListVisibility{}, err
 	}
-	review, err = s.authorizer.ExamManagerScopes(ctx, inv.Principal(), model.ActionSubmissionReview, model.ActionSubmissionReviewOverride)
+	review, err = s.authorizer.ExamManagerScopes(ctx, inv.Principal(), model.ActionSubmissionReview)
 	if err != nil {
 		return store.ExamListVisibility{}, store.ExamListVisibility{}, err
 	}
@@ -492,7 +484,7 @@ func (s *Service) CanManageSitting(ctx context.Context, userID model.UserID, sit
 		return false, storeErrors.Translate(err)
 	}
 	action, err := manageraccess.SelectAction(ctx, s.academicUnitMembers, userID, examAccess, model.TimeUTC(s.now()),
-		model.ActionExamSittingManage, model.ActionExamSittingManageOverride)
+		model.ActionExamSittingManage)
 	if err != nil {
 		return false, apperror.New("exam.sitting.unavailable").Wrap(err)
 	}

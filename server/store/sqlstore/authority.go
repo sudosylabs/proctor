@@ -900,11 +900,11 @@ func (a *lockedAuthority) lockExamManagerWithUnitMembership(
 	return a.add(memberships)
 }
 
-// lockExamManagement adds what lets the principal take an action on an exam the
+// lockExamAction adds what lets someone take an action on an exam the
 // transaction has locked: the role grant and, for an action that belongs to the
-// exam's managers, that relationship with a membership of the exam's unit. The
-// override actions need only the grant. An archived unit grants nothing, not
-// even to someone whose role covers the institution.
+// exam's managers, that relationship with a membership of the exam's unit. An
+// override needs only the grant. An archived unit grants nothing, not even to
+// someone whose role covers the institution.
 //
 // It checks only the action the application chose and audited. Someone who lost
 // exam.manage but also holds the override is refused, and may submit again.
@@ -913,35 +913,106 @@ func (a *lockedAuthority) lockExamManagerWithUnitMembership(
 // locks them. The academic unit hierarchy is read without its installation-wide
 // lock, which would make every edit in the institution wait for every other: a
 // hierarchy change that commits while this runs counts as coming after it.
-func (a *lockedAuthority) lockExamManagement(
+func (a *lockedAuthority) lockExamAction(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	actor store.ExamAuthority,
+	examID model.ExamID,
+	academicUnitID model.AcademicUnitID,
+) error {
+	if err := a.lockExamRelationship(ctx, tx, actor, examID, academicUnitID); err != nil {
+		return err
+	}
+	return a.lockExamGrant(ctx, tx, actor.Principal, actor.Action, academicUnitID)
+}
+
+// lockExamRelationship is the part of lockExamAction that belongs to the exam:
+// its manager and their membership of its unit, which must still be in use.
+func (a *lockedAuthority) lockExamRelationship(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	actor store.ExamAuthority,
+	examID model.ExamID,
+	academicUnitID model.AcademicUnitID,
+) error {
+	if !actor.NeedsManager() && !model.IsExamOverride(actor.Action) {
+		return store.NewErrInvalidInput("authorization", "action", nil)
+	}
+	at, err := requireActiveAcademicUnit(ctx, tx, academicUnitID)
+	if err != nil || !actor.NeedsManager() {
+		return err
+	}
+	return a.lockExamManagerWithUnitMembership(ctx, tx, examID, actor.UserID(), academicUnitID, at)
+}
+
+func (a *lockedAuthority) lockExamGrant(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	principal model.Principal,
 	action model.Action,
-	examID model.ExamID,
 	academicUnitID model.AcademicUnitID,
 ) error {
-	if action != model.ActionExamManage && action != model.ActionExamManageOverride {
-		return store.NewErrInvalidInput("authorization", "action", nil)
-	}
-	var unitInUse bool
-	if err := tx.Get(ctx, &unitInUse, `SELECT archived_at IS NULL FROM academic_units WHERE id = ?`, academicUnitID.String()); err != nil {
-		return err
-	}
-	if !unitInUse {
-		return store.NewErrConflict("authorization", "authority", nil)
-	}
-
 	at, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return err
 	}
-	if action == model.ActionExamManage {
-		if err = a.lockExamManagerWithUnitMembership(ctx, tx, examID, principal.UserID, academicUnitID, at); err != nil {
-			return err
-		}
-	}
 	return a.lockAction(ctx, tx, principal, action, model.RoleScopeAcademicUnit, academicUnitID.String(), at, false)
+}
+
+// lockExamCreation adds what lets someone create an exam in an academic unit:
+// the role grant and, for a member's action, the membership.
+func (a *lockedAuthority) lockExamCreation(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	actor store.ExamCreationAuthority,
+	academicUnitID model.AcademicUnitID,
+) error {
+	if err := a.lockExamCreatorMembership(ctx, tx, actor, academicUnitID); err != nil {
+		return err
+	}
+	return a.lockExamGrant(ctx, tx, actor.Principal, actor.Action, academicUnitID)
+}
+
+// lockExamCreatorMembership is the part of lockExamCreation that belongs to the
+// unit, which must still be in use.
+func (a *lockedAuthority) lockExamCreatorMembership(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	actor store.ExamCreationAuthority,
+	academicUnitID model.AcademicUnitID,
+) error {
+	if !actor.IsValid() {
+		return store.NewErrInvalidInput("authorization", "action", nil)
+	}
+	at, err := requireActiveAcademicUnit(ctx, tx, academicUnitID)
+	if err != nil || !actor.NeedsMembership() {
+		return err
+	}
+	var memberships effectiveWindows
+	if err = tx.Select(ctx, &memberships, `SELECT start_at, end_at
+		FROM academic_unit_members
+		WHERE user_id = ?
+			AND academic_unit_id = ?
+			AND archived_at IS NULL
+			AND (end_at IS NULL OR end_at > ?)
+		ORDER BY id
+		FOR SHARE`, actor.Principal.UserID.String(), academicUnitID.String(), at); err != nil {
+		return fmt.Errorf("lock academic unit membership: %w", err)
+	}
+	return a.add(memberships)
+}
+
+// requireActiveAcademicUnit refuses authority over an archived unit, and returns
+// the time.
+func requireActiveAcademicUnit(ctx context.Context, tx *sqlxTxWrapper, id model.AcademicUnitID) (time.Time, error) {
+	var active bool
+	if err := tx.Get(ctx, &active, `SELECT archived_at IS NULL FROM academic_units WHERE id = ?`, id.String()); err != nil {
+		return time.Time{}, translateError("academic_unit", id.String(), err)
+	}
+	if !active {
+		return time.Time{}, store.NewErrConflict("authorization", "authority", nil)
+	}
+	return databaseWallTime(ctx, tx)
 }
 
 // lockExamManager shares the exam manager row so it cannot be removed before

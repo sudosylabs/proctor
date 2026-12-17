@@ -201,8 +201,8 @@ func TestCreateUsesExplicitOverrideWhenCurrentManagerMembershipIsAbsent(t *testi
 	_, err := f.service.CreateExamResource(context.Background(), f.inv, CreateCommand{ExamID: f.examID, ExpectedDraftRevision: 1, DisplayName: "Reference", MediaType: model.ExamResourceMediaText, Body: strings.NewReader("notes"), Size: 5, ExpectedSHA256: strings.Repeat("a", 64), IdempotencyKey: "test-key"})
 	require.NoError(t, err)
 	require.Equal(t, []model.Action{model.ActionExamManageOverride}, f.decidedActions(), "action")
-	require.NotNil(t, f.persistence.reservation, "action")
-	require.True(t, f.persistence.reservation.ManagerOverride, "action")
+	require.NotNil(t, f.persistence.finalization)
+	require.Equal(t, model.ActionExamManageOverride, f.persistence.finalization.Authority.Action)
 }
 
 func TestCreateStopsWhenCurrentManagerMembershipCannotBeRead(t *testing.T) {

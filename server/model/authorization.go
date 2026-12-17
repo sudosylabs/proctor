@@ -173,6 +173,41 @@ type Resource struct {
 	ID   string
 }
 
+// examOverrides pairs each action that an exam's managers take on it with the
+// one that lets someone who does not manage the exam take it.
+var examOverrides = map[Action]Action{
+	ActionExamView:            ActionExamViewOverride,
+	ActionExamManage:          ActionExamManageOverride,
+	ActionExamPublish:         ActionExamPublishOverride,
+	ActionExamSittingCreate:   ActionExamSittingCreateOverride,
+	ActionExamSittingView:     ActionExamSittingViewOverride,
+	ActionExamSittingManage:   ActionExamSittingManageOverride,
+	ActionSubmissionView:      ActionSubmissionViewOverride,
+	ActionSubmissionReview:    ActionSubmissionReviewOverride,
+	ActionSubmissionRelease:   ActionSubmissionReleaseOverride,
+	ActionExamRecordsComplete: ActionExamRecordsCompleteOverride,
+	ActionExamRecordsExport:   ActionExamRecordsExportOverride,
+	ActionExamRecordsHold:     ActionExamRecordsHoldOverride,
+}
+
+// ExamOverride returns the override of an exam manager's action. It reports
+// false for every other action, overrides included.
+func ExamOverride(action Action) (Action, bool) {
+	override, found := examOverrides[action]
+	return override, found
+}
+
+// IsExamOverride reports whether the action lets someone act on an exam they do
+// not manage.
+func IsExamOverride(action Action) bool {
+	for _, override := range examOverrides {
+		if action == override {
+			return true
+		}
+	}
+	return false
+}
+
 // ActionDefinition says which resources an action accepts and which role
 // scopes may grant it. The registry is closed on purpose: an unknown
 // permission stored on a role may survive a downgrade, but it authorizes

@@ -135,11 +135,12 @@ func TestExamResourceHTTPMetadataPatchIsPresenceAware(t *testing.T) {
 	api.ServeHTTP(response, request)
 	require.Equal(t, http.StatusOK, response.Code, "status=%d body=%s", response.Code, response.Body.String())
 	require.Len(t, f.resourceStore.metadataUpdates, 1, "the edit never reached the Exam Resource Store")
-	// The explicit empty description replaces the seeded "Old notes"; the
-	// omitted display name keeps the value the Resource already had.
+	// An empty description clears the seeded "Old notes". The name was left out,
+	// so the Store is not told to change it.
 	update := f.resourceStore.metadataUpdates[0]
-	require.Equal(t, f.resource.Resource.DisplayName, update.DisplayName)
-	require.Empty(t, update.DescriptionMarkdown)
+	require.Nil(t, update.DisplayName)
+	require.NotNil(t, update.DescriptionMarkdown)
+	require.Empty(t, *update.DescriptionMarkdown)
 
 	omitted := httptest.NewRequestWithContext(t.Context(), http.MethodPatch, path, strings.NewReader(`{"expected_revision":1}`))
 	omitted.Header = request.Header.Clone()

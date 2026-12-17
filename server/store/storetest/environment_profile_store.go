@@ -101,7 +101,7 @@ func TestEnvironmentProfileStore(t *testing.T, stores store.Store) {
 	require.Equal(t, policy, current.Draft.Policy.Execution)
 
 	// Publication refuses while the installation does not allow execution.
-	publication := examRevisionPublication(t, ctx, stores, exam.Value.Exam.ID, creator.ID, unit.ID, 2, model.NowUTC())
+	publication := examRevisionPublication(t, ctx, stores, exam.Value.Exam.ID, creator.ID, unit.ID, 2)
 	_, err = stores.ExamRevision().Publish(ctx, publication, examCommand(creator.ID, "exam.revision.publish", "execution-off", "execution-off"))
 	requireConflictConstraint(t, err, "execution_disabled")
 
@@ -120,8 +120,8 @@ func TestEnvironmentProfileStore(t *testing.T, stores store.Store) {
 	require.False(t, repeated.Changed, "retiring a retired profile changes nothing")
 	require.True(t, repeated.Profile.RetiredAt.Equal(retired.Profile.RetiredAt))
 
-	publication = examRevisionPublication(t, ctx, stores, exam.Value.Exam.ID, creator.ID, unit.ID, 2, model.NowUTC())
-	publication.ExecutionEnabled = true
+	publication = examRevisionPublication(t, ctx, stores, exam.Value.Exam.ID, creator.ID, unit.ID, 2)
+	publication.Installation.ExecutionEnabled = true
 	_, err = stores.ExamRevision().Publish(ctx, publication, examCommand(creator.ID, "exam.revision.publish", "execution-retired", "execution-retired"))
 	requireConflictConstraint(t, err, "environment_profile_unusable")
 
@@ -146,8 +146,8 @@ func TestEnvironmentProfileStore(t *testing.T, stores store.Store) {
 
 	_, err = updateExecution(t, model.ExecutionPolicy{Enabled: true, Profile: successor.Profile.ID, Terminals: 1}, 3, "successor")
 	require.NoError(t, err)
-	publication = examRevisionPublication(t, ctx, stores, exam.Value.Exam.ID, creator.ID, unit.ID, 4, model.NowUTC())
-	publication.ExecutionEnabled = true
+	publication = examRevisionPublication(t, ctx, stores, exam.Value.Exam.ID, creator.ID, unit.ID, 4)
+	publication.Installation.ExecutionEnabled = true
 	published, err := stores.ExamRevision().Publish(ctx, publication, examCommand(creator.ID, "exam.revision.publish", "execution-on", "execution-on"))
 	require.NoError(t, err)
 	snapshot, err := stores.ExamRevision().GetSnapshot(ctx, exam.Value.Exam.ID, published.Revision.ID)

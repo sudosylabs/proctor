@@ -10,7 +10,6 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -64,108 +63,56 @@ type examDraftRow struct {
 	DraftRevision        int64          `db:"draft_revision"`
 }
 
-// examAuthoringOutcome is the persisted outcome of an idempotent exam
-// authoring command: the authoring snapshot as committed.
-type examAuthoringOutcome struct {
-	ID                   string             `json:"id"`
-	AcademicUnitID       string             `json:"academic_unit_id"`
-	CreatorUserID        string             `json:"creator_user_id"`
-	OwnerUserID          string             `json:"owner_user_id"`
-	DefaultRevisionID    string             `json:"default_revision_id,omitempty"`
-	CreatedAt            time.Time          `json:"created_at"`
-	UpdatedAt            time.Time          `json:"updated_at"`
-	ArchivedAt           model.OptionalTime `json:"archived_at"`
-	ExamRevision         int64              `json:"exam_revision"`
-	DraftTitle           string             `json:"draft_title"`
-	InstructionsMarkdown string             `json:"instructions_markdown"`
-	Policy               json.RawMessage    `json:"policy"`
-	BrowserPolicy        json.RawMessage    `json:"browser_policy,omitempty"`
-	BaseRevisionID       string             `json:"base_revision_id,omitempty"`
-	DraftUpdatedAt       time.Time          `json:"draft_updated_at"`
-	DraftUpdatedBy       string             `json:"draft_updated_by_user_id"`
-	DraftRevision        int64              `json:"draft_revision"`
-	ManagerCount         int                `json:"manager_count"`
-	ActorIsManager       bool               `json:"actor_is_manager"`
-	OwnerIsManager       bool               `json:"owner_is_manager"`
-	examCapacityPolicyRow
-	ResourceCount       int  `json:"resource_count"`
-	HasStarterWorkspace bool `json:"has_starter_workspace"`
+// examCreationOutcome is what a replayed creation or copy starts from. It names
+// the exam and holds none of it: the instructions alone may be as large as an
+// outcome can be.
+type examCreationOutcome struct {
+	ExamID model.ExamID `json:"exam_id"`
 }
 
-func (examAuthoringOutcome) outcomeDocument() {}
+func (examCreationOutcome) outcomeDocument() {}
 
-func encodeExamAuthoringOutcome(snapshot *store.ExamAuthoringSnapshot) ([]byte, error) {
-	outcome, err := newExamAuthoringOutcome(snapshot)
+func encodeExamCreation(snapshot *store.ExamAuthoringSnapshot) ([]byte, error) {
+	return encodeOutcome(examCreationOutcome{ExamID: snapshot.Exam.ID})
+}
+
+func decodeExamCreation(data []byte) (model.ExamID, error) {
+	var outcome examCreationOutcome
+	if err := decodeOutcome(data, &outcome); err != nil {
+		return "", err
+	}
+	if !outcome.ExamID.IsValid() {
+		return "", invalidPersistedState("command_outcome", "exam_id", nil)
+	}
+	return outcome.ExamID, nil
+}
+
+// replayedExam is a snapshot that only says which exam a replay has to read.
+func replayedExam(data []byte) (*store.ExamAuthoringSnapshot, error) {
+	id, err := decodeExamCreation(data)
 	if err != nil {
 		return nil, err
 	}
-	return encodeOutcome(outcome)
+	return &store.ExamAuthoringSnapshot{Exam: &model.Exam{ID: id}}, nil
 }
 
-func newExamAuthoringOutcome(snapshot *store.ExamAuthoringSnapshot) (examAuthoringOutcome, error) {
-	row, err := newExamAuthoringRow(snapshot, true)
-	if err != nil {
-		return examAuthoringOutcome{}, err
+// readExamAsNow reads the exam that replayedExam names, as actorID sees it.
+func readExamAsNow(actorID model.UserID) func(context.Context, *sqlxTxWrapper, *store.ExamAuthoringSnapshot) (*store.ExamAuthoringSnapshot, error) {
+	return func(ctx context.Context, tx *sqlxTxWrapper, snapshot *store.ExamAuthoringSnapshot) (*store.ExamAuthoringSnapshot, error) {
+		return getExamAuthoring(ctx, tx, snapshot.Exam.ID, actorID)
 	}
-
-	return examAuthoringOutcome{
-		ID:                    row.ID,
-		AcademicUnitID:        row.AcademicUnitID,
-		CreatorUserID:         row.CreatorUserID,
-		OwnerUserID:           row.OwnerUserID,
-		DefaultRevisionID:     outcomeString(row.DefaultRevisionID),
-		CreatedAt:             row.CreatedAt,
-		UpdatedAt:             row.UpdatedAt,
-		ArchivedAt:            OptionalTimeFromNullTime(row.ArchivedAt),
-		ExamRevision:          row.ExamRevision,
-		DraftTitle:            row.DraftTitle,
-		InstructionsMarkdown:  row.InstructionsMarkdown,
-		Policy:                json.RawMessage(row.Policy),
-		BrowserPolicy:         json.RawMessage(row.BrowserPolicy),
-		BaseRevisionID:        outcomeString(row.BaseRevisionID),
-		DraftUpdatedAt:        row.DraftUpdatedAt,
-		DraftUpdatedBy:        row.DraftUpdatedBy,
-		DraftRevision:         row.DraftRevision,
-		ManagerCount:          row.ManagerCount,
-		ActorIsManager:        row.ActorIsManager,
-		OwnerIsManager:        row.OwnerIsManager,
-		examCapacityPolicyRow: row.examCapacityPolicyRow,
-		ResourceCount:         row.ResourceCount,
-		HasStarterWorkspace:   row.HasStarterWorkspace,
-	}, nil
 }
 
-func (o examAuthoringOutcome) model() (*store.ExamAuthoringSnapshot, error) {
-	return examAuthoringRow{
-		ID:                o.ID,
-		AcademicUnitID:    o.AcademicUnitID,
-		CreatorUserID:     o.CreatorUserID,
-		OwnerUserID:       o.OwnerUserID,
-		DefaultRevisionID: outcomeNullString(o.DefaultRevisionID),
-		CreatedAt:         o.CreatedAt,
-		UpdatedAt:         o.UpdatedAt,
-		ArchivedAt:        NullTimeFromOptional(o.ArchivedAt),
-		ExamRevision:      o.ExamRevision,
-		examDraftRow: examDraftRow{
-			DraftTitle:           o.DraftTitle,
-			InstructionsMarkdown: o.InstructionsMarkdown,
-			Policy:               jsonValue(o.Policy),
-			BrowserPolicy:        jsonValue(o.BrowserPolicy),
-			BaseRevisionID:       outcomeNullString(o.BaseRevisionID),
-			DraftUpdatedAt:       o.DraftUpdatedAt,
-			DraftUpdatedBy:       o.DraftUpdatedBy,
-			DraftRevision:        o.DraftRevision,
-		},
-		ManagerCount:          o.ManagerCount,
-		ActorIsManager:        o.ActorIsManager,
-		OwnerIsManager:        o.OwnerIsManager,
-		examCapacityPolicyRow: o.examCapacityPolicyRow,
-		ResourceCount:         o.ResourceCount,
-		HasStarterWorkspace:   o.HasStarterWorkspace,
-	}.model()
+func getExamAuthoring(ctx context.Context, executor sqlxExecutor, examID model.ExamID, actorID model.UserID) (*store.ExamAuthoringSnapshot, error) {
+	row, err := getOne[examAuthoringRow](ctx, executor, "exam", examID.String(), examAuthoringSelect+` AND e.id = ?`, actorID.String(), examID.String())
+	if err != nil {
+		return nil, err
+	}
+	return row.model()
 }
 
-type examAccessRow struct {
+// examRow is an exam without its draft, as examColumns selects it under alias e.
+type examRow struct {
 	ID                string         `db:"id"`
 	AcademicUnitID    string         `db:"academic_unit_id"`
 	CreatorUserID     string         `db:"creator_user_id"`
@@ -175,7 +122,14 @@ type examAccessRow struct {
 	UpdatedAt         time.Time      `db:"updated_at"`
 	ArchivedAt        sql.NullTime   `db:"archived_at"`
 	Revision          int64          `db:"revision"`
-	ActorIsManager    bool           `db:"actor_is_manager"`
+}
+
+const examColumns = `e.id, e.academic_unit_id, e.creator_user_id, e.owner_user_id,
+		e.default_revision_id, e.created_at, e.updated_at, e.archived_at, e.revision`
+
+type examAccessRow struct {
+	examRow
+	ActorIsManager bool `db:"actor_is_manager"`
 }
 
 func newSQLExamAuthoringStore(sqlStore *SQLStore) store.ExamAuthoringStore {
@@ -186,59 +140,43 @@ func (s SQLExamAuthoringStore) Create(
 	ctx context.Context,
 	input *store.ExamAuthoringCreation,
 	command *store.CommandIdempotency,
-) (*store.ExamAuthoringCommandResult, error) {
-	prepared, auditData, err := prepareExamAuthoringCreation(input)
-	if err != nil || command == nil {
-		if err != nil {
-			return nil, err
-		}
+) (*store.ExamCreationResult, error) {
+	if err := validateExamAuthoringCreation(input); err != nil {
+		return nil, err
+	}
+	if command == nil {
 		return nil, store.NewErrInvalidInput("exam", "idempotency", nil)
 	}
 
 	result, err := runIdempotentMutation(ctx, s.SQLStore, "exam creation", idempotentMutation[*store.ExamAuthoringSnapshot]{
 		command:      command,
-		auditEventID: prepared.AuditEventID,
+		auditEventID: input.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (*store.ExamAuthoringSnapshot, error) {
-			return createExamAuthoring(ctx, tx, prepared, auditData)
+			return createExamAuthoring(ctx, tx, input)
 		},
-		encode: encodeExamAuthoringOutcome,
-		decode: func(data []byte) (*store.ExamAuthoringSnapshot, error) {
-			var outcome examAuthoringOutcome
-			if decodeErr := decodeOutcome(data, &outcome); decodeErr != nil {
-				return nil, decodeErr
-			}
-
-			return outcome.model()
-		},
+		encode:        encodeExamCreation,
+		decode:        replayedExam,
+		hydrateReplay: readExamAsNow(input.Authority.Principal.UserID),
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, snapshot *store.ExamAuthoringSnapshot, originalAuditID string) error {
-			data := snapshot.Exam.Auditable()
-			data["idempotency_replayed"] = true
-			data["original_audit_event_id"] = originalAuditID
-			encoded, encodeErr := model.EncodeAuditData(data)
-			if encodeErr != nil {
-				return encodeErr
-			}
-
-			_, encodeErr = completeAuditEvent(ctx, tx, prepared.AuditEventID, model.AuditStatusSuccess, "", encoded, prepared.AuditAt)
-			return encodeErr
+			return completeCommandAuditNow(ctx, tx, input.AuditEventID, commandAudit{result: map[string]any{
+				"exam_id":                 snapshot.Exam.ID.String(),
+				"idempotency_replayed":    true,
+				"original_audit_event_id": originalAuditID,
+			}})
 		},
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	return &store.ExamAuthoringCommandResult{Value: result.Value, Replayed: result.Replayed}, nil
+	return &store.ExamCreationResult{Value: result.Value, Replayed: result.Replayed}, nil
 }
 
 func (s SQLExamAuthoringStore) Get(ctx context.Context, examID model.ExamID, actorID model.UserID) (*store.ExamAuthoringSnapshot, error) {
 	if !examID.IsValid() || !actorID.IsValid() {
 		return nil, store.NewErrInvalidInput("exam", "identity", nil)
 	}
-	row, err := getOne[examAuthoringRow](ctx, s.GetMaster(), "exam", examID.String(), examAuthoringSelect+` AND e.id = ?`, actorID.String(), examID.String())
-	if err != nil {
-		return nil, err
-	}
-	return row.model()
+	return getExamAuthoring(ctx, s.GetMaster(), examID, actorID)
 }
 
 func (s SQLExamAuthoringStore) Access(ctx context.Context, examID model.ExamID, actorID model.UserID) (*store.ExamAccessSnapshot, error) {
@@ -268,8 +206,7 @@ func (s SQLExamAuthoringStore) getAccess(ctx context.Context, examID model.ExamI
 	return &store.ExamAccessSnapshot{Exam: exam, ActorIsManager: row.ActorIsManager}, nil
 }
 
-const examAccessSelect = `SELECT e.id, e.academic_unit_id, e.creator_user_id, e.owner_user_id,
-		e.default_revision_id, e.created_at, e.updated_at, e.archived_at, e.revision,
+const examAccessSelect = `SELECT ` + examColumns + `,
 		` + actorExamManagerExistsSQL + ` AS actor_is_manager
 	FROM exams e
 	WHERE e.id = ?
@@ -310,57 +247,46 @@ const examAuthoringSelect = `SELECT e.id, e.academic_unit_id, e.creator_user_id,
 		AND i.archived_at IS NULL
 	WHERE e.copying_until IS NULL`
 
-func prepareExamAuthoringCreation(input *store.ExamAuthoringCreation) (*store.ExamAuthoringCreation, json.RawMessage, error) {
+func validateExamAuthoringCreation(input *store.ExamAuthoringCreation) error {
 	if input == nil ||
 		input.Exam == nil ||
 		input.Draft == nil ||
 		input.Manager == nil ||
-		!input.AuditEventID.IsValid() ||
-		input.AuditAt.IsZero() {
-		return nil, nil, store.NewErrInvalidInput("exam", "creation", nil)
+		!input.Authority.IsValid() ||
+		!input.AuditEventID.IsValid() {
+		return store.NewErrInvalidInput("exam", "creation", nil)
 	}
-
-	exam := *input.Exam
-	draft := *input.Draft
-	manager := *input.Manager
-
-	if draft.ExamID != exam.ID ||
+	exam, manager := input.Exam, input.Manager
+	if input.Draft.ExamID != exam.ID ||
 		manager.ExamID != exam.ID ||
 		manager.UserID != exam.OwnerUserID ||
 		manager.UserID != exam.CreatorUserID ||
+		manager.UserID != input.Authority.Principal.UserID ||
 		manager.GrantedByUserID != exam.CreatorUserID {
-		return nil, nil, store.NewErrInvalidInput("exam", "aggregate", nil)
+		return store.NewErrInvalidInput("exam", "aggregate", nil)
 	}
-
-	auditData, err := model.EncodeAuditData(exam.Auditable())
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return &store.ExamAuthoringCreation{
-		Exam:         &exam,
-		Draft:        &draft,
-		Manager:      &manager,
-		AuditEventID: input.AuditEventID,
-		AuditAt:      input.AuditAt,
-	}, auditData, nil
+	return nil
 }
 
-func createExamAuthoring(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	input *store.ExamAuthoringCreation,
-	auditData json.RawMessage,
-) (*store.ExamAuthoringSnapshot, error) {
+func createExamAuthoring(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamAuthoringCreation) (*store.ExamAuthoringSnapshot, error) {
+	authority, err := lockAuthority(ctx, tx, input.Authority.Principal)
+	if err != nil {
+		return nil, err
+	}
+	if err = authority.lockExamCreation(ctx, tx, input.Authority, input.Exam.AcademicUnitID); err != nil {
+		return nil, err
+	}
 	row, err := insertExamAggregate(ctx, tx, input.Exam, input.Draft, input.Manager, sql.NullTime{})
 	if err != nil {
 		return nil, err
 	}
-
-	if _, err := completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", auditData, input.AuditAt); err != nil {
-		return nil, fmt.Errorf("complete exam creation audit: %w", err)
+	at, err := authority.requireNow(ctx, tx)
+	if err != nil {
+		return nil, err
 	}
-
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, at, commandAudit{result: input.Exam.Auditable(), operation: "exam creation"}); err != nil {
+		return nil, err
+	}
 	return row.model()
 }
 
@@ -548,7 +474,7 @@ func (r examDraftRow) draft(examID model.ExamID) (*model.ExamDraft, error) {
 }
 
 func (r examAuthoringRow) model() (*store.ExamAuthoringSnapshot, error) {
-	exam, err := r.accessRow().model()
+	exam, err := r.examRow().model()
 	if err != nil {
 		return nil, err
 	}
@@ -578,8 +504,8 @@ func (r examAuthoringRow) model() (*store.ExamAuthoringSnapshot, error) {
 	}, nil
 }
 
-func (r examAuthoringRow) accessRow() examAccessRow {
-	return examAccessRow{
+func (r examAuthoringRow) examRow() examRow {
+	return examRow{
 		ID:                r.ID,
 		AcademicUnitID:    r.AcademicUnitID,
 		CreatorUserID:     r.CreatorUserID,
@@ -589,11 +515,10 @@ func (r examAuthoringRow) accessRow() examAccessRow {
 		UpdatedAt:         r.UpdatedAt,
 		ArchivedAt:        r.ArchivedAt,
 		Revision:          r.ExamRevision,
-		ActorIsManager:    r.ActorIsManager,
 	}
 }
 
-func (r examAccessRow) model() (*model.Exam, error) {
+func (r examRow) model() (*model.Exam, error) {
 	examID, err := parsePersistedID[model.ExamID]("exam", "id", r.ID, model.ParseExamID)
 	if err != nil {
 		return nil, err

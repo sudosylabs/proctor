@@ -48,7 +48,6 @@ func (a *Authoring) GetExam(ctx context.Context, inv invocation.Invocation, id m
 		examAccess,
 		model.TimeUTC(a.now()),
 		model.ActionExamView,
-		model.ActionExamViewOverride,
 	)
 	if err != nil {
 		return View{}, err
@@ -91,7 +90,6 @@ func (a *Authoring) AuthorizeExamView(ctx context.Context, inv invocation.Invoca
 		examAccess,
 		model.TimeUTC(a.now()),
 		model.ActionExamView,
-		model.ActionExamViewOverride,
 	)
 	if err != nil {
 		return err

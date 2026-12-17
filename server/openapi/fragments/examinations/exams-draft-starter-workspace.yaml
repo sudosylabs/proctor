@@ -295,7 +295,6 @@ paths:
         - idempotency.in_progress
         - exam.starter_workspace.path_conflict
         - exam.starter_workspace.parent_not_found
-        - exam.starter_workspace.no_changes
         - exam.starter_workspace.move_conflict
         - authentication.required
         - authentication.token_invalid
@@ -342,9 +341,9 @@ paths:
         Gives the file the content from_revision_id published for it, at the file's current path, with nothing
         uploaded; its content_version is the revision's again. The change is made only if expected_revision
         still matches the Draft's current revision. A revision without this file fails with
-        exam.starter_workspace.not_in_revision, a directory with exam.starter_workspace.entry_kind, and content
-        that already matches with exam.starter_workspace.no_changes. A file removed from the Draft can't be
-        restored.
+        exam.starter_workspace.not_in_revision, and a directory with exam.starter_workspace.entry_kind. If the
+        file already has that content, the request succeeds and leaves the Draft's revision as it is. A file
+        removed from the Draft can't be restored.
       tags:
         - Examinations
       x-proctor-auth: principal_required
@@ -364,7 +363,6 @@ paths:
         - idempotency.key_invalid
         - idempotency.conflict
         - idempotency.in_progress
-        - exam.starter_workspace.no_changes
         - exam.starter_workspace.not_in_revision
         - exam.starter_workspace.entry_kind
         - exam.starter_workspace.object_conflict
@@ -411,7 +409,7 @@ paths:
       operationId: moveExamDraftStarterWorkspaceEntry
       summary: Rename or move one Starter Workspace entry by logical path
       description: >-
-        Renames or moves one file or directory to a new path in a single step. The change is made only if expected_revision still matches the Draft's current revision. The request fails, and nothing changes, if the new parent doesn't exist, the path is taken, a directory would move inside itself, or the path is the same as before.
+        Renames or moves one file or directory to a new path in a single step. The change is made only if expected_revision still matches the Draft's current revision. The request fails, and nothing changes, if the new parent doesn't exist, the path is taken, or a directory would move inside itself. Moving an entry to the path it already has succeeds and leaves the Draft's revision as it is.
       tags:
         - Examinations
       x-proctor-auth: principal_required
@@ -433,7 +431,6 @@ paths:
         - idempotency.in_progress
         - exam.starter_workspace.path_conflict
         - exam.starter_workspace.parent_not_found
-        - exam.starter_workspace.no_changes
         - exam.starter_workspace.move_conflict
         - authentication.required
         - authentication.token_invalid

@@ -22,9 +22,9 @@ func (a *Authoring) actionForAccess(
 	userID model.UserID,
 	examAccess *store.ExamAccessSnapshot,
 	at time.Time,
-	ordinaryAction, overrideAction model.Action,
+	managerAction model.Action,
 ) (model.Action, error) {
-	action, err := manageraccess.SelectAction(ctx, a.academicUnitMembers, userID, examAccess, at, ordinaryAction, overrideAction)
+	action, err := manageraccess.SelectAction(ctx, a.academicUnitMembers, userID, examAccess, at, managerAction)
 	if err != nil {
 		return "", apperror.New("exam.unavailable").Wrap(err)
 	}

@@ -93,7 +93,7 @@ func TestAddManagerChecksEligibilityBeforeAuditedAtomicMutation(t *testing.T) {
 	require.Equal(t, target, fixture.persistence.managerMutation.Notices[0].Delivery.TargetUserID)
 	assertStoreIdempotency(t, fixture.persistence.idempotency, fixture.userID, idempotencyOperationAddManager, "test-key",
 		fmt.Sprintf(`{"exam_id":%q,"user_id":%q,"expected_exam_revision":1}`, fixture.examID, target))
-	managerChanged, eventErr := realtime.NewExamManagerChangedEvent(fixture.examID, target, true, result.Exam.Revision, fixture.persistence.managerMutation.ChangedAt)
+	managerChanged, eventErr := realtime.NewExamManagerChangedEvent(fixture.examID, target, true, result.Exam.Revision, result.Exam.UpdatedAt)
 	require.NoError(t, eventErr)
 	// Contract: the new manager's cached authorization is dropped before the
 	// Exam's viewers learn of the change.
@@ -143,9 +143,7 @@ func TestAddManagerUsesNativeMembershipDecisionAndMutationTime(t *testing.T) {
 	require.Equal(t, boundary, checked[target.String()], "membership decision times")
 	mutation := fixture.persistence.managerMutation
 	require.NotNil(t, mutation, "mutation times")
-	require.True(t, mutation.ManagerOverride, "mutation times")
-	require.Equal(t, boundary, mutation.ChangedAt, "mutation times")
-	require.Equal(t, boundary, mutation.AuditAt, "mutation times")
+	require.Equal(t, model.ActionExamManageOverride, mutation.Authority.Action)
 	require.Len(t, fixture.mail.requests, 1)
 	require.Equal(t, boundary, fixture.mail.requests[0].ActionAt)
 }
@@ -244,7 +242,7 @@ func TestRemoveAndTransferPreserveStoreInvariantFailures(t *testing.T) {
 	require.Equal(t, ManagerMailRelationshipOwner, fixture.mail.requests[1].Relationship)
 	assertStoreIdempotency(t, fixture.persistence.idempotency, fixture.userID, idempotencyOperationTransferOwner, "test-key",
 		fmt.Sprintf(`{"exam_id":%q,"user_id":%q,"expected_exam_revision":1}`, fixture.examID, target))
-	ownerTransferred, eventErr := realtime.NewExamOwnerTransferredEvent(fixture.examID, target, transferred.Exam.Revision, fixture.persistence.managerMutation.ChangedAt)
+	ownerTransferred, eventErr := realtime.NewExamOwnerTransferredEvent(fixture.examID, target, transferred.Exam.Revision, transferred.Exam.UpdatedAt)
 	require.NoError(t, eventErr)
 	// Contract: an ownership transfer publishes exactly the new owner; no
 	// authorization cache is dropped.

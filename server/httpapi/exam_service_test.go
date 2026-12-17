@@ -224,14 +224,23 @@ func (s *examAuthoringRecords) entry(id model.ExamID) (*examAuthoringEntry, erro
 	return entry, nil
 }
 
+// holds refuses a manager's action from someone who is not one, as the Store
+// does when the relationship ended while the change waited.
+func (e *examAuthoringEntry) holds(authority store.ExamAuthority) error {
+	if authority.NeedsManager() && !slices.Contains(e.managers, authority.UserID()) {
+		return store.NewErrConflict("authorization", "authority", nil)
+	}
+	return nil
+}
+
 // editable applies the fences every Draft edit shares.
-func (s *examAuthoringRecords) editable(id model.ExamID, actor model.UserID, override bool, expected int64) (*examAuthoringEntry, error) {
+func (s *examAuthoringRecords) editable(id model.ExamID, authority store.ExamAuthority, expected int64) (*examAuthoringEntry, error) {
 	entry, err := s.entry(id)
 	if err != nil {
 		return nil, err
 	}
-	if !override && !slices.Contains(entry.managers, actor) {
-		return nil, store.NewErrNotFound("exam_manager", actor.String())
+	if err = entry.holds(authority); err != nil {
+		return nil, err
 	}
 	if entry.exam.IsArchived() {
 		return nil, store.NewErrConflict("exam", "exam_archived", nil)
@@ -271,21 +280,21 @@ func (s *examAuthoringRecords) Resolve(_ context.Context, id model.ExamID) (*mod
 	return &examRecord, nil
 }
 
-func (s *examAuthoringRecords) Create(_ context.Context, input *store.ExamAuthoringCreation, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
+func (s *examAuthoringRecords) Create(_ context.Context, input *store.ExamAuthoringCreation, command *store.CommandIdempotency) (*store.ExamCreationResult, error) {
 	s.creations, s.commands = append(s.creations, input), append(s.commands, command)
 	examRecord, draft := *input.Exam, *input.Draft
 	entry := &examAuthoringEntry{exam: &examRecord, draft: &draft, managers: []model.UserID{input.Manager.UserID}}
 	s.byID[input.Exam.ID] = entry
-	return &store.ExamAuthoringCommandResult{Value: entry.snapshot(input.Manager.UserID)}, nil
+	return &store.ExamCreationResult{Value: entry.snapshot(input.Manager.UserID)}, nil
 }
 
 func (s *examAuthoringRecords) EditDraft(_ context.Context, input *store.ExamDraftEdit, command *store.CommandIdempotency) (*store.ExamDraftEditReceipt, error) {
 	s.draftEdits, s.commands = append(s.draftEdits, input), append(s.commands, command)
-	entry, err := s.editable(input.ExamID, input.Principal.UserID, input.Action == model.ActionExamManageOverride, input.ExpectedRevision)
+	entry, err := s.editable(input.ExamID, input.Authority, input.ExpectedRevision)
 	if err != nil {
 		return nil, err
 	}
-	changed, err := entry.draft.Edit(input.Change, input.Principal.UserID, entry.draft.UpdatedAt.Add(time.Second))
+	changed, err := entry.draft.Edit(input.Change, input.Authority.UserID(), entry.draft.UpdatedAt.Add(time.Second))
 	if err != nil {
 		return nil, err
 	}
@@ -313,13 +322,13 @@ func (s *examAuthoringRecords) Archive(_ context.Context, input *store.ExamArchi
 	if err != nil {
 		return nil, err
 	}
-	if !input.ManagerOverride && !slices.Contains(entry.managers, input.ActorUserID) {
-		return nil, store.NewErrNotFound("exam_manager", input.ActorUserID.String())
+	if err = entry.holds(input.Authority); err != nil {
+		return nil, err
 	}
 	if entry.exam.Revision != input.ExpectedRevision {
 		return nil, store.NewErrConflict("exam", "exam_revision", nil)
 	}
-	if err = entry.exam.Archive(input.At); err != nil {
+	if err = entry.exam.Archive(model.NowUTC()); err != nil {
 		return nil, store.NewErrConflict("exam", "exam_archived", err)
 	}
 	examRecord := *entry.exam
@@ -335,7 +344,7 @@ func (s *examAuthoringRecords) Unarchive(_ context.Context, input *store.ExamArc
 	if entry.exam.Revision != input.ExpectedRevision {
 		return nil, store.NewErrConflict("exam", "exam_revision", nil)
 	}
-	if err = entry.exam.Unarchive(input.At); err != nil {
+	if err = entry.exam.Unarchive(model.NowUTC()); err != nil {
 		return nil, store.NewErrConflict("exam", "exam_active", err)
 	}
 	examRecord := *entry.exam
@@ -371,15 +380,15 @@ func (s *examAuthoringRecords) changeManager(input *store.ExamManagerMutation, c
 	if err != nil {
 		return nil, err
 	}
-	if !input.ManagerOverride && !slices.Contains(entry.managers, input.ActorUserID) {
-		return nil, store.NewErrNotFound("exam_manager", input.ActorUserID.String())
+	if err = entry.holds(input.Authority); err != nil {
+		return nil, err
 	}
 	if entry.exam.Revision != input.ExpectedRevision {
 		return nil, store.NewErrConflict("exam", "exam_revision", nil)
 	}
 	change(entry)
 	entry.exam.Revision++
-	manager, err := model.NewExamManager(input.ExamID, input.TargetUserID, input.ActorUserID, input.ChangedAt)
+	manager, err := model.NewExamManager(input.ExamID, input.TargetUserID, input.Authority.UserID(), model.NowUTC())
 	if err != nil {
 		return nil, err
 	}

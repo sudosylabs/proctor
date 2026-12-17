@@ -123,7 +123,7 @@ type examAuthoringStub struct {
 	err             error
 }
 
-func (s *examAuthoringStub) Create(context.Context, *store.ExamAuthoringCreation, *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
+func (s *examAuthoringStub) Create(context.Context, *store.ExamAuthoringCreation, *store.CommandIdempotency) (*store.ExamCreationResult, error) {
 	s.createAttempts++
 	return nil, s.err
 }

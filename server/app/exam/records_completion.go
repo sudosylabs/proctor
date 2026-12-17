@@ -44,7 +44,6 @@ func (r *Records) GetExamSittingRecords(
 		inv,
 		scope,
 		model.ActionExamRecordsComplete,
-		model.ActionExamRecordsCompleteOverride,
 		false,
 	); err != nil {
 		return nil, err
@@ -52,7 +51,7 @@ func (r *Records) GetExamSittingRecords(
 
 	value, err := r.records.GetCompletion(ctx, examID, sittingID)
 	if err != nil {
-		return nil, examAuthorityStoreErrors.Translate(err)
+		return nil, examStoreErrors.Translate(err)
 	}
 
 	return value, nil
@@ -85,7 +84,6 @@ func (r *Records) CompleteExamSittingRecords(
 		inv,
 		command.Scope,
 		model.ActionExamRecordsComplete,
-		model.ActionExamRecordsCompleteOverride,
 		false,
 	)
 	if err != nil {

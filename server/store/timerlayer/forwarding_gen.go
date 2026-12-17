@@ -2132,8 +2132,8 @@ func (s *timedAcademicPeriodStore) ListVisible(arg0 context.Context, arg1 store.
 	})
 }
 
-func (s *timedExamAuthoringStore) Create(arg0 context.Context, arg1 *store.ExamAuthoringCreation, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodCreate), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
+func (s *timedExamAuthoringStore) Create(arg0 context.Context, arg1 *store.ExamAuthoringCreation, arg2 *store.CommandIdempotency) (*store.ExamCreationResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodCreate), func(callCtx context.Context) (*store.ExamCreationResult, error) {
 		return s.next.Create(callCtx, arg1, arg2)
 	})
 }
@@ -2144,8 +2144,8 @@ func (s *timedExamAuthoringStore) ReserveCopy(arg0 context.Context, arg1 *store.
 	})
 }
 
-func (s *timedExamAuthoringStore) FindCopy(arg0 context.Context, arg1 *store.CommandIdempotency) (*store.ExamAuthoringSnapshot, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodFindCopy), func(callCtx context.Context) (*store.ExamAuthoringSnapshot, error) {
+func (s *timedExamAuthoringStore) FindCopy(arg0 context.Context, arg1 *store.CommandIdempotency) (model.ExamID, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodFindCopy), func(callCtx context.Context) (model.ExamID, error) {
 		return s.next.FindCopy(callCtx, arg1)
 	})
 }
@@ -2156,8 +2156,8 @@ func (s *timedExamAuthoringStore) ReplayCopy(arg0 context.Context, arg1 *store.C
 	})
 }
 
-func (s *timedExamAuthoringStore) CommitCopy(arg0 context.Context, arg1 *store.ExamCopyCommit, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodCommitCopy), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
+func (s *timedExamAuthoringStore) CommitCopy(arg0 context.Context, arg1 *store.ExamCopyCommit, arg2 *store.CommandIdempotency) (*store.ExamCreationResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodCommitCopy), func(callCtx context.Context) (*store.ExamCreationResult, error) {
 		return s.next.CommitCopy(callCtx, arg1, arg2)
 	})
 }
@@ -3296,8 +3296,8 @@ func (s *timedExamResourceStore) RestoreContent(arg0 context.Context, arg1 *stor
 	})
 }
 
-func (s *timedExamResourceStore) Reorder(arg0 context.Context, arg1 *store.ExamResourceReorder, arg2 *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodReorder), func(callCtx context.Context) (*store.ExamResourceCommandResult, error) {
+func (s *timedExamResourceStore) Reorder(arg0 context.Context, arg1 *store.ExamResourceReorder, arg2 *store.CommandIdempotency) (*store.ExamResourceOrderResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodReorder), func(callCtx context.Context) (*store.ExamResourceOrderResult, error) {
 		return s.next.Reorder(callCtx, arg1, arg2)
 	})
 }

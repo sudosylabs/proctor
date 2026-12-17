@@ -119,19 +119,23 @@ func (s SQLExamRevisionStore) Publish(
 	input *store.ExamRevisionPublication,
 	command *store.CommandIdempotency,
 ) (*store.ExamRevisionPublicationResult, error) {
-	prepared, err := prepareExamRevisionPublication(input)
-	if err != nil || command == nil {
-		if err != nil {
-			return nil, err
-		}
-		return nil, store.NewErrInvalidInput("exam_revision", "idempotency", nil)
+	if input == nil ||
+		!input.RevisionID.IsValid() ||
+		!input.ExamID.IsValid() ||
+		!input.Authority.IsFor(model.ActionExamPublish) ||
+		input.ExpectedDraftRevision < 1 ||
+		!input.AuditEventID.IsValid() ||
+		command == nil {
+		return nil, store.NewErrInvalidInput("exam_revision", "publication", nil)
 	}
 
 	result, err := runIdempotentMutation(ctx, s.SQLStore, "exam revision publication", idempotentMutation[examRevisionPublicationOutcomeRow]{
 		command:      command,
-		auditEventID: prepared.AuditEventID,
+		auditEventID: input.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (examRevisionPublicationOutcomeRow, error) {
-			return publishExamRevision(ctx, tx, prepared)
+			return changeActiveExam(ctx, tx, input.ExamID, input.Authority, lockExamToChange, func(exam *lockedExam) (examRevisionPublicationOutcomeRow, error) {
+				return publishExamRevision(ctx, tx, input, exam)
+			})
 		},
 		encode: func(outcome examRevisionPublicationOutcomeRow) ([]byte, error) { return encodeOutcome(outcome) },
 		decode: func(data []byte) (examRevisionPublicationOutcomeRow, error) {
@@ -147,25 +151,19 @@ func (s SQLExamRevisionStore) Publish(
 			if parseErr != nil {
 				return outcome, invalidPersistedState("exam_revision", "outcome_revision_id", parseErr)
 			}
-			summary, readErr := getExamRevisionSummary(ctx, tx, prepared.ExamID, revisionID)
+			summary, readErr := getExamRevisionSummary(ctx, tx, input.ExamID, revisionID)
 			outcome.Summary = summary
 			return outcome, readErr
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, outcome examRevisionPublicationOutcomeRow, originalAuditID string) error {
-			data, encodeErr := model.EncodeAuditData(map[string]any{
+			return completeCommandAuditNow(ctx, tx, input.AuditEventID, commandAudit{result: map[string]any{
 				"exam_id":                 outcome.ExamID,
 				"exam_revision_id":        outcome.RevisionID,
 				"number":                  outcome.Number,
 				"policy_digest":           outcome.PolicyDigest,
 				"idempotency_replayed":    true,
 				"original_audit_event_id": originalAuditID,
-			})
-			if encodeErr != nil {
-				return encodeErr
-			}
-
-			_, encodeErr = completeAuditEvent(ctx, tx, prepared.AuditEventID, model.AuditStatusSuccess, "", data, prepared.AuditAt)
-			return encodeErr
+			}})
 		},
 	})
 	if err != nil {
@@ -180,107 +178,83 @@ func (s SQLExamRevisionStore) Publish(
 	}, nil
 }
 
-func prepareExamRevisionPublication(input *store.ExamRevisionPublication) (*store.ExamRevisionPublication, error) {
-	if input == nil ||
-		!input.RevisionID.IsValid() ||
-		!input.ExamID.IsValid() ||
-		!input.ActorUserID.IsValid() ||
-		input.ExpectedDraftRevision < 1 ||
-		input.Kind != model.ExamRevisionPublicationStandard ||
-		input.PublishedAt.IsZero() ||
-		!input.AuditEventID.IsValid() ||
-		input.AuditAt.IsZero() {
-		return nil, store.NewErrInvalidInput("exam_revision", "publication", nil)
-	}
-
-	prepared := *input
-	prepared.PublishedAt = model.TimeUTC(input.PublishedAt)
-	return &prepared, nil
-}
-
-type examRevisionDraftRow struct {
-	AcademicUnitID       string         `db:"academic_unit_id"`
-	ArchivedAt           sql.NullTime   `db:"archived_at"`
-	ExamRevision         int64          `db:"exam_revision"`
-	ActorIsManager       bool           `db:"actor_is_manager"`
-	Title                string         `db:"title"`
-	InstructionsMarkdown string         `db:"instructions_markdown"`
-	Policy               jsonValue      `db:"policy"`
-	BrowserPolicy        jsonValue      `db:"browser_policy"`
-	BaseRevisionID       sql.NullString `db:"base_revision_id"`
-	DraftRevision        int64          `db:"draft_revision"`
-}
-
 func publishExamRevision(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamRevisionPublication,
+	exam *lockedExam,
 ) (examRevisionPublicationOutcomeRow, error) {
-	draft, err := lockExamRevisionDraft(ctx, tx, input)
+	var none examRevisionPublicationOutcomeRow
+	draft, err := lockExamDraft(ctx, tx, exam.ID, lockExamToChange)
 	if err != nil {
-		return examRevisionPublicationOutcomeRow{}, err
+		return none, err
+	}
+	if draft.DraftRevision != input.ExpectedDraftRevision {
+		return none, store.NewErrConflict("exam_draft", "exam_draft_revision", nil)
 	}
 
-	revision, problems, err := checkExamPublication(ctx, tx, examPublicationRules{
-		InstitutionOrigin:  input.InstitutionOrigin,
-		ExecutionEnabled:   input.ExecutionEnabled,
-		AssistantEnabled:   input.AssistantEnabled,
-		AssistantProviders: input.AssistantProviders,
-		RevisionID:         input.RevisionID,
-		ExamID:             input.ExamID,
-		ActorUserID:        input.ActorUserID,
-		Kind:               input.Kind,
-		PublishedAt:        input.PublishedAt,
-	}, draft)
+	revision, problems, err := checkExamPublication(ctx, tx, input.Installation, draft, examPublication{
+		revisionID: input.RevisionID, examID: exam.ID, by: input.Authority.UserID(), at: exam.at,
+	})
 	if err != nil {
-		return examRevisionPublicationOutcomeRow{}, err
+		return none, err
 	}
 	if len(problems) > 0 {
-		return examRevisionPublicationOutcomeRow{}, problems[0].PublicationError()
+		return none, problems[0].PublicationError()
 	}
 
-	if err = recordExamRevisionPublication(ctx, tx, revision, draft); err != nil {
-		return examRevisionPublicationOutcomeRow{}, err
+	if err = insertExamRevision(ctx, tx, revision); err != nil {
+		return none, err
+	}
+	exam.DefaultRevisionID = revision.ID
+	exam.UpdatedAt = latestTime(exam.UpdatedAt, revision.PublishedAt)
+	exam.Revision++
+	if err = saveExam(ctx, tx, exam.Exam); err != nil {
+		return none, err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE exam_drafts SET base_revision_id = ? WHERE exam_id = ?`, revision.ID.String(), exam.ID.String()); err != nil {
+		return none, fmt.Errorf("base exam draft on its revision: %w", err)
+	}
+	draftRevision, err := advanceExamDraft(ctx, tx, exam.ID, revision.PublishedByUserID, revision.PublishedAt)
+	if err != nil {
+		return none, err
 	}
 
-	examRevision, draftRevision := draft.ExamRevision+1, draft.DraftRevision+1
-	auditData, err := model.EncodeAuditData(map[string]any{
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, exam.at, commandAudit{result: map[string]any{
 		"exam_id":          revision.ExamID.String(),
 		"exam_revision_id": revision.ID.String(),
 		"number":           revision.Number,
 		"policy_digest":    revision.PolicyDigest,
 		"publication_kind": string(revision.Kind),
 		"published_at":     model.MillisFromTime(revision.PublishedAt),
-		"exam_revision":    examRevision,
+		"exam_revision":    exam.Revision,
 		"draft_revision":   draftRevision,
-	})
-	if err != nil {
-		return examRevisionPublicationOutcomeRow{}, err
-	}
-	if _, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", auditData, input.AuditAt); err != nil {
-		return examRevisionPublicationOutcomeRow{}, err
+	}}); err != nil {
+		return none, err
 	}
 
 	summary, err := getExamRevisionSummary(ctx, tx, revision.ExamID, revision.ID)
 	if err != nil {
-		return examRevisionPublicationOutcomeRow{}, err
+		return none, err
 	}
 	return examRevisionPublicationOutcomeRow{
 		Summary:       summary,
 		RevisionID:    revision.ID.String(),
 		ExamID:        revision.ExamID.String(),
 		Number:        revision.Number,
-		ExamRevision:  examRevision,
+		ExamRevision:  exam.Revision,
 		DraftRevision: draftRevision,
 		PolicyDigest:  revision.PolicyDigest,
 	}, nil
 }
 
+// CheckPublication keeps the exam and its draft as they are while it checks
+// them, so that it judges one draft and not parts of two.
 func (s SQLExamRevisionStore) CheckPublication(
 	ctx context.Context,
 	input *store.ExamPublicationCheck,
 ) (*store.ExamPublicationCheckResult, error) {
-	if input == nil || !input.ExamID.IsValid() || !input.ActorUserID.IsValid() {
+	if input == nil || !input.ExamID.IsValid() || !input.Authority.IsFor(model.ActionExamPublish) {
 		return nil, store.NewErrInvalidInput("exam_revision", "publication_check", nil)
 	}
 
@@ -288,54 +262,42 @@ func (s SQLExamRevisionStore) CheckPublication(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.ExamPublicationCheckResult, error) {
-		var draft examRevisionDraftRow
-		if err := tx.Get(ctx, &draft, examRevisionDraftSelect+` FOR SHARE OF e, d`,
-			input.ActorUserID.String(), input.ExamID.String()); err != nil {
-			return nil, translateError("exam", input.ExamID.String(), err)
+		exam, err := lockExam(ctx, tx, input.ExamID, input.Authority, lockExamToKeep)
+		if err != nil {
+			return nil, err
 		}
-		if !draft.ActorIsManager && !input.ManagerOverride {
-			return nil, store.NewErrNotFound("exam_manager", input.ActorUserID.String())
+		draft, err := lockExamDraft(ctx, tx, exam.ID, lockExamToKeep)
+		if err != nil {
+			return nil, err
 		}
 
 		result := &store.ExamPublicationCheckResult{DraftRevision: draft.DraftRevision, Problems: []store.ExamPublicationProblem{}}
-		if draft.ArchivedAt.Valid {
+		if exam.IsArchived() {
 			result.Problems = append(result.Problems, store.ExamPublicationProblem{Reason: store.ExamPublicationExamArchived})
 		}
 
 		// The identity and instant only shape the snapshot that decides
 		// whether anything changed; nothing is written.
-		_, problems, err := checkExamPublication(ctx, tx, examPublicationRules{
-			InstitutionOrigin:  input.InstitutionOrigin,
-			ExecutionEnabled:   input.ExecutionEnabled,
-			AssistantEnabled:   input.AssistantEnabled,
-			AssistantProviders: input.AssistantProviders,
-			RevisionID:         model.NewExamRevisionID(),
-			ExamID:             input.ExamID,
-			ActorUserID:        input.ActorUserID,
-			Kind:               model.ExamRevisionPublicationStandard,
-			PublishedAt:        model.NowUTC(),
-		}, draft)
+		_, problems, err := checkExamPublication(ctx, tx, input.Installation, draft, examPublication{
+			revisionID: model.NewExamRevisionID(), examID: exam.ID, by: input.Authority.UserID(), at: exam.at,
+		})
 		if err != nil {
 			return nil, err
 		}
 
 		result.Problems = append(result.Problems, problems...)
-		return result, nil
+		// The checks waited for the draft and the profiles it selects.
+		_, err = exam.authority.requireNow(ctx, tx)
+		return result, err
 	})
 }
 
-// examPublicationRules is what checking a draft for publication needs beyond
-// the draft itself.
-type examPublicationRules struct {
-	InstitutionOrigin  string
-	ExecutionEnabled   bool
-	AssistantEnabled   bool
-	AssistantProviders []string
-	RevisionID         model.ExamRevisionID
-	ExamID             model.ExamID
-	ActorUserID        model.UserID
-	Kind               model.ExamRevisionPublicationKind
-	PublishedAt        time.Time
+// examPublication names a revision about to be published.
+type examPublication struct {
+	revisionID model.ExamRevisionID
+	examID     model.ExamID
+	by         model.UserID
+	at         time.Time
 }
 
 // checkExamPublication is the one place publication's checks live. It reports
@@ -346,8 +308,9 @@ type examPublicationRules struct {
 func checkExamPublication(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
-	rules examPublicationRules,
-	draft examRevisionDraftRow,
+	installation store.ExamPublicationInstallation,
+	draft examDraftRow,
+	publication examPublication,
 ) (*model.ExamRevision, []store.ExamPublicationProblem, error) {
 	problems := []store.ExamPublicationProblem{}
 	add := func(reason store.ExamPublicationProblemReason) {
@@ -362,7 +325,7 @@ func checkExamPublication(
 	if err != nil {
 		return nil, nil, invalidPersistedState("exam_draft", "policy", err)
 	}
-	if decodedPolicy.Execution.Enabled && !rules.ExecutionEnabled {
+	if decodedPolicy.Execution.Enabled && !installation.ExecutionEnabled {
 		add(store.ExamPublicationExecutionDisabled)
 	}
 	if err = requireUsableEnvironmentProfile(ctx, tx, decodedPolicy.Execution); err != nil {
@@ -373,14 +336,14 @@ func checkExamPublication(
 	}
 
 	if decodedPolicy.Assistant.Enabled {
-		if !rules.AssistantEnabled {
+		if !installation.AssistantEnabled {
 			add(store.ExamPublicationAssistantDisabled)
 		}
 		profile, profileErr := requireUsableAssistantProfile(ctx, tx, decodedPolicy.Assistant)
 		switch {
 		case profileErr != nil && !store.IsConflict(profileErr):
 			return nil, nil, profileErr
-		case profileErr != nil || !slices.Contains(rules.AssistantProviders, profile.Provider):
+		case profileErr != nil || !slices.Contains(installation.AssistantProviders, profile.Provider):
 			add(store.ExamPublicationAssistantProfileUnusable)
 		}
 	}
@@ -395,12 +358,12 @@ func checkExamPublication(
 		return nil, nil, err
 	}
 
-	resourceSnapshots, err := publishedExamResourceSnapshots(ctx, tx, rules.ExamID)
+	resourceSnapshots, err := publishedExamResourceSnapshots(ctx, tx, publication.examID)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	workspaceSnapshots, err := publishedStarterWorkspaceSnapshots(ctx, tx, rules.ExamID)
+	workspaceSnapshots, err := publishedStarterWorkspaceSnapshots(ctx, tx, publication.examID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -419,29 +382,29 @@ func checkExamPublication(
 	var number int64
 	if err = tx.Get(ctx, &number, `SELECT COALESCE(MAX(number), 0)+1
 		FROM exam_revisions
-		WHERE exam_id = ?`, rules.ExamID.String()); err != nil {
+		WHERE exam_id = ?`, publication.examID.String()); err != nil {
 		return nil, nil, err
 	}
-	if browserPolicy.ValidateInstitutionOrigin(rules.InstitutionOrigin) != nil {
+	if browserPolicy.ValidateInstitutionOrigin(installation.InstitutionOrigin) != nil {
 		add(store.ExamPublicationBrowserPolicyOriginMismatch)
 	}
 
 	revision, err := model.NewExamRevision(model.ExamRevisionSpecification{
-		ID:                   rules.RevisionID,
-		ExamID:               rules.ExamID,
+		ID:                   publication.revisionID,
+		ExamID:               publication.examID,
 		Number:               number,
 		SourceDraftRevision:  draft.DraftRevision,
-		Title:                draft.Title,
+		Title:                draft.DraftTitle,
 		InstructionsMarkdown: draft.InstructionsMarkdown,
 		Policy:               policy,
 		BrowserPolicy:        browserPolicy,
 		Capacity:             capacity,
 		Resources:            resourceSnapshots,
 		StarterWorkspace:     workspaceSnapshots,
-		PublishedByUserID:    rules.ActorUserID,
-		PublishedAt:          rules.PublishedAt,
+		PublishedByUserID:    publication.by,
+		PublishedAt:          publication.at,
 		BaseRevisionID:       baseRevisionID,
-		Kind:                 rules.Kind,
+		Kind:                 model.ExamRevisionPublicationStandard,
 	})
 	if err != nil {
 		// A draft that already fails a check may not make a valid snapshot;
@@ -458,7 +421,7 @@ func checkExamPublication(
 			ctx,
 			&baseDigest,
 			`SELECT content_digest FROM exam_revisions WHERE exam_id = ? AND id = ?`,
-			rules.ExamID.String(),
+			publication.examID.String(),
 			baseRevisionID.String(),
 		); err != nil {
 			return nil, nil, translateError("exam_revision", baseRevisionID.String(), err)
@@ -473,41 +436,6 @@ func checkExamPublication(
 		return nil, problems, nil
 	}
 	return revision, problems, nil
-}
-
-const examRevisionDraftSelect = `SELECT e.academic_unit_id, e.archived_at, e.revision AS exam_revision,
-			` + examManagerExistsSQL + ` AS actor_is_manager, d.title, d.instructions_markdown, d.policy, d.browser_policy,
-			d.base_revision_id, d.revision AS draft_revision
-		FROM exams e
-		JOIN exam_drafts d ON d.exam_id = e.id
-		WHERE e.id = ?
-			AND e.copying_until IS NULL`
-
-// lockExamRevisionDraft locks the exam and its draft and requires a manager
-// (or override), an unarchived exam and the expected draft revision.
-func lockExamRevisionDraft(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamRevisionPublication) (examRevisionDraftRow, error) {
-	var draft examRevisionDraftRow
-	if err := tx.Get(
-		ctx,
-		&draft,
-		examRevisionDraftSelect+` FOR UPDATE OF e, d`,
-		input.ActorUserID.String(),
-		input.ExamID.String(),
-	); err != nil {
-		return draft, translateError("exam", input.ExamID.String(), err)
-	}
-
-	if !draft.ActorIsManager && !input.ManagerOverride {
-		return draft, store.NewErrNotFound("exam_manager", input.ActorUserID.String())
-	}
-	if draft.ArchivedAt.Valid {
-		return draft, store.NewErrConflict("exam", "exam_archived", nil)
-	}
-	if draft.DraftRevision != input.ExpectedDraftRevision {
-		return draft, store.NewErrConflict("exam_draft", "exam_draft_revision", nil)
-	}
-
-	return draft, nil
 }
 
 // publishedExamResourceSnapshots snapshots the exam's complete active
@@ -603,51 +531,6 @@ func publishedStarterWorkspaceSnapshots(
 	}
 
 	return workspaceSnapshots, nil
-}
-
-// recordExamRevisionPublication inserts the revision and makes it the exam's
-// default and the draft's base at their locked revisions.
-func recordExamRevisionPublication(ctx context.Context, tx *sqlxTxWrapper, revision *model.ExamRevision, draft examRevisionDraftRow) error {
-	if err := insertExamRevision(ctx, tx, revision); err != nil {
-		return err
-	}
-
-	examResult, err := tx.Exec(
-		ctx,
-		`UPDATE exams
-		SET default_revision_id = ?, updated_at = GREATEST(updated_at, ?), revision = revision+1
-		WHERE id = ?
-			AND revision = ?`,
-		revision.ID.String(),
-		revision.PublishedAt,
-		revision.ExamID.String(),
-		draft.ExamRevision,
-	)
-	if err != nil {
-		return err
-	}
-	if err = requireExamResourceAffected(examResult, 1, "exam_revision"); err != nil {
-		return err
-	}
-
-	draftResult, err := tx.Exec(
-		ctx,
-		`UPDATE exam_drafts
-		SET base_revision_id = ?, updated_at = GREATEST(updated_at, ?), updated_by_user_id = ?,
-			revision = revision+1
-		WHERE exam_id = ?
-			AND revision = ?`,
-		revision.ID.String(),
-		revision.PublishedAt,
-		revision.PublishedByUserID.String(),
-		revision.ExamID.String(),
-		draft.DraftRevision,
-	)
-	if err != nil {
-		return err
-	}
-
-	return requireExamResourceAffected(draftResult, 1, "exam_draft_revision")
 }
 
 // examRevisionCapacityProblems reports each capacity limit the snapshot

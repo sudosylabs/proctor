@@ -55,7 +55,6 @@ func (s *Service) authorizeSitting(
 		examAccess,
 		at,
 		model.ActionExamSittingManage,
-		model.ActionExamSittingManageOverride,
 	)
 	if err != nil {
 		return authorizationDecision{}, apperror.New("exam.sitting.correction.unavailable").Wrap(err)

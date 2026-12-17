@@ -50,7 +50,7 @@ func TestSelectActionRequiresCurrentManagerAndExactUnitMembership(t *testing.T) 
 			})
 			access := &store.ExamAccessSnapshot{Exam: &model.Exam{AcademicUnitID: unitID}, ActorIsManager: test.manager}
 			action, err := manageraccess.SelectAction(context.Background(), memberships, userID, access, at,
-				model.ActionSubmissionView, model.ActionSubmissionViewOverride)
+				model.ActionSubmissionView)
 			require.Equal(t, test.wantAction, action, "action/error")
 			require.ErrorIs(t, err, test.wantErr, "action/error")
 			wantCalls := 0
@@ -72,12 +72,12 @@ func TestSelectActionRechecksMembershipForEachCall(t *testing.T) {
 	access := &store.ExamAccessSnapshot{Exam: &model.Exam{AcademicUnitID: unitID}, ActorIsManager: true}
 	at := time.Date(2026, 9, 5, 12, 0, 0, 0, time.UTC)
 	first, err := manageraccess.SelectAction(context.Background(), memberships, userID, access, at,
-		model.ActionExamPublish, model.ActionExamPublishOverride)
+		model.ActionExamPublish)
 	require.NoError(t, err, "initial selection")
 	require.Equal(t, model.ActionExamPublish, first, "initial selection")
 	members = nil
 	second, err := manageraccess.SelectAction(context.Background(), memberships, userID, access, at,
-		model.ActionExamPublish, model.ActionExamPublishOverride)
+		model.ActionExamPublish)
 	require.NoError(t, err, "selection after membership revocation")
 	require.Equal(t, model.ActionExamPublishOverride, second, "selection after membership revocation")
 }

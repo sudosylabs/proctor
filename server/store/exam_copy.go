@@ -46,19 +46,30 @@ type ExamCopyStarterEntry struct {
 	SHA256         string
 }
 
-// ExamCopyCommit makes a reserved copy real. It fences on the source draft
-// revision and rechecks the source manager relationship unless overridden.
-// It completes both audits inside the publication transaction.
+// ExamCopyCommit makes a reserved copy real, if the source's draft is still at
+// the revision whose bytes were copied. It takes the authority to manage the
+// source and to create an exam in the copy's unit, both held by one principal,
+// and completes an audit for each.
 type ExamCopyCommit struct {
 	SourceExamID                model.ExamID
-	ExamID                      model.ExamID
-	ActorUserID                 model.UserID
-	SourceManagerOverride       bool
+	SourceAuthority             ExamAuthority
 	ExpectedSourceDraftRevision int64
+	ExamID                      model.ExamID
+	CreationAction              model.Action
 	Resources                   []ExamCopyResource
 	StarterEntries              []ExamCopyStarterEntry
-	ChangedAt                   time.Time
 	CreateAuditEventID          model.AuditEventID
 	SourceAuditEventID          model.AuditEventID
-	AuditAt                     time.Time
+}
+
+// CreationAuthority is the authority to create the copy in its unit.
+func (c *ExamCopyCommit) CreationAuthority() ExamCreationAuthority {
+	return ExamCreationAuthority{Principal: c.SourceAuthority.Principal, Action: c.CreationAction}
+}
+
+// ExamCopyReplay names the two audit attempts of an authorized replay.
+type ExamCopyReplay struct {
+	SourceExamID       model.ExamID
+	CreateAuditEventID model.AuditEventID
+	SourceAuditEventID model.AuditEventID
 }

@@ -69,7 +69,7 @@ func TestExamManagerAddCandidateLockOrder(t *testing.T, ss store.Store, probe Ca
 		require.NoError(t, err)
 	}
 	created := createCatalogExam(t, ctx, ss, unit.ID, creator.ID, at, "manager-lock-order")
-	add := newExamManagerMutation(t, ctx, ss, created.Value.Exam.ID, creator.ID, target.ID, 1, at.Add(time.Minute), false)
+	add := newExamManagerMutation(t, ctx, ss, created.Value.Exam.ID, creator.ID, target.ID, 1, false)
 	add.Notices = examManagerMailNotices(t, at.Add(time.Minute), examManagerMailRecipient{target.ID, model.MailTemplateExamManagerAdded})
 	var added *store.ExamManagerCommandResult
 	err := probe(t, ctx, target.ID, CandidateFence{Kind: CandidateFenceAttemptAdmission}, func() error {

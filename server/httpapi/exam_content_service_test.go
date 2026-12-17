@@ -102,8 +102,8 @@ func digestOf(raw []byte) string {
 // draftChange applies the Draft fences of the Exam fixture's Store and, when
 // they pass, advances the Draft revision as a committed Draft content change
 // does. It returns the new revision.
-func draftChange(exams *examAuthoringRecords, examID model.ExamID, actor model.UserID, override bool, expected int64) (int64, error) {
-	entry, err := exams.editable(examID, actor, override, expected)
+func draftChange(exams *examAuthoringRecords, change store.ExamDraftContentChange) (int64, error) {
+	entry, err := exams.editable(change.ExamID, change.Authority, change.ExpectedDraftRevision)
 	if err != nil {
 		return 0, err
 	}
@@ -144,15 +144,12 @@ func (s *examResourceLedger) index(examID model.ExamID, id model.ExamResourceID)
 
 func (s *examResourceLedger) ReserveUpload(_ context.Context, input *store.ExamResourceUploadReservation) (*store.FileUpload, error) {
 	s.reservations = append(s.reservations, input)
-	if _, err := s.exams.editable(input.ExamID, input.ActorUserID, input.ManagerOverride, input.ExpectedDraftRevision); err != nil {
-		return nil, err
-	}
 	return &store.FileUpload{}, nil
 }
 
 func (s *examResourceLedger) FinalizeUpload(_ context.Context, input *store.ExamResourceUploadFinalization, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
 	s.finalizations, s.commands = append(s.finalizations, input), append(s.commands, command)
-	revision, err := draftChange(s.exams, input.ExamID, input.ActorUserID, input.ManagerOverride, input.ExpectedDraftRevision)
+	revision, err := draftChange(s.exams, input.ExamDraftContentChange)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +159,7 @@ func (s *examResourceLedger) FinalizeUpload(_ context.Context, input *store.Exam
 	} else {
 		s.records = append(s.records, record)
 	}
-	return &store.ExamResourceCommandResult{Value: &record, DraftRevision: revision}, nil
+	return &store.ExamResourceCommandResult{Value: &record, Changed: true}, nil
 }
 
 func (s *examResourceLedger) List(_ context.Context, examID model.ExamID) ([]store.ExamResourceRecord, error) {
@@ -192,17 +189,24 @@ func (s *examResourceLedger) UpdateMetadata(_ context.Context, input *store.Exam
 	if err != nil {
 		return nil, err
 	}
-	revision, err := draftChange(s.exams, input.ExamID, input.ActorUserID, input.ManagerOverride, input.ExpectedDraftRevision)
+	revision, err := draftChange(s.exams, input.ExamDraftContentChange)
 	if err != nil {
 		return nil, err
 	}
 	examResource := *s.records[i].Resource
-	if _, err := examResource.ApplyMetadata(input.DisplayName, input.DescriptionMarkdown, input.ChangedAt); err != nil {
+	if input.DisplayName != nil {
+		examResource.DisplayName = *input.DisplayName
+	}
+	if input.DescriptionMarkdown != nil {
+		examResource.DescriptionMarkdown = *input.DescriptionMarkdown
+	}
+	examResource.UpdatedAt = model.NowUTC()
+	if err := examResource.Validate(); err != nil {
 		return nil, store.NewErrInvalidInput("exam_resource", "metadata", nil)
 	}
 	s.records[i].Resource, s.records[i].DraftRevision = &examResource, revision
 	record := s.records[i]
-	return &store.ExamResourceCommandResult{Value: &record, DraftRevision: revision}, nil
+	return &store.ExamResourceCommandResult{Value: &record, Changed: true}, nil
 }
 
 // RestoreContent records the restore; the content it selects is the Store's
@@ -213,13 +217,13 @@ func (s *examResourceLedger) RestoreContent(_ context.Context, input *store.Exam
 	if err != nil {
 		return nil, err
 	}
-	revision, err := draftChange(s.exams, input.ExamID, input.ActorUserID, input.ManagerOverride, input.ExpectedDraftRevision)
+	revision, err := draftChange(s.exams, input.ExamDraftContentChange)
 	if err != nil {
 		return nil, err
 	}
 	s.records[i].DraftRevision = revision
 	record := s.records[i]
-	return &store.ExamResourceCommandResult{Value: &record, DraftRevision: revision}, nil
+	return &store.ExamResourceCommandResult{Value: &record, Changed: true}, nil
 }
 
 func (s *examResourceLedger) Remove(_ context.Context, input *store.ExamResourceRemoval, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
@@ -228,14 +232,14 @@ func (s *examResourceLedger) Remove(_ context.Context, input *store.ExamResource
 	if err != nil {
 		return nil, err
 	}
-	revision, err := draftChange(s.exams, input.ExamID, input.ActorUserID, input.ManagerOverride, input.ExpectedDraftRevision)
+	revision, err := draftChange(s.exams, input.ExamDraftContentChange)
 	if err != nil {
 		return nil, err
 	}
 	removed := s.records[i]
 	removed.DraftRevision = revision
 	s.records = slices.Delete(s.records, i, i+1)
-	return &store.ExamResourceCommandResult{Value: &removed, DraftRevision: revision}, nil
+	return &store.ExamResourceCommandResult{Value: &removed, Changed: true}, nil
 }
 
 // examResourceFiles stores Exam Resource content the way the file store
@@ -329,9 +333,10 @@ func (s *starterWorkspaceLedger) index(examID model.ExamID, id model.StarterWork
 
 // object is the current object a file mutation commits.
 func (s *starterWorkspaceLedger) object(mutation *store.ExamStarterWorkspaceMutation) *model.StarterWorkspaceObject {
+	at := model.NowUTC()
 	return &model.StarterWorkspaceObject{
-		ID: mutation.ObjectID, ExamID: mutation.ExamID, CreatedByUserID: mutation.ActorUserID,
-		CreatedAt: mutation.ChangedAt, UpdatedAt: mutation.ChangedAt, ExpiresAt: mutation.ChangedAt.Add(time.Hour),
+		ID: mutation.ObjectID, ExamID: mutation.ExamID, CreatedByUserID: mutation.Authority.UserID(),
+		CreatedAt: at, UpdatedAt: at, ExpiresAt: at.Add(time.Hour),
 		State: model.StarterWorkspaceObjectCurrent, ContentVersion: mutation.ContentVersion,
 		MediaType: mutation.MediaType, SizeBytes: mutation.SizeBytes, SHA256: mutation.SHA256,
 	}
@@ -339,7 +344,7 @@ func (s *starterWorkspaceLedger) object(mutation *store.ExamStarterWorkspaceMuta
 
 func (s *starterWorkspaceLedger) result(item store.ExamStarterWorkspaceItem, revision int64) *store.ExamStarterWorkspaceMutationResult {
 	entry := item.Entry
-	return &store.ExamStarterWorkspaceMutationResult{Entry: &entry, Object: item.Object, DraftRevision: revision}
+	return &store.ExamStarterWorkspaceMutationResult{Changed: true, Entry: &entry, Object: item.Object, DraftRevision: revision}
 }
 
 func (s *starterWorkspaceLedger) List(_ context.Context, examID model.ExamID) ([]store.ExamStarterWorkspaceItem, error) {
@@ -374,15 +379,15 @@ func (s *starterWorkspaceLedger) MarkObjectReclaimable(_ context.Context, input 
 
 func (s *starterWorkspaceLedger) CreateDirectory(_ context.Context, mutation *store.ExamStarterWorkspaceMutation, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
 	s.directories, s.commands = append(s.directories, mutation), append(s.commands, command)
-	revision, err := draftChange(s.exams, mutation.ExamID, mutation.ActorUserID, mutation.ManagerOverride, mutation.ExpectedDraftRevision)
+	revision, err := draftChange(s.exams, mutation.ExamDraftContentChange)
 	if err != nil {
 		return nil, err
 	}
-	entry, err := model.NewStarterWorkspaceDirectory(mutation.EntryID, mutation.ExamID, mutation.Path, mutation.ChangedAt)
+	entry, err := model.NewStarterWorkspaceDirectory(mutation.EntryID, mutation.ExamID, mutation.Path, model.NowUTC())
 	if err != nil {
 		return nil, store.NewErrInvalidInput("starter_workspace_entry", "path", mutation.Path)
 	}
-	entry.UpdatedByUserID = mutation.ActorUserID
+	entry.UpdatedByUserID = mutation.Authority.UserID()
 	item := store.ExamStarterWorkspaceItem{Entry: *entry}
 	s.items = append(s.items, item)
 	return s.result(item, revision), nil
@@ -390,11 +395,11 @@ func (s *starterWorkspaceLedger) CreateDirectory(_ context.Context, mutation *st
 
 func (s *starterWorkspaceLedger) CreateFile(_ context.Context, mutation *store.ExamStarterWorkspaceMutation, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
 	s.files, s.commands = append(s.files, mutation), append(s.commands, command)
-	revision, err := draftChange(s.exams, mutation.ExamID, mutation.ActorUserID, mutation.ManagerOverride, mutation.ExpectedDraftRevision)
+	revision, err := draftChange(s.exams, mutation.ExamDraftContentChange)
 	if err != nil {
 		return nil, err
 	}
-	entry, err := model.NewStarterWorkspaceFile(mutation.EntryID, mutation.ExamID, mutation.Path, mutation.ObjectID, mutation.ChangedAt)
+	entry, err := model.NewStarterWorkspaceFile(mutation.EntryID, mutation.ExamID, mutation.Path, mutation.ObjectID, model.NowUTC())
 	if err != nil {
 		return nil, store.NewErrInvalidInput("starter_workspace_entry", "path", mutation.Path)
 	}
@@ -409,7 +414,7 @@ func (s *starterWorkspaceLedger) MoveEntry(_ context.Context, mutation *store.Ex
 	if err != nil {
 		return nil, err
 	}
-	revision, err := draftChange(s.exams, mutation.ExamID, mutation.ActorUserID, mutation.ManagerOverride, mutation.ExpectedDraftRevision)
+	revision, err := draftChange(s.exams, mutation.ExamDraftContentChange)
 	if err != nil {
 		return nil, err
 	}
@@ -419,11 +424,11 @@ func (s *starterWorkspaceLedger) MoveEntry(_ context.Context, mutation *store.Ex
 
 func (s *starterWorkspaceLedger) MoveEntries(_ context.Context, input *store.ExamStarterWorkspaceMoves, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMovesResult, error) {
 	s.batchMoves, s.commands = append(s.batchMoves, input), append(s.commands, command)
-	revision, err := draftChange(s.exams, input.ExamID, input.ActorUserID, input.ManagerOverride, input.ExpectedDraftRevision)
+	revision, err := draftChange(s.exams, input.ExamDraftContentChange)
 	if err != nil {
 		return nil, err
 	}
-	return &store.ExamStarterWorkspaceMovesResult{DraftRevision: revision}, nil
+	return &store.ExamStarterWorkspaceMovesResult{Changed: true, DraftRevision: revision}, nil
 }
 
 func (s *starterWorkspaceLedger) RestoreFile(_ context.Context, mutation *store.ExamStarterWorkspaceMutation, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
@@ -432,7 +437,7 @@ func (s *starterWorkspaceLedger) RestoreFile(_ context.Context, mutation *store.
 	if err != nil {
 		return nil, err
 	}
-	revision, err := draftChange(s.exams, mutation.ExamID, mutation.ActorUserID, mutation.ManagerOverride, mutation.ExpectedDraftRevision)
+	revision, err := draftChange(s.exams, mutation.ExamDraftContentChange)
 	if err != nil {
 		return nil, err
 	}
@@ -448,7 +453,7 @@ func (s *starterWorkspaceLedger) ReplaceFile(_ context.Context, mutation *store.
 	if current := s.items[i].Object; current == nil || current.ContentVersion != mutation.ExpectedContentVersion {
 		return nil, store.NewErrConflict("starter_workspace_entry", "starter_workspace_content_version", nil)
 	}
-	revision, err := draftChange(s.exams, mutation.ExamID, mutation.ActorUserID, mutation.ManagerOverride, mutation.ExpectedDraftRevision)
+	revision, err := draftChange(s.exams, mutation.ExamDraftContentChange)
 	if err != nil {
 		return nil, err
 	}
@@ -462,7 +467,7 @@ func (s *starterWorkspaceLedger) RemoveEntry(_ context.Context, mutation *store.
 	if err != nil {
 		return nil, err
 	}
-	revision, err := draftChange(s.exams, mutation.ExamID, mutation.ActorUserID, mutation.ManagerOverride, mutation.ExpectedDraftRevision)
+	revision, err := draftChange(s.exams, mutation.ExamDraftContentChange)
 	if err != nil {
 		return nil, err
 	}

@@ -128,8 +128,7 @@ func (c *Copier) reserve(ctx context.Context, actorID model.UserID, plan *copyPl
 	}
 	for _, copied := range plan.resources {
 		if _, err := c.resources.ReserveUpload(ctx, &store.ExamResourceUploadReservation{
-			ExamID: plan.exam.ID, ActorUserID: actorID, ExpectedDraftRevision: plan.draft.Revision,
-			ResourceID: copied.resource.ID, Entry: copied.entry, Revision: copied.revision, Lease: copied.lease,
+			ActorUserID: actorID, Entry: copied.entry, Revision: copied.revision, Lease: copied.lease,
 		}); err != nil {
 			return examStoreErrors.Translate(err)
 		}

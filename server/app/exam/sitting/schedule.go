@@ -84,7 +84,6 @@ func (s *Service) ScheduleExamSitting(
 		command.ExamID,
 		at,
 		model.ActionExamSittingCreate,
-		model.ActionExamSittingCreateOverride,
 	)
 	if err != nil {
 		return store.ExamSittingSnapshot{}, err
@@ -217,7 +216,6 @@ func (s *Service) UpdateExamSittingSchedule(
 		resource,
 		at,
 		model.ActionExamSittingManage,
-		model.ActionExamSittingManageOverride,
 	)
 	if err != nil {
 		return store.ExamSittingSnapshot{}, err

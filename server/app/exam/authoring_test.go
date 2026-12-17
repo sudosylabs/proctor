@@ -322,12 +322,13 @@ func (f *authoringStoreFake) managerResult(input *store.ExamManagerMutation, com
 	if f.err != nil {
 		return nil, f.err
 	}
-	exam, _ := model.NewExam(input.ExamID, f.unitID, f.actorID, model.TimeUTC(input.ChangedAt).Add(-time.Minute))
+	exam, _ := model.NewExam(input.ExamID, f.unitID, f.actorID, authoringNow().Add(-time.Minute))
+	exam.UpdatedAt = authoringNow()
 	if transfer {
 		exam.OwnerUserID = input.TargetUserID
 	}
 	exam.Revision = input.ExpectedRevision + 1
-	manager, _ := model.NewExamManager(input.ExamID, input.TargetUserID, input.ActorUserID, model.TimeUTC(input.ChangedAt))
+	manager, _ := model.NewExamManager(input.ExamID, input.TargetUserID, input.Authority.UserID(), authoringNow())
 	if !present && manager == nil {
 		return nil, errors.New("manager result")
 	}
@@ -353,10 +354,10 @@ func (f *authoringStoreFake) Unarchive(_ context.Context, input *store.ExamArchi
 	if f.err != nil {
 		return nil, f.err
 	}
-	exam, _ := model.NewExam(input.ExamID, f.unitID, f.actorID, model.TimeUTC(input.At).Add(-time.Hour))
-	_ = exam.Archive(model.TimeUTC(input.At).Add(-time.Minute))
-	if !f.actorIsManager && !input.ManagerOverride {
-		return nil, store.NewErrNotFound("exam_manager", input.ActorUserID.String())
+	exam, _ := model.NewExam(input.ExamID, f.unitID, f.actorID, authoringNow().Add(-time.Hour))
+	_ = exam.Archive(authoringNow().Add(-time.Minute))
+	if !f.actorIsManager && input.Authority.NeedsManager() {
+		return nil, store.NewErrConflict("authorization", "authority", nil)
 	}
 	if !f.archived {
 		return nil, store.NewErrConflict("exam", "exam_active", nil)
@@ -364,7 +365,7 @@ func (f *authoringStoreFake) Unarchive(_ context.Context, input *store.ExamArchi
 	if input.ExpectedRevision != 2 {
 		return nil, store.NewErrConflict("exam", "exam_revision", nil)
 	}
-	_ = exam.Unarchive(model.TimeUTC(input.At))
+	_ = exam.Unarchive(authoringNow())
 	return &store.ExamArchiveCommandResult{Value: exam, Replayed: f.replayed}, nil
 }
 
@@ -379,13 +380,13 @@ func (f *authoringStoreFake) Archive(_ context.Context, input *store.ExamArchive
 	if f.err != nil {
 		return nil, f.err
 	}
-	exam, _ := model.NewExam(input.ExamID, f.unitID, f.actorID, model.TimeUTC(input.At).Add(-time.Minute))
+	exam, _ := model.NewExam(input.ExamID, f.unitID, f.actorID, authoringNow().Add(-time.Minute))
 	if f.replayed {
-		_ = exam.Archive(model.TimeUTC(input.At))
+		_ = exam.Archive(authoringNow())
 		return &store.ExamArchiveCommandResult{Value: exam, Replayed: true}, nil
 	}
-	if !f.actorIsManager && !input.ManagerOverride {
-		return nil, store.NewErrNotFound("exam_manager", input.ActorUserID.String())
+	if !f.actorIsManager && input.Authority.NeedsManager() {
+		return nil, store.NewErrConflict("authorization", "authority", nil)
 	}
 	if f.archived {
 		return nil, store.NewErrConflict("exam", "exam_archived", nil)
@@ -393,17 +394,17 @@ func (f *authoringStoreFake) Archive(_ context.Context, input *store.ExamArchive
 	if input.ExpectedRevision != 1 {
 		return nil, store.NewErrConflict("exam", "exam_revision", nil)
 	}
-	_ = exam.Archive(model.TimeUTC(input.At))
+	_ = exam.Archive(authoringNow())
 	return &store.ExamArchiveCommandResult{Value: exam}, nil
 }
 
-func (f *authoringStoreFake) Create(_ context.Context, input *store.ExamAuthoringCreation, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
+func (f *authoringStoreFake) Create(_ context.Context, input *store.ExamAuthoringCreation, command *store.CommandIdempotency) (*store.ExamCreationResult, error) {
 	*f.order = append(*f.order, "store.create")
 	f.creation, f.idempotency = input, command
 	if f.err != nil {
 		return nil, f.err
 	}
-	return &store.ExamAuthoringCommandResult{Value: snapshotFromCreation(input, true), Replayed: f.replayed}, nil
+	return &store.ExamCreationResult{Value: snapshotFromCreation(input, true), Replayed: f.replayed}, nil
 }
 
 // EditDraft answers what the test prepared. The Store suites prove the rules
@@ -447,11 +448,15 @@ func (f *authoringStoreFake) Get(_ context.Context, examID model.ExamID, _ model
 
 // Resolve gives the authorizer the Exam's owning Academic Unit.
 func (f *authoringStoreFake) Resolve(_ context.Context, examID model.ExamID) (*model.Exam, error) {
+	if f.copyOutcome != nil && examID == f.copyOutcome.Exam.ID {
+		return f.copyOutcome.Exam, nil
+	}
 	if examID != f.examID {
 		return nil, store.NewErrNotFound("exam", examID.String())
 	}
 	return model.NewExam(examID, f.unitID, f.actorID, time.Now().UTC())
 }
+
 func snapshotFromCreation(input *store.ExamAuthoringCreation, actor bool) *store.ExamAuthoringSnapshot {
 	return &store.ExamAuthoringSnapshot{Exam: input.Exam, Draft: input.Draft, OwnerUserID: input.Exam.OwnerUserID, ManagerCount: 1, ActorIsManager: actor}
 }

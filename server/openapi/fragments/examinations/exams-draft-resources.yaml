@@ -144,7 +144,7 @@ paths:
       operationId: reorderExamDraftResources
       summary: Replace the complete order of active Exam Draft resources
       description: >-
-        Sets a new order for all of the Draft's Resources. The change is made only if expected_revision still matches the Draft's current revision. List every current Resource ID exactly once. If the list is out of date or incomplete, the request fails and no Resource moves.
+        Sets a new order for all of the Draft's Resources. The change is made only if expected_revision still matches the Draft's current revision. List every current Resource ID exactly once. If the list is out of date or incomplete, the request fails and no Resource moves. Sending the order the Draft already has succeeds and leaves its revision as it is.
       tags:
         - Examinations
       x-proctor-auth: principal_required
@@ -164,7 +164,6 @@ paths:
         - idempotency.key_invalid
         - idempotency.conflict
         - idempotency.in_progress
-        - exam.resource.no_changes
         - exam.resource.order_invalid
         - authentication.required
         - authentication.token_invalid
@@ -256,8 +255,8 @@ paths:
         Makes the Resource show the file that from_revision_id published for it, with nothing uploaded. The
         display name, description and position stay as they are. The change is made only if expected_revision
         still matches the Draft's current revision. A revision without this Resource fails with
-        exam.resource.not_in_revision, and one that already matches with exam.resource.no_changes. A Resource
-        removed from the Draft can't be restored.
+        exam.resource.not_in_revision. If the Draft already shows that file, the request succeeds and leaves the
+        Draft's revision as it is. A Resource removed from the Draft can't be restored.
       tags:
         - Examinations
       x-proctor-auth: principal_required
@@ -277,7 +276,6 @@ paths:
         - idempotency.key_invalid
         - idempotency.conflict
         - idempotency.in_progress
-        - exam.resource.no_changes
         - exam.resource.not_in_revision
         - exam.resource.limit
         - exam.resource.revision_conflict
@@ -323,7 +321,7 @@ paths:
       operationId: editExamDraftResourceMetadata
       summary: Edit one Exam Draft resource's authored metadata
       description: >-
-        Changes the display name, the Markdown description, or both, for one Resource on the Draft. The change is made only if expected_revision still matches the Draft's current revision. The content, its digest and the Resource's position stay the same. A field you leave out stays as it is.
+        Changes the display name, the Markdown description, or both, for one Resource on the Draft. The change is made only if expected_revision still matches the Draft's current revision. The content, its digest and the Resource's position stay the same. A field you leave out stays as it is. Sending what the Resource already says succeeds and leaves the Draft's revision as it is.
       tags:
         - Examinations
       x-proctor-auth: principal_required
@@ -343,7 +341,6 @@ paths:
         - idempotency.key_invalid
         - idempotency.conflict
         - idempotency.in_progress
-        - exam.resource.no_changes
         - exam.resource.revision_conflict
         - authentication.required
         - authentication.token_invalid

@@ -42,52 +42,8 @@ func newExamDraftEdit(
 	exam, err := ss.ExamAuthoring().Resolve(ctx, examID)
 	require.NoError(t, err)
 	audit := saveExamSittingAudit(t, ctx, ss, actorID, examID, exam.AcademicUnitID)
-	return &store.ExamDraftEdit{ExamID: examID, Principal: examAuthorPrincipal(t, ctx, ss, actorID, exam.AcademicUnitID),
-		Action: model.ActionExamManage, ExpectedRevision: expectedRevision, Change: change, AuditEventID: audit.ID}
-}
-
-// examAuthorPrincipal signs the user in as a current member of the unit whose
-// role allows managing its exams, also by override.
-func examAuthorPrincipal(t *testing.T, ctx context.Context, ss store.Store, userID model.UserID, unitID model.AcademicUnitID) model.Principal {
-	t.Helper()
-	now := DatabaseNow(t, ss)
-	currentUnitMember(t, ctx, ss, userID, unitID)
-	role, err := SaveRole(ctx, ss, &model.Role{Name: "author-" + model.NewRoleID().String(), DisplayName: "Exam author",
-		Permissions: []string{string(model.ActionExamManage), string(model.ActionExamManageOverride)}})
-	require.NoError(t, err)
-	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: userID, RoleID: role.ID,
-		ScopeType: model.RoleScopeAcademicUnit, ScopeID: unitID.String(), StartsAt: now.Add(-time.Minute)})
-	require.NoError(t, err)
-	// Suites move the store's clock ahead. A session records its start by this
-	// machine's clock, but the store decides whether it has expired.
-	session, credentials, _ := newSessionAt(userID.String(), now)
-	session.AuthenticatedAt = model.NowUTC()
-	if now.Before(session.AuthenticatedAt) {
-		session.AuthenticatedAt = now
-	}
-	session.LastActivityAt = session.AuthenticatedAt
-	session, credentials, err = SaveSession(ctx, ss, testSessionCreation(t, ctx, ss, session, credentials, 10))
-	require.NoError(t, err)
-	return model.Principal{UserID: userID, SessionID: session.ID, CredentialID: model.PrincipalCredentialID(credentials[0].ID),
-		CredentialType: model.CredentialSessionAccess, AuthenticationMethod: "password", AuthenticationStrength: session.AuthenticationStrength,
-		AuthenticatedAt: session.AuthenticatedAt, ClientType: session.ClientType}
-}
-
-// currentUnitMember returns the user's current membership of the unit, and
-// makes them a member if they have none.
-func currentUnitMember(t *testing.T, ctx context.Context, ss store.Store, userID model.UserID, unitID model.AcademicUnitID) *model.AcademicUnitMember {
-	t.Helper()
-	now := DatabaseNow(t, ss)
-	memberships, err := ss.AcademicUnitMember().ListActiveByUser(ctx, userID, now)
-	require.NoError(t, err)
-	for _, membership := range memberships {
-		if membership.AcademicUnitID == unitID {
-			return membership
-		}
-	}
-	membership, err := seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{AcademicUnitID: unitID, UserID: userID, StartsAt: now.Add(-time.Minute)})
-	require.NoError(t, err)
-	return membership
+	return &store.ExamDraftEdit{ExamID: examID, Authority: examAuthority(t, ctx, ss, examID, actorID, model.ActionExamManage),
+		ExpectedRevision: expectedRevision, Change: change, AuditEventID: audit.ID}
 }
 
 // examDraftFixture is one active exam at draft revision 1.
@@ -166,7 +122,7 @@ func testExamDraftEditEveryKind(t *testing.T, ss store.Store) {
 		{browser, func() { want.BrowserPolicy = browser }},
 	} {
 		edit := newExamDraftEdit(t, ctx, ss, f.examID, editor.ID, want.Revision, step.change)
-		edit.Action = model.ActionExamManageOverride
+		edit.Authority.Action = model.ActionExamManageOverride
 		receipt, editErr := ss.ExamAuthoring().EditDraft(ctx, edit, examCommand(editor.ID, "exam.draft.edit", edit.AuditEventID.String(), "kinds"))
 		require.NoError(t, editErr)
 		require.True(t, receipt.Changed)
@@ -273,10 +229,8 @@ func testExamDraftEditRefusals(t *testing.T, ss store.Store) {
 
 	exam, err := ss.ExamAuthoring().Resolve(ctx, f.examID)
 	require.NoError(t, err)
-	audit := saveExamSittingAudit(t, ctx, ss, f.manager.ID, f.examID, exam.AcademicUnitID)
-	at := DatabaseNow(t, ss)
-	_, err = ss.ExamAuthoring().Archive(ctx, &store.ExamArchive{ExamID: f.examID, ActorUserID: f.manager.ID, ExpectedRevision: exam.Revision,
-		At: at, AuditEventID: audit.ID, AuditAt: at}, examCommand(f.manager.ID, "exam.archive", "draft-edit-archive", "draft-edit-archive"))
+	_, err = ss.ExamAuthoring().Archive(ctx, newExamArchive(t, ctx, ss, f.examID, f.manager.ID, exam.Revision),
+		examCommand(f.manager.ID, "exam.archive", "draft-edit-archive", "draft-edit-archive"))
 	require.NoError(t, err)
 	_, err = editExamDraft(t, ctx, ss, f.examID, f.manager.ID, 2, help, "archived-unchanged")
 	requireConflictConstraint(t, err, "exam_archived")
@@ -299,7 +253,7 @@ func testExamDraftEditAuthority(t *testing.T, ss store.Store) {
 	stranger := saveUser(t, ctx, ss)
 	try := func(principal model.Principal, action model.Action, key string) error {
 		edit := newExamDraftEdit(t, ctx, ss, f.examID, f.manager.ID, f.draft(t).Revision, model.HelpPolicy{Enabled: true, Requests: 3})
-		edit.Principal, edit.Action = principal, action
+		edit.Authority = store.ExamAuthority{Principal: principal, Action: action}
 		_, editErr := ss.ExamAuthoring().EditDraft(ctx, edit, examCommand(principal.UserID, "exam.draft.edit", key, key))
 		return editErr
 	}

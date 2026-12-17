@@ -57,7 +57,6 @@ func (s *Service) GetExamSitting(
 		model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()},
 		at,
 		model.ActionExamSittingView,
-		model.ActionExamSittingViewOverride,
 	); err != nil {
 		return store.ExamSittingSnapshot{}, err
 	}
@@ -88,7 +87,7 @@ func (s *Service) ListExamSittings(ctx context.Context, inv invocation.Invocatio
 		return Page{}, err
 	}
 	at := model.TimeUTC(s.now())
-	if _, err = s.authorizeExam(ctx, inv, query.ExamID, at, model.ActionExamView, model.ActionExamViewOverride); err != nil {
+	if _, err = s.authorizeExam(ctx, inv, query.ExamID, at, model.ActionExamView); err != nil {
 		return Page{}, err
 	}
 	options.Limit++

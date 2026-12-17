@@ -127,6 +127,39 @@ func TestCopyExamRetainedOutcomeSkipsReservationAndWrites(t *testing.T) {
 	require.Len(t, copier.publisher.(*realtimetest.Publisher).Calls(), 1)
 }
 
+// A repeated copy answers with the exam as it is now, so someone who no longer
+// manages that exam sees it only if they may see any exam.
+func TestCopyExamReplayedByAFormerManagerNeedsTheViewOverride(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		actions []model.Action
+		want    string
+	}{
+		"may not": {actions: []model.Action{model.ActionExamManage, model.ActionExamCreate, model.ActionExamView}, want: "resource.not_found"},
+		"may":     {actions: []model.Action{model.ActionExamManage, model.ActionExamCreate, model.ActionExamViewOverride}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newAuthoringFixture(t, test.actions...)
+			f.persistence.actorIsManager = true
+			f.memberships.items = []*model.AcademicUnitMember{{AcademicUnitID: f.unitID}}
+			copier, _ := newCopier(t, f)
+			command := CopyCommand{SourceExamID: f.examID, Title: "Copy", AcademicUnitID: f.unitID, IdempotencyKey: "former-manager"}
+			first, err := copier.CopyExam(t.Context(), f.inv, command)
+			require.NoError(t, err)
+
+			f.persistence.copyOutcome.ActorIsManager = false
+			replayed, err := copier.CopyExam(t.Context(), f.inv, command)
+			if test.want != "" {
+				require.True(t, apperror.Is(err, test.want), "error = %v", err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, first.Exam.ID, replayed.Exam.ID)
+		})
+	}
+}
+
 func TestCopyExamRefusesMixedSourceDraftContent(t *testing.T) {
 	t.Parallel()
 	f := newAuthoringFixture(t)
@@ -265,18 +298,18 @@ func (f *authoringStoreFake) ReserveCopy(_ context.Context, input *store.ExamCop
 	return f.err
 }
 
-func (f *authoringStoreFake) FindCopy(_ context.Context, _ *store.CommandIdempotency) (*store.ExamAuthoringSnapshot, error) {
+func (f *authoringStoreFake) FindCopy(_ context.Context, _ *store.CommandIdempotency) (model.ExamID, error) {
 	if f.copyOutcome == nil {
-		return nil, store.NewErrNotFound("command_outcome", "idempotency_key")
+		return "", store.NewErrNotFound("command_outcome", "idempotency_key")
 	}
+	return f.copyOutcome.Exam.ID, nil
+}
+
+func (f *authoringStoreFake) ReplayCopy(context.Context, *store.CommandIdempotency, store.ExamCopyReplay) (*store.ExamAuthoringSnapshot, error) {
 	return f.copyOutcome, nil
 }
 
-func (f *authoringStoreFake) ReplayCopy(ctx context.Context, command *store.CommandIdempotency, _ store.ExamCopyReplay) (*store.ExamAuthoringSnapshot, error) {
-	return f.FindCopy(ctx, command)
-}
-
-func (f *authoringStoreFake) CommitCopy(_ context.Context, input *store.ExamCopyCommit, _ *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
+func (f *authoringStoreFake) CommitCopy(_ context.Context, input *store.ExamCopyCommit, _ *store.CommandIdempotency) (*store.ExamCreationResult, error) {
 	f.copyCommit = input
 	if f.err != nil {
 		return nil, f.err
@@ -284,5 +317,5 @@ func (f *authoringStoreFake) CommitCopy(_ context.Context, input *store.ExamCopy
 	snapshot := &store.ExamAuthoringSnapshot{Exam: f.copyReservation.Exam, Draft: f.copyReservation.Draft,
 		OwnerUserID: f.copyReservation.Exam.OwnerUserID, ManagerCount: 1, ActorIsManager: true}
 	f.copyOutcome = snapshot
-	return &store.ExamAuthoringCommandResult{Value: snapshot, Replayed: f.copyReplayed}, nil
+	return &store.ExamCreationResult{Value: snapshot, Replayed: f.copyReplayed}, nil
 }

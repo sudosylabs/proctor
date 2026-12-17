@@ -49,3 +49,13 @@ func completeCommandAudit(ctx context.Context, tx *sqlxTxWrapper, id model.Audit
 	}
 	return err
 }
+
+// completeCommandAuditNow is completeCommandAudit for a replay, which decides
+// nothing and so has no instant of its own.
+func completeCommandAuditNow(ctx context.Context, tx *sqlxTxWrapper, id model.AuditEventID, audit commandAudit) error {
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+	return completeCommandAudit(ctx, tx, id, at, audit)
+}

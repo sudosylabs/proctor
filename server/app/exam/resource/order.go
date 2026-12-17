@@ -11,7 +11,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -74,66 +73,21 @@ func (s *Service) ReorderExamResources(
 		return nil, err
 	}
 
-	current, err := s.resources.List(ctx, c.ExamID)
-	if err != nil {
-		return nil, storeErrors.Translate(err)
-	}
-
-	if len(current) == len(c.ResourceIDs) {
-		same := true
-		for index := range current {
-			if current[index].Resource == nil || current[index].Resource.ID != c.ResourceIDs[index] {
-				same = false
-				break
-			}
-		}
-
-		if same && s.currentActiveDraft(ctx, inv, c.ExamID, c.ExpectedDraftRevision) {
-			return nil, apperror.New("exam.resource.no_changes")
-		}
-	}
-
-	at := model.TimeUTC(s.now())
-	action := model.ActionExamManage
-	if authorization.override {
-		action = model.ActionExamManageOverride
-	}
-
-	auditID, err := s.auditor.Begin(ctx, access.Mutation{
-		Invocation: inv,
-		Action:     action,
-		Resource:   model.Resource{Type: model.ResourceExam, ID: c.ExamID.String()},
-		ScopeType:  model.RoleScopeAcademicUnit,
-		ScopeID:    authorization.academicUnitID.String(),
-		Operation:  "reorder_resources",
-		Value:      map[string]any{"exam_id": c.ExamID.String(), "resource_count": len(c.ResourceIDs)},
-	})
+	change, err := s.beginChange(ctx, inv, authorization, c.ExamID, c.ExpectedDraftRevision, "reorder_resources",
+		map[string]any{"resource_count": len(c.ResourceIDs)})
 	if err != nil {
 		return nil, err
 	}
-
-	input.ExamID = c.ExamID
-	input.ActorUserID = inv.Principal().UserID
-	input.ManagerOverride = authorization.override
-	input.ExpectedDraftRevision = c.ExpectedDraftRevision
-	input.ChangedAt = at
-	input.AuditEventID = auditID
-	input.AuditAt = at
+	input.ExamDraftContentChange = change
 	result, err := s.resources.Reorder(ctx, input, commandIdempotency)
 	if err != nil {
-		return nil, s.failAudit(ctx, auditID, err)
+		return nil, s.failAudit(ctx, change.AuditEventID, err)
 	}
 	if result == nil {
-		return nil, apperror.New("exam.resource.unavailable").Wrap(errors.New("missing reorder outcome"))
+		return nil, apperror.New("exam.resource.unavailable").Wrap(errors.New("exam store returned no resource order"))
 	}
-
-	if !result.Replayed {
-		if result.DraftRevision < 1 {
-			s.publisher.Report(ctx, "exam_resource_changed", errors.New("missing committed Draft revision"))
-		} else if effectErr := s.publishDraftUpdated(ctx, c.ExamID, result.DraftRevision); effectErr != nil {
-			s.publisher.Report(ctx, "exam_resource_changed", effectErr)
-		}
+	if result.Changed && !result.Replayed {
+		s.publishDraftUpdated(ctx, c.ExamID, result.DraftRevision)
 	}
-
 	return result.Items, nil
 }

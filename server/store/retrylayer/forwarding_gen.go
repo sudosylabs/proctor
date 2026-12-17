@@ -1427,26 +1427,26 @@ func (s *academicPeriodStore) ListVisible(ctx context.Context, arg1 store.Academ
 	})
 }
 
-func (s *examAuthoringStore) Create(ctx context.Context, arg1 *store.ExamAuthoringCreation, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
+func (s *examAuthoringStore) Create(ctx context.Context, arg1 *store.ExamAuthoringCreation, command *store.CommandIdempotency) (*store.ExamCreationResult, error) {
 	if command == nil {
 		return s.ExamAuthoringStore.Create(ctx, arg1, command)
 	}
-	return retryCall1(ctx, s.layer, func() (*store.ExamAuthoringCommandResult, error) {
+	return retryCall1(ctx, s.layer, func() (*store.ExamCreationResult, error) {
 		return s.ExamAuthoringStore.Create(ctx, arg1, command)
 	})
 }
 
-func (s *examAuthoringStore) FindCopy(ctx context.Context, command *store.CommandIdempotency) (*store.ExamAuthoringSnapshot, error) {
-	return retryCall1(ctx, s.layer, func() (*store.ExamAuthoringSnapshot, error) {
+func (s *examAuthoringStore) FindCopy(ctx context.Context, command *store.CommandIdempotency) (model.ExamID, error) {
+	return retryCall1(ctx, s.layer, func() (model.ExamID, error) {
 		return s.ExamAuthoringStore.FindCopy(ctx, command)
 	})
 }
 
-func (s *examAuthoringStore) CommitCopy(ctx context.Context, arg1 *store.ExamCopyCommit, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
+func (s *examAuthoringStore) CommitCopy(ctx context.Context, arg1 *store.ExamCopyCommit, command *store.CommandIdempotency) (*store.ExamCreationResult, error) {
 	if command == nil {
 		return s.ExamAuthoringStore.CommitCopy(ctx, arg1, command)
 	}
-	return retryCall1(ctx, s.layer, func() (*store.ExamAuthoringCommandResult, error) {
+	return retryCall1(ctx, s.layer, func() (*store.ExamCreationResult, error) {
 		return s.ExamAuthoringStore.CommitCopy(ctx, arg1, command)
 	})
 }
@@ -1889,11 +1889,11 @@ func (s *examResourceStore) RestoreContent(ctx context.Context, arg1 *store.Exam
 	})
 }
 
-func (s *examResourceStore) Reorder(ctx context.Context, arg1 *store.ExamResourceReorder, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
+func (s *examResourceStore) Reorder(ctx context.Context, arg1 *store.ExamResourceReorder, command *store.CommandIdempotency) (*store.ExamResourceOrderResult, error) {
 	if command == nil {
 		return s.ExamResourceStore.Reorder(ctx, arg1, command)
 	}
-	return retryCall1(ctx, s.layer, func() (*store.ExamResourceCommandResult, error) {
+	return retryCall1(ctx, s.layer, func() (*store.ExamResourceOrderResult, error) {
 		return s.ExamResourceStore.Reorder(ctx, arg1, command)
 	})
 }

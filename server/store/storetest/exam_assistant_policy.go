@@ -10,7 +10,6 @@ package storetest
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/sudosylabs/proctor/server/model"
@@ -46,9 +45,9 @@ func testAssistantDraftPolicy(t *testing.T, ctx context.Context, ss store.Store,
 	_, err = update(2, over, "over-ceiling")
 	requireConflictConstraint(t, err, "assistant_profile_unusable")
 	publish := func(enabled bool, providers []string, key string) (*store.ExamRevisionPublicationResult, error) {
-		input := examRevisionPublication(t, ctx, ss, created.Value.Exam.ID, actor, unit.ID, 2, at.Add(2*time.Second))
-		input.AssistantEnabled = enabled
-		input.AssistantProviders = providers
+		input := examRevisionPublication(t, ctx, ss, created.Value.Exam.ID, actor, unit.ID, 2)
+		input.Installation.AssistantEnabled = enabled
+		input.Installation.AssistantProviders = providers
 		return ss.ExamRevision().Publish(ctx, input, examCommand(actor, "exam.revision.publish", key, key))
 	}
 	_, err = publish(false, []string{profile.Provider}, "assistant-disabled")

@@ -118,6 +118,10 @@ func (f *fakeWorkspaceStore) Access(context.Context, model.ExamID, model.UserID)
 func (f *fakeWorkspaceStore) List(context.Context, model.ExamID) ([]store.ExamStarterWorkspaceItem, error) {
 	return []store.ExamStarterWorkspaceItem{}, nil
 }
+
+// storeTime is when the fake Store says every change was made.
+var storeTime = time.Date(2026, 8, 14, 10, 0, 1, 123456000, time.UTC)
+
 func (f *fakeWorkspaceStore) GetFile(context.Context, model.ExamID, model.StarterWorkspaceEntryID) (*store.ExamStarterWorkspaceItem, error) {
 	return nil, store.NewErrNotFound("entry", "")
 }
@@ -137,21 +141,21 @@ func (f *fakeWorkspaceStore) finish(input *store.ExamStarterWorkspaceMutation) (
 		replayed.Replayed = true
 		return &replayed, nil
 	}
-	object, _ := model.NewStagedStarterWorkspaceObject(input.ObjectID, input.ExamID, input.ActorUserID, input.ChangedAt.Add(-time.Second), input.ChangedAt.Add(time.Hour))
-	_ = object.MarkCurrent(input.ContentVersion, input.MediaType, input.SizeBytes, input.SHA256, input.ChangedAt)
+	object, _ := model.NewStagedStarterWorkspaceObject(input.ObjectID, input.ExamID, input.Authority.UserID(), storeTime.Add(-time.Second), storeTime.Add(time.Hour))
+	_ = object.MarkCurrent(input.ContentVersion, input.MediaType, input.SizeBytes, input.SHA256, storeTime)
 	path := input.Path
 	if path == "" {
 		path = "main.go"
 	}
-	entry, _ := model.NewStarterWorkspaceFile(input.EntryID, input.ExamID, path, input.ObjectID, input.ChangedAt)
-	result := &store.ExamStarterWorkspaceMutationResult{Entry: entry, Object: object, DraftRevision: input.ExpectedDraftRevision + 1}
+	entry, _ := model.NewStarterWorkspaceFile(input.EntryID, input.ExamID, path, input.ObjectID, storeTime)
+	result := &store.ExamStarterWorkspaceMutationResult{Changed: true, Entry: entry, Object: object, DraftRevision: input.ExpectedDraftRevision + 1}
 	f.committed = result
 	return result, nil
 }
 func (f *fakeWorkspaceStore) CreateDirectory(_ context.Context, input *store.ExamStarterWorkspaceMutation, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
 	f.mutation, f.idempotency = input, command
-	entry, _ := model.NewStarterWorkspaceDirectory(input.EntryID, input.ExamID, input.Path, input.ChangedAt)
-	return &store.ExamStarterWorkspaceMutationResult{Entry: entry, DraftRevision: input.ExpectedDraftRevision + 1}, nil
+	entry, _ := model.NewStarterWorkspaceDirectory(input.EntryID, input.ExamID, input.Path, storeTime)
+	return &store.ExamStarterWorkspaceMutationResult{Changed: true, Entry: entry, DraftRevision: input.ExpectedDraftRevision + 1}, nil
 }
 func (f *fakeWorkspaceStore) CreateFile(_ context.Context, input *store.ExamStarterWorkspaceMutation, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
 	f.idempotency = command
@@ -159,8 +163,8 @@ func (f *fakeWorkspaceStore) CreateFile(_ context.Context, input *store.ExamStar
 }
 func (f *fakeWorkspaceStore) MoveEntry(_ context.Context, input *store.ExamStarterWorkspaceMutation, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
 	f.mutation, f.idempotency = input, command
-	entry, _ := model.NewStarterWorkspaceDirectory(input.EntryID, input.ExamID, input.Path, input.ChangedAt)
-	return &store.ExamStarterWorkspaceMutationResult{Entry: entry, DraftRevision: input.ExpectedDraftRevision + 1}, nil
+	entry, _ := model.NewStarterWorkspaceDirectory(input.EntryID, input.ExamID, input.Path, storeTime)
+	return &store.ExamStarterWorkspaceMutationResult{Changed: true, Entry: entry, DraftRevision: input.ExpectedDraftRevision + 1}, nil
 }
 func (f *fakeWorkspaceStore) ReplaceFile(_ context.Context, input *store.ExamStarterWorkspaceMutation, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
 	f.idempotency = command
@@ -168,22 +172,22 @@ func (f *fakeWorkspaceStore) ReplaceFile(_ context.Context, input *store.ExamSta
 }
 func (f *fakeWorkspaceStore) RestoreFile(_ context.Context, input *store.ExamStarterWorkspaceMutation, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
 	f.mutation, f.idempotency = input, command
-	object, _ := model.NewStagedStarterWorkspaceObject(model.NewStarterWorkspaceObjectID(), input.ExamID, input.ActorUserID, input.ChangedAt.Add(-time.Hour), input.ChangedAt)
-	_ = object.MarkCurrent(model.NewWorkspaceContentVersion(), "text/plain", 5, strings.Repeat("a", 64), input.ChangedAt.Add(-time.Hour))
-	entry, _ := model.NewStarterWorkspaceFile(input.EntryID, input.ExamID, "main.go", object.ID, input.ChangedAt)
-	return &store.ExamStarterWorkspaceMutationResult{Entry: entry, Object: object, DraftRevision: input.ExpectedDraftRevision + 1}, nil
+	object, _ := model.NewStagedStarterWorkspaceObject(model.NewStarterWorkspaceObjectID(), input.ExamID, input.Authority.UserID(), storeTime.Add(-time.Hour), storeTime)
+	_ = object.MarkCurrent(model.NewWorkspaceContentVersion(), "text/plain", 5, strings.Repeat("a", 64), storeTime.Add(-time.Hour))
+	entry, _ := model.NewStarterWorkspaceFile(input.EntryID, input.ExamID, "main.go", object.ID, storeTime)
+	return &store.ExamStarterWorkspaceMutationResult{Changed: true, Entry: entry, Object: object, DraftRevision: input.ExpectedDraftRevision + 1}, nil
 }
 func (f *fakeWorkspaceStore) MoveEntries(_ context.Context, input *store.ExamStarterWorkspaceMoves, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMovesResult, error) {
 	f.moves, f.idempotency = input, command
 	if f.movesErr != nil {
 		return nil, f.movesErr
 	}
-	return &store.ExamStarterWorkspaceMovesResult{DraftRevision: input.ExpectedDraftRevision + 1}, nil
+	return &store.ExamStarterWorkspaceMovesResult{Changed: true, DraftRevision: input.ExpectedDraftRevision + 1}, nil
 }
 func (f *fakeWorkspaceStore) RemoveEntry(_ context.Context, input *store.ExamStarterWorkspaceMutation, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
 	f.mutation, f.idempotency = input, command
-	entry, _ := model.NewStarterWorkspaceDirectory(input.EntryID, input.ExamID, "removed", input.ChangedAt)
-	return &store.ExamStarterWorkspaceMutationResult{Entry: entry, DraftRevision: input.ExpectedDraftRevision + 1}, nil
+	entry, _ := model.NewStarterWorkspaceDirectory(input.EntryID, input.ExamID, "removed", storeTime)
+	return &store.ExamStarterWorkspaceMutationResult{Changed: true, Entry: entry, DraftRevision: input.ExpectedDraftRevision + 1}, nil
 }
 func (f *fakeWorkspaceStore) MarkObjectReclaimable(_ context.Context, input *store.StarterWorkspaceObjectReclaim) error {
 	id := input.ObjectID

@@ -38,9 +38,9 @@ func TestServiceCreatesAFileOnlyAfterOpaqueContentAndDurableFinalize(t *testing.
 	require.NotNil(t, fixture.persistence.mutation, "result/store = %#v/%#v", result, fixture.persistence)
 	require.True(t, fixture.content.stagedBeforeFinalize, "content must be staged before the mutation is finalized")
 	// Contract: the committed create publishes exactly one change, naming the
-	// new entry, the committed Draft revision and the mutation instant.
+	// new entry, the committed Draft revision and the Store's time.
 	require.Equal(t, []realtimetest.Call{
-		starterWorkspaceChanged(t, fixture.examID, result.Entry.ID, 2, ChangeFileCreated, time.Date(2026, 8, 14, 10, 0, 0, 0, time.UTC)),
+		starterWorkspaceChanged(t, fixture.examID, result.Entry.ID, 2, ChangeFileCreated, storeTime),
 	}, fixture.publisher.Calls())
 	decisions := fixture.access.Audits.Decisions()
 	require.Len(t, decisions, 1, "authorization decisions")
@@ -66,12 +66,10 @@ func TestFileFinalizationPreservesReservationMicroseconds(t *testing.T) {
 		ExpectedSHA256: strings.Repeat("a", 64), Body: bytes.NewReader(nil), Size: 0, IdempotencyKey: "microsecond-file",
 	})
 	require.NoError(t, err)
-	want := model.TimeUTC(at)
-	require.True(t, fixture.persistence.reservation.Object.CreatedAt.Equal(want), "reservation, finalization, and publication must preserve the same microsecond instant")
-	require.True(t, fixture.persistence.mutation.ChangedAt.Equal(want), "reservation, finalization, and publication must preserve the same microsecond instant")
-	// Contract: the one published change carries the same microsecond instant.
+	require.True(t, fixture.persistence.reservation.Object.CreatedAt.Equal(model.TimeUTC(at)))
+	// Contract: the published change carries the Store's time, to the microsecond.
 	require.Equal(t, []realtimetest.Call{
-		starterWorkspaceChanged(t, fixture.examID, result.Entry.ID, result.DraftRevision, ChangeFileCreated, want),
+		starterWorkspaceChanged(t, fixture.examID, result.Entry.ID, result.DraftRevision, ChangeFileCreated, storeTime),
 	}, fixture.publisher.Calls())
 }
 
@@ -112,7 +110,7 @@ func TestServiceExactCreateFileRetryReturnsCommittedOutcomeWithoutRepublishing(t
 	// Contract: the first commit publishes one change and the replayed retry
 	// publishes nothing.
 	require.Equal(t, []realtimetest.Call{
-		starterWorkspaceChanged(t, fixture.examID, first.Entry.ID, first.DraftRevision, ChangeFileCreated, time.Date(2026, 8, 14, 10, 0, 0, 0, time.UTC)),
+		starterWorkspaceChanged(t, fixture.examID, first.Entry.ID, first.DraftRevision, ChangeFileCreated, storeTime),
 	}, fixture.publisher.Calls())
 }
 
@@ -139,7 +137,7 @@ func TestServiceExactReplaceFileRetryReturnsCommittedOutcomeWithoutRepublishing(
 	// Contract: the first commit publishes one change and the replayed retry
 	// publishes nothing.
 	require.Equal(t, []realtimetest.Call{
-		starterWorkspaceChanged(t, fixture.examID, first.Entry.ID, first.DraftRevision, ChangeFileReplaced, time.Date(2026, 8, 14, 10, 0, 0, 0, time.UTC)),
+		starterWorkspaceChanged(t, fixture.examID, first.Entry.ID, first.DraftRevision, ChangeFileReplaced, storeTime),
 	}, fixture.publisher.Calls())
 }
 

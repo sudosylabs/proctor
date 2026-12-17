@@ -43,7 +43,7 @@ func TestReorderPublishesCommittedRevisionAndReportsTransientFailure(t *testing.
 	second := testRecord(f.examID, model.NewExamResourceID(), model.NewFileEntryID(), model.NewFileRevisionID(), 1)
 	second.Resource.Position = 1
 	f.persistence.items = []store.ExamResourceRecord{first, second}
-	f.persistence.reorderResult = &store.ExamResourceCommandResult{Items: []store.ExamResourceRecord{second, first}, DraftRevision: 7}
+	f.persistence.reorderResult = &store.ExamResourceOrderResult{Items: []store.ExamResourceRecord{second, first}, DraftRevision: 7, Changed: true}
 	unavailable := errors.New("realtime unavailable")
 	f.publisher.Fail = func(realtimetest.Call) error { return unavailable }
 

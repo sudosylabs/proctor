@@ -102,8 +102,12 @@ func (a *Authoring) CreateExam(ctx context.Context, inv invocation.Invocation, c
 		return View{}, err
 	}
 
-	creation := &store.ExamAuthoringCreation{Exam: exam, Draft: draft, Manager: manager, AuditEventID: auditID, AuditAt: at}
-	var result *store.ExamAuthoringCommandResult
+	creation := &store.ExamAuthoringCreation{
+		Exam: exam, Draft: draft, Manager: manager,
+		Authority:    store.ExamCreationAuthority{Principal: principal, Action: action},
+		AuditEventID: auditID,
+	}
+	var result *store.ExamCreationResult
 	if err = creation.Validate(); err == nil {
 		result, err = a.exams.Create(ctx, creation, commandIdempotency)
 	}
@@ -120,11 +124,29 @@ func (a *Authoring) CreateExam(ctx context.Context, inv invocation.Invocation, c
 		return View{}, apperror.New("exam.unavailable").Wrap(errors.New("exam store returned no creation result"))
 	}
 
-	if !result.Replayed {
-		if effectErr := a.publishExamCreated(ctx, result.Value.Exam.ID, result.Value.Exam.AcademicUnitID); effectErr != nil {
-			a.publisher.Report(ctx, "exam_created", effectErr)
+	if result.Replayed {
+		return viewOfRepeatedCreation(ctx, a.authorizer, inv, result.Value)
+	}
+	if effectErr := a.publishExamCreated(ctx, result.Value.Exam.ID, result.Value.Exam.AcademicUnitID); effectErr != nil {
+		a.publisher.Report(ctx, "exam_created", effectErr)
+	}
+	return projectView(result.Value), nil
+}
+
+// viewOfRepeatedCreation answers a repeated creation or copy with the exam it
+// made, as the exam is now. Whoever still manages it sees it, as they did the
+// first time. Anyone else needs what viewing any exam takes.
+func viewOfRepeatedCreation(
+	ctx context.Context,
+	authorizer *access.Authorizer,
+	inv invocation.Invocation,
+	exam *store.ExamAuthoringSnapshot,
+) (View, error) {
+	if !exam.ActorIsManager {
+		resource := model.Resource{Type: model.ResourceExam, ID: exam.Exam.ID.String()}
+		if err := authorizer.Authorize(ctx, inv, model.ActionExamViewOverride, resource); err != nil {
+			return View{}, err
 		}
 	}
-
-	return projectView(result.Value), nil
+	return projectView(exam), nil
 }

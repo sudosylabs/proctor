@@ -280,18 +280,18 @@ func (s *Authorizer) AuthorizeExamList(
 	ctx context.Context,
 	inv invocation.Invocation,
 ) (store.ExamListVisibility, error) {
-	return s.AuthorizeExamManagerList(ctx, inv, model.ActionExamView, model.ActionExamViewOverride)
+	return s.AuthorizeExamManagerList(ctx, inv, model.ActionExamView)
 }
 
-// AuthorizeExamManagerList is AuthorizeExamList for any pair of exam manager
-// actions, such as exam.sitting.view or submission.view, for lists that run
-// across exams. It records one decision at the institution.
+// AuthorizeExamManagerList is AuthorizeExamList for any action of an exam's
+// managers, such as exam.sitting.view or submission.view, and its override, for
+// lists that run across exams. It records one decision at the institution.
 func (s *Authorizer) AuthorizeExamManagerList(
 	ctx context.Context,
 	inv invocation.Invocation,
-	ordinaryAction, overrideAction model.Action,
+	managerAction model.Action,
 ) (store.ExamListVisibility, error) {
-	visibility, err := s.ExamManagerScopes(ctx, inv.Principal(), ordinaryAction, overrideAction)
+	visibility, err := s.ExamManagerScopes(ctx, inv.Principal(), managerAction)
 	if err != nil {
 		return store.ExamListVisibility{}, err
 	}
@@ -303,9 +303,9 @@ func (s *Authorizer) AuthorizeExamManagerList(
 		return store.ExamListVisibility{}, ResourceError("institution", err)
 	}
 
-	action := ordinaryAction
+	action := managerAction
 	if hasOverride {
-		action = overrideAction
+		action, _ = model.ExamOverride(managerAction)
 	}
 
 	resource := model.Resource{Type: model.ResourceInstitution, ID: institution.ID.String()}
@@ -335,15 +335,16 @@ func (s *Authorizer) AuthorizeExamManagerList(
 func (s *Authorizer) ExamManagerScopes(
 	ctx context.Context,
 	principal model.Principal,
-	ordinaryAction, overrideAction model.Action,
+	managerAction model.Action,
 ) (store.ExamListVisibility, error) {
-	ordinaryDefinition, ordinaryOK := model.DefinitionForAction(ordinaryAction)
+	overrideAction, _ := model.ExamOverride(managerAction)
+	ordinaryDefinition, ordinaryOK := model.DefinitionForAction(managerAction)
 	overrideDefinition, overrideOK := model.DefinitionForAction(overrideAction)
 	if !ordinaryOK || !overrideOK {
 		return store.ExamListVisibility{}, errors.New("exam manager list actions are not declared")
 	}
 	decisionAt := model.TimeUTC(s.now())
-	ordinary, err := s.GrantedScopes(ctx, principal, ordinaryAction, ordinaryDefinition.ResourceType)
+	ordinary, err := s.GrantedScopes(ctx, principal, managerAction, ordinaryDefinition.ResourceType)
 	if err != nil {
 		return store.ExamListVisibility{}, err
 	}

@@ -42,7 +42,6 @@ func (s *Exports) authorizeExport(
 		examAccess,
 		model.TimeUTC(s.now()),
 		model.ActionExamRecordsExport,
-		model.ActionExamRecordsExportOverride,
 	)
 	if err != nil {
 		return "", "", apperror.New("exam.export.unavailable").Wrap(err)

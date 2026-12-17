@@ -34,7 +34,7 @@ func testExamManagersAndOwnership(t *testing.T, ss store.Store) {
 	created := createCatalogExam(t, ctx, ss, unit.ID, creator.ID, at, "manager-create")
 	examID := created.Value.Exam.ID
 
-	add := newExamManagerMutation(t, ctx, ss, examID, creator.ID, target.ID, 1, at.Add(time.Minute), false)
+	add := newExamManagerMutation(t, ctx, ss, examID, creator.ID, target.ID, 1, false)
 	add.Notices = examManagerMailNotices(t, at.Add(time.Minute), examManagerMailRecipient{target.ID, model.MailTemplateExamManagerAdded})
 	added, err := ss.ExamAuthoring().AddManager(ctx, add, examCommand(creator.ID, "exam.manager.add", "manager-add", "manager-add-command"))
 	require.NoError(t, err)
@@ -42,7 +42,7 @@ func testExamManagersAndOwnership(t *testing.T, ss store.Store) {
 	require.Equal(t, int64(2), added.Exam.Revision)
 	require.Equal(t, target.ID, added.Manager.UserID)
 	require.Equal(t, creator.ID, added.Exam.OwnerUserID)
-	replay := newExamManagerMutation(t, ctx, ss, examID, creator.ID, target.ID, 1, at.Add(2*time.Minute), false)
+	replay := newExamManagerMutation(t, ctx, ss, examID, creator.ID, target.ID, 1, false)
 	replayed, err := ss.ExamAuthoring().AddManager(ctx, replay, examCommand(creator.ID, "exam.manager.add", "manager-add", "manager-add-command"))
 	require.NoError(t, err)
 	require.True(t, replayed.Replayed)
@@ -51,7 +51,7 @@ func testExamManagersAndOwnership(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.Len(t, deliveries, 1)
 	require.Equal(t, target.ID, deliveries[0].TargetUserID)
-	_, err = ss.ExamAuthoring().AddManager(ctx, newExamManagerMutation(t, ctx, ss, examID, creator.ID, target.ID, 2, at.Add(3*time.Minute), false), examCommand(creator.ID, "exam.manager.add", "manager-duplicate", "manager-duplicate-command"))
+	_, err = ss.ExamAuthoring().AddManager(ctx, newExamManagerMutation(t, ctx, ss, examID, creator.ID, target.ID, 2, false), examCommand(creator.ID, "exam.manager.add", "manager-duplicate", "manager-duplicate-command"))
 	requireConflictConstraint(t, err, "exam_manager_exists")
 
 	page, err := ss.ExamAuthoring().ListManagers(ctx, store.ExamManagerListOptions{ExamID: examID, Limit: 1})
@@ -68,7 +68,7 @@ func testExamManagersAndOwnership(t *testing.T, ss store.Store) {
 	require.True(t, next[0].IsCreator)
 	require.True(t, next[0].IsOwner)
 
-	transfer := newExamManagerMutation(t, ctx, ss, examID, creator.ID, target.ID, 2, at.Add(4*time.Minute), false)
+	transfer := newExamManagerMutation(t, ctx, ss, examID, creator.ID, target.ID, 2, false)
 	transfer.Notices = examManagerMailNotices(t, at.Add(4*time.Minute),
 		examManagerMailRecipient{creator.ID, model.MailTemplateExamOwnershipTransferredFromYou},
 		examManagerMailRecipient{target.ID, model.MailTemplateExamOwnershipTransferredToYou})
@@ -76,24 +76,24 @@ func testExamManagersAndOwnership(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.Equal(t, target.ID, transferred.Exam.OwnerUserID)
 	require.Equal(t, int64(3), transferred.Exam.Revision)
-	_, err = ss.ExamAuthoring().TransferOwner(ctx, newExamManagerMutation(t, ctx, ss, examID, target.ID, target.ID, 3, at.Add(5*time.Minute), false), examCommand(target.ID, "exam.owner.transfer", "owner-transfer-noop", "owner-transfer-noop-command"))
+	_, err = ss.ExamAuthoring().TransferOwner(ctx, newExamManagerMutation(t, ctx, ss, examID, target.ID, target.ID, 3, false), examCommand(target.ID, "exam.owner.transfer", "owner-transfer-noop", "owner-transfer-noop-command"))
 	requireConflictConstraint(t, err, "exam_owner_no_changes")
-	_, err = ss.ExamAuthoring().RemoveManager(ctx, newExamManagerMutation(t, ctx, ss, examID, target.ID, target.ID, 3, at.Add(5*time.Minute), false), examCommand(target.ID, "exam.manager.remove", "remove-owner", "remove-owner-command"))
+	_, err = ss.ExamAuthoring().RemoveManager(ctx, newExamManagerMutation(t, ctx, ss, examID, target.ID, target.ID, 3, false), examCommand(target.ID, "exam.manager.remove", "remove-owner", "remove-owner-command"))
 	requireConflictConstraint(t, err, "exam_owner_manager")
 
-	removeCreator := newExamManagerMutation(t, ctx, ss, examID, target.ID, creator.ID, 3, at.Add(6*time.Minute), false)
+	removeCreator := newExamManagerMutation(t, ctx, ss, examID, target.ID, creator.ID, 3, false)
 	removeCreator.Notices = examManagerMailNotices(t, at.Add(6*time.Minute), examManagerMailRecipient{creator.ID, model.MailTemplateExamManagerRemoved})
 	removedCreator, err := ss.ExamAuthoring().RemoveManager(ctx, removeCreator, examCommand(target.ID, "exam.manager.remove", "remove-creator", "remove-creator-command"))
 	require.NoError(t, err)
 	require.Equal(t, int64(4), removedCreator.Exam.Revision)
 	require.Equal(t, creator.ID, removedCreator.Manager.UserID)
 	require.Equal(t, creator.ID, removedCreator.Exam.CreatorUserID)
-	_, err = ss.ExamAuthoring().RemoveManager(ctx, newExamManagerMutation(t, ctx, ss, examID, target.ID, creator.ID, 4, at.Add(7*time.Minute), false), examCommand(target.ID, "exam.manager.remove", "remove-missing", "remove-missing-command"))
+	_, err = ss.ExamAuthoring().RemoveManager(ctx, newExamManagerMutation(t, ctx, ss, examID, target.ID, creator.ID, 4, false), examCommand(target.ID, "exam.manager.remove", "remove-missing", "remove-missing-command"))
 	requireConflictConstraint(t, err, "exam_manager_missing")
-	_, err = ss.ExamAuthoring().AddManager(ctx, newExamManagerMutation(t, ctx, ss, examID, target.ID, later.ID, 3, at.Add(7*time.Minute), false), examCommand(target.ID, "exam.manager.add", "manager-add-stale", "manager-add-stale-command"))
+	_, err = ss.ExamAuthoring().AddManager(ctx, newExamManagerMutation(t, ctx, ss, examID, target.ID, later.ID, 3, false), examCommand(target.ID, "exam.manager.add", "manager-add-stale", "manager-add-stale-command"))
 	requireConflictConstraint(t, err, "exam_revision")
 
-	addLater := newExamManagerMutation(t, ctx, ss, examID, target.ID, later.ID, 4, at.Add(7*time.Minute), false)
+	addLater := newExamManagerMutation(t, ctx, ss, examID, target.ID, later.ID, 4, false)
 	addLater.Notices = examManagerMailNotices(t, at.Add(7*time.Minute), examManagerMailRecipient{later.ID, model.MailTemplateExamManagerAdded})
 	addedLater, err := ss.ExamAuthoring().AddManager(ctx, addLater, examCommand(target.ID, "exam.manager.add", "manager-add-later", "manager-add-later-command"))
 	require.NoError(t, err)
@@ -103,7 +103,7 @@ func testExamManagersAndOwnership(t *testing.T, ss store.Store) {
 	require.Len(t, memberships, 1)
 	_, err = EndAcademicUnitMember(ctx, ss, memberships[0].ID, memberships[0].Revision, memberships[0].CreatedAt.Add(time.Millisecond))
 	require.NoError(t, err)
-	_, err = ss.ExamAuthoring().TransferOwner(ctx, newExamManagerMutation(t, ctx, ss, examID, target.ID, later.ID, 5, at.Add(9*time.Minute), false), examCommand(target.ID, "exam.owner.transfer", "ineligible-transfer", "ineligible-transfer-command"))
+	_, err = ss.ExamAuthoring().TransferOwner(ctx, newExamManagerMutation(t, ctx, ss, examID, target.ID, later.ID, 5, false), examCommand(target.ID, "exam.owner.transfer", "ineligible-transfer", "ineligible-transfer-command"))
 	requireConflictConstraint(t, err, "exam_manager_ineligible")
 
 	current, err := ss.ExamAuthoring().Access(ctx, examID, later.ID)
@@ -120,7 +120,7 @@ func testExamManagersAndOwnership(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	rollbackExam := createCatalogExam(t, ctx, ss, unit.ID, creator.ID, at.Add(10*time.Minute), "manager-mail-rollback")
 	_, err = ss.ExamAuthoring().AddManager(ctx,
-		newExamManagerMutation(t, ctx, ss, rollbackExam.Value.Exam.ID, creator.ID, rollbackTarget.ID, 1, at.Add(11*time.Minute), false),
+		newExamManagerMutation(t, ctx, ss, rollbackExam.Value.Exam.ID, creator.ID, rollbackTarget.ID, 1, false),
 		examCommand(creator.ID, "exam.manager.add", "manager-mail-rollback", "manager-mail-rollback-command"))
 	var invalid *store.ErrInvalidInput
 	require.ErrorAs(t, err, &invalid)
@@ -142,8 +142,8 @@ func testConcurrentExamManagerAdditions(t *testing.T, ctx context.Context, ss st
 	created := createCatalogExam(t, ctx, ss, unitID, creatorID, at, "manager-race-create")
 	examID := created.Value.Exam.ID
 	mutations := []*store.ExamManagerMutation{
-		newExamManagerMutation(t, ctx, ss, examID, creatorID, firstTarget.ID, 1, at.Add(time.Minute), false),
-		newExamManagerMutation(t, ctx, ss, examID, creatorID, secondTarget.ID, 1, at.Add(time.Minute), false),
+		newExamManagerMutation(t, ctx, ss, examID, creatorID, firstTarget.ID, 1, false),
+		newExamManagerMutation(t, ctx, ss, examID, creatorID, secondTarget.ID, 1, false),
 	}
 	mutations[0].Notices = examManagerMailNotices(t, at.Add(time.Minute), examManagerMailRecipient{firstTarget.ID, model.MailTemplateExamManagerAdded})
 	mutations[1].Notices = examManagerMailNotices(t, at.Add(time.Minute), examManagerMailRecipient{secondTarget.ID, model.MailTemplateExamManagerAdded})
@@ -186,7 +186,7 @@ func testConcurrentExamManagerAdditions(t *testing.T, ctx context.Context, ss st
 	require.Len(t, managers, 2)
 }
 
-func newExamManagerMutation(t *testing.T, ctx context.Context, ss store.Store, examID model.ExamID, actorID, targetID model.UserID, revision int64, at time.Time, override bool) *store.ExamManagerMutation {
+func newExamManagerMutation(t *testing.T, ctx context.Context, ss store.Store, examID model.ExamID, actorID, targetID model.UserID, revision int64, override bool) *store.ExamManagerMutation {
 	t.Helper()
 	exam, err := ss.ExamAuthoring().Resolve(ctx, examID)
 	require.NoError(t, err)
@@ -194,9 +194,12 @@ func newExamManagerMutation(t *testing.T, ctx context.Context, ss store.Store, e
 		Resource: model.Resource{Type: model.ResourceExam, ID: examID.String()}, ScopeType: model.RoleScopeAcademicUnit,
 		ScopeID: exam.AcademicUnitID.String(), Status: model.AuditStatusAttempt, NodeID: "test-node"})
 	require.NoError(t, err)
-	return &store.ExamManagerMutation{ExamID: examID, ActorUserID: actorID, TargetUserID: targetID, ManagerOverride: override,
-		ExpectedRevision: revision, ChangedAt: at,
-		AuditEventID: audit.ID, AuditAt: at}
+	action := model.ActionExamManage
+	if override {
+		action = model.ActionExamManageOverride
+	}
+	return &store.ExamManagerMutation{ExamID: examID, Authority: examAuthority(t, ctx, ss, examID, actorID, action), TargetUserID: targetID,
+		ExpectedRevision: revision, AuditEventID: audit.ID}
 }
 
 type examManagerMailRecipient struct {

@@ -52,15 +52,23 @@ type StoreRule struct {
 // code is empty, becomes Unavailable. Fields go on every failure the table
 // produces; InvalidField is the "field" value of an Invalid failure.
 type StoreTable struct {
-	Rules        []StoreRule
-	Constraints  map[string]Code
-	NotFound     Code
-	Conflict     Code
-	Reference    Code
-	Invalid      Code
-	InvalidField string
-	Unavailable  Code
-	Fields       map[string]string
+	Rules       []StoreRule
+	Constraints map[string]Code
+	// AuthorityLost is for a Store that checks the caller's authority again
+	// while it holds the rows behind it. It answers someone whose role,
+	// membership or manager relationship ended in between, so it is usually the
+	// code for something they may not see. When only their credential ended,
+	// most often because their client refreshed its session meanwhile, they are
+	// told that instead and can send the command again. Without it both are
+	// ordinary conflicts.
+	AuthorityLost Code
+	NotFound      Code
+	Conflict      Code
+	Reference     Code
+	Invalid       Code
+	InvalidField  string
+	Unavailable   Code
+	Fields        map[string]string
 }
 
 // Translate presents a nil err as Unavailable: callers translate only after
@@ -100,6 +108,12 @@ func (t StoreTable) code(err error) (Code, string) {
 	var invalid *store.ErrInvalidInput
 	switch {
 	case errors.As(err, &conflict):
+		if conflict.Resource == "authorization" && t.AuthorityLost != "" {
+			if conflict.Constraint == "credential" {
+				return "authentication.token_invalid", ""
+			}
+			return t.AuthorityLost, ""
+		}
 		if code, ok := t.Constraints[conflict.Constraint]; ok {
 			return code, ""
 		}

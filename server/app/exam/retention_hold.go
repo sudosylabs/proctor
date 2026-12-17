@@ -54,7 +54,6 @@ func (r *Records) ListRetentionHolds(
 		inv,
 		query.Scope,
 		model.ActionExamRecordsHold,
-		model.ActionExamRecordsHoldOverride,
 		false,
 	); err != nil {
 		return nil, err
@@ -62,7 +61,7 @@ func (r *Records) ListRetentionHolds(
 
 	page, err := r.records.ListHolds(ctx, query)
 	if err != nil {
-		return nil, examAuthorityStoreErrors.Translate(err)
+		return nil, examStoreErrors.Translate(err)
 	}
 	if page == nil || len(page.Holds) > query.Limit {
 		return nil, apperror.New("exam.unavailable").Wrap(errors.New("Retention hold page is incomplete"))
@@ -96,7 +95,7 @@ func (r *Records) CreateRetentionHold(
 		return nil, err
 	}
 
-	scope, action, err := r.authorizeScope(ctx, inv, command.Scope, model.ActionExamRecordsHold, model.ActionExamRecordsHoldOverride, false)
+	scope, action, err := r.authorizeScope(ctx, inv, command.Scope, model.ActionExamRecordsHold, false)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +159,7 @@ func (r *Records) ReleaseRetentionHold(
 		return nil, err
 	}
 
-	scope, action, err := r.authorizeScope(ctx, inv, command.Scope, model.ActionRetentionHoldRelease, "", false)
+	scope, action, err := r.authorizeScope(ctx, inv, command.Scope, model.ActionRetentionHoldRelease, false)
 	if err != nil {
 		return nil, err
 	}

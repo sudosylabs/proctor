@@ -69,7 +69,7 @@ func (s *Service) ListSittingsAcrossExams(
 		return AcrossExamsPage{}, apperror.Invalid("exam.sitting.invalid", "state")
 	}
 
-	visibility, err := s.authorizer.AuthorizeExamManagerList(ctx, inv, model.ActionExamSittingView, model.ActionExamSittingViewOverride)
+	visibility, err := s.authorizer.AuthorizeExamManagerList(ctx, inv, model.ActionExamSittingView)
 	if err != nil {
 		return AcrossExamsPage{}, err
 	}

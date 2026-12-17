@@ -9,6 +9,8 @@ package storetest
 
 import (
 	"context"
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,7 +40,6 @@ func TestExamResourceStore(t *testing.T, ss store.Store) {
 	require.Equal(t, creator.ID, finalized.Value.Resource.UpdatedByUserID, "a new resource names its creator")
 	replay := *first.finalization
 	replay.AuditEventID = saveExamResourceAudit(t, ctx, ss, examID, creator.ID, unit.ID).ID
-	replay.AuditAt = DatabaseNow(t, ss)
 	replayed, err := ss.ExamResource().FinalizeUpload(ctx, &replay, command)
 	require.NoError(t, err)
 	require.True(t, replayed.Replayed)
@@ -74,7 +75,8 @@ func TestExamResourceStore(t *testing.T, ss store.Store) {
 	require.Equal(t, int64(3), retriedReplacement.Value.DraftRevision, "post-success replacement retry=%#v first=%#v", retriedReplacement, replaced)
 	// Another manager edits the metadata: the resource names them now.
 	editor := saveUser(t, ctx, ss)
-	metadata := &store.ExamResourceMetadataUpdate{ExamID: examID, ActorUserID: editor.ID, ManagerOverride: true, ExpectedDraftRevision: 3, ResourceID: got.Resource.ID, DisplayName: "Updated", DescriptionMarkdown: "New **description**", ChangedAt: at.Add(3 * time.Second), AuditEventID: saveExamResourceAudit(t, ctx, ss, examID, editor.ID, unit.ID).ID, AuditAt: at.Add(3 * time.Second)}
+	metadata := &store.ExamResourceMetadataUpdate{ExamDraftContentChange: examDraftContentChange(t, ctx, ss, examID, editor.ID, 3, model.ActionExamManageOverride),
+		ResourceID: got.Resource.ID, DisplayName: new("Updated"), DescriptionMarkdown: new("New **description**")}
 	updated, err := ss.ExamResource().UpdateMetadata(ctx, metadata, examCommand(editor.ID, "exam.resource.metadata", "resource-metadata", "resource-metadata-command"))
 	require.NoError(t, err)
 	require.Equal(t, "Updated", updated.Value.Resource.DisplayName)
@@ -87,7 +89,8 @@ func TestExamResourceStore(t *testing.T, ss store.Store) {
 	second := reserveExamResource(t, ctx, ss, examID, creator.ID, model.NewExamResourceID(), "Second", 1, 4, at.Add(4*time.Second), model.ExamResourceMediaText, nil)
 	secondResult, err := ss.ExamResource().FinalizeUpload(ctx, second.finalization, examCommand(creator.ID, "exam.resource.add", "resource-second", "resource-second-command"))
 	require.NoError(t, err)
-	reorder := &store.ExamResourceReorder{ExamID: examID, ActorUserID: creator.ID, ExpectedDraftRevision: 5, ResourceIDs: []model.ExamResourceID{secondResult.Value.Resource.ID, updated.Value.Resource.ID}, ChangedAt: at.Add(5 * time.Second), AuditEventID: saveExamResourceAudit(t, ctx, ss, examID, creator.ID, unit.ID).ID, AuditAt: at.Add(5 * time.Second)}
+	reorder := &store.ExamResourceReorder{ExamDraftContentChange: examDraftContentChange(t, ctx, ss, examID, creator.ID, 5, model.ActionExamManage),
+		ResourceIDs: []model.ExamResourceID{secondResult.Value.Resource.ID, updated.Value.Resource.ID}}
 	ordered, err := ss.ExamResource().Reorder(ctx, reorder, examCommand(creator.ID, "exam.resource.reorder", "resource-order", "resource-order-command"))
 	require.NoError(t, err)
 	require.Len(t, ordered.Items, 2)
@@ -108,7 +111,8 @@ func TestExamResourceStore(t *testing.T, ss store.Store) {
 	institution.ExamCapacity = model.DefaultExamCapacityPolicy()
 	institution, err = UpdateInstitution(ctx, ss, institution)
 	require.NoError(t, err)
-	removal := &store.ExamResourceRemoval{ExamID: examID, ActorUserID: creator.ID, ExpectedDraftRevision: 6, ResourceID: secondResult.Value.Resource.ID, ChangedAt: at.Add(6 * time.Second), AuditEventID: saveExamResourceAudit(t, ctx, ss, examID, creator.ID, unit.ID).ID, AuditAt: at.Add(6 * time.Second)}
+	removal := &store.ExamResourceRemoval{ExamDraftContentChange: examDraftContentChange(t, ctx, ss, examID, creator.ID, 6, model.ActionExamManage),
+		ResourceID: secondResult.Value.Resource.ID}
 	removed, err := ss.ExamResource().Remove(ctx, removal, examCommand(creator.ID, "exam.resource.remove", "resource-remove", "resource-remove-command"))
 	require.NoError(t, err)
 	require.True(t, removed.Value.Resource.IsArchived())
@@ -163,6 +167,59 @@ func TestExamResourceStore(t *testing.T, ss store.Store) {
 		}
 	}
 	require.True(t, found, "abandoned Exam Resource upload is not cleanup-eligible: %#v", candidates.Candidates)
+	testExamResourceOrderOfLongDescriptions(t, ctx, ss, unit.ID, creator.ID)
+}
+
+// testExamResourceOrderOfLongDescriptions orders more text than a retained
+// command outcome holds, repeats the command after a later change, and submits
+// the order the draft already has.
+func testExamResourceOrderOfLongDescriptions(t *testing.T, ctx context.Context, ss store.Store, unitID model.AcademicUnitID, manager model.UserID) {
+	t.Helper()
+	examID := createCatalogExam(t, ctx, ss, unitID, manager, DatabaseNow(t, ss), "resource-long-descriptions").Value.Exam.ID
+	description := strings.Repeat("a", model.ExamResourceDescriptionMaxBytes)
+	ids := make([]model.ExamResourceID, 5)
+	for index := range ids {
+		ids[index] = model.NewExamResourceID()
+		upload := reserveExamResource(t, ctx, ss, examID, manager, ids[index], "Reference", index, int64(index+1), DatabaseNow(t, ss), model.ExamResourceMediaText, nil)
+		upload.finalization.Resource.DescriptionMarkdown = description
+		key := "long-description-" + ids[index].String()
+		_, err := ss.ExamResource().FinalizeUpload(ctx, upload.finalization, examCommand(manager, "exam.resource.add", key, key))
+		require.NoError(t, err)
+	}
+	slices.Reverse(ids)
+	order := func(expected int64, key string) (*store.ExamResourceOrderResult, model.AuditEventID) {
+		input := &store.ExamResourceReorder{ResourceIDs: ids,
+			ExamDraftContentChange: examDraftContentChange(t, ctx, ss, examID, manager, expected, model.ActionExamManage)}
+		result, err := ss.ExamResource().Reorder(ctx, input, examCommand(manager, "exam.resource.reorder", key, key))
+		require.NoError(t, err)
+		require.Len(t, result.Items, len(ids))
+		for index, item := range result.Items {
+			require.Equal(t, ids[index], item.Resource.ID)
+			require.Equal(t, index, item.Resource.Position)
+			require.Equal(t, description, item.Resource.DescriptionMarkdown)
+		}
+		requireSuccessfulAudit(t, ctx, ss, input.AuditEventID)
+		return result, input.AuditEventID
+	}
+	ordered, _ := order(6, "long-order")
+	require.True(t, ordered.Changed)
+	require.Equal(t, int64(7), ordered.DraftRevision)
+
+	unchanged, audited := order(7, "long-order-again")
+	require.False(t, unchanged.Changed)
+	require.Equal(t, int64(7), unchanged.DraftRevision)
+	event, err := ss.Audit().Get(ctx, audited)
+	require.NoError(t, err)
+	var recorded map[string]any
+	require.NoError(t, json.Unmarshal(event.Result, &recorded))
+	require.Equal(t, true, recorded["no_op"])
+
+	title := "Later"
+	_, err = editExamDraft(t, ctx, ss, examID, manager, 7, model.ExamDraftText{Title: &title}, "long-order-later")
+	require.NoError(t, err)
+	replayed, _ := order(6, "long-order")
+	require.True(t, replayed.Replayed)
+	require.Equal(t, int64(7), replayed.DraftRevision, "a replay names the revision its own change made")
 }
 
 type reservedExamResource struct {
@@ -185,7 +242,7 @@ func reserveExamResource(t *testing.T, ctx context.Context, ss store.Store, exam
 	require.NoError(t, err)
 	lease, err := model.NewUploadLease(model.NewUploadLeaseID(), revision.ID, actorID, at, at.Add(time.Hour))
 	require.NoError(t, err)
-	_, err = ss.ExamResource().ReserveUpload(ctx, &store.ExamResourceUploadReservation{ExamID: examID, ActorUserID: actorID, ExpectedDraftRevision: expected, ResourceID: resourceID, Entry: entry, EntryID: func() model.FileEntryID {
+	_, err = ss.ExamResource().ReserveUpload(ctx, &store.ExamResourceUploadReservation{ActorUserID: actorID, Entry: entry, EntryID: func() model.FileEntryID {
 		if replacement {
 			return entryID
 		}
@@ -202,10 +259,20 @@ func reserveExamResource(t *testing.T, ctx context.Context, ss store.Store, exam
 	}
 	rendition, err := model.NewFileRendition(model.NewFileRenditionID(), revision.ID, "original", string(media), 8, 0, 0, strings.Repeat("a", 64), at)
 	require.NoError(t, err)
+	return reservedExamResource{finalization: &store.ExamResourceUploadFinalization{
+		ExamDraftContentChange: examDraftContentChange(t, ctx, ss, examID, actorID, expected, model.ActionExamManage),
+		Resource:               resource, LeaseID: lease.ID, Rendition: rendition}}
+}
+
+// examDraftContentChange is what a change to the draft's resources or starter
+// workspace carries, with its audit attempt begun.
+func examDraftContentChange(t *testing.T, ctx context.Context, ss store.Store, examID model.ExamID, actorID model.UserID,
+	expected int64, action model.Action) store.ExamDraftContentChange {
+	t.Helper()
 	exam, err := ss.ExamAuthoring().Resolve(ctx, examID)
 	require.NoError(t, err)
-	audit := saveExamResourceAudit(t, ctx, ss, examID, actorID, exam.AcademicUnitID)
-	return reservedExamResource{finalization: &store.ExamResourceUploadFinalization{ExamID: examID, ActorUserID: actorID, ExpectedDraftRevision: expected, Resource: resource, LeaseID: lease.ID, Rendition: rendition, ChangedAt: at, AuditEventID: audit.ID, AuditAt: at}}
+	return store.ExamDraftContentChange{ExamID: examID, Authority: examAuthority(t, ctx, ss, examID, actorID, action),
+		ExpectedDraftRevision: expected, AuditEventID: saveExamResourceAudit(t, ctx, ss, examID, actorID, exam.AcademicUnitID).ID}
 }
 func saveExamResourceAudit(t *testing.T, ctx context.Context, ss store.Store, examID model.ExamID, actorID model.UserID, unitID model.AcademicUnitID) *model.AuditEvent {
 	t.Helper()

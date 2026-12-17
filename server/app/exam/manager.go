@@ -234,8 +234,7 @@ func (a *Authoring) changeManager(
 		return store.ExamManagerCommandResult{}, err
 	}
 
-	at := model.TimeUTC(decisionAt)
-	notices, err := a.prepareManagerNotices(ctx, examAccess.Exam.OwnerUserID, command.UserID, snapshot.Draft.Title, at, transition)
+	notices, err := a.prepareManagerNotices(ctx, examAccess.Exam.OwnerUserID, command.UserID, snapshot.Draft.Title, decisionAt, transition)
 	if err != nil {
 		mapped := apperror.New("exam.unavailable").Wrap(err)
 		if auditErr := a.auditor.Fail(ctx, auditID, apperror.CodeOf(mapped, "exam.unavailable")); auditErr != nil {
@@ -247,13 +246,10 @@ func (a *Authoring) changeManager(
 
 	result, err := mutate(ctx, &store.ExamManagerMutation{
 		ExamID:           command.ExamID,
-		ActorUserID:      principal.UserID,
+		Authority:        store.ExamAuthority{Principal: principal, Action: action},
 		TargetUserID:     command.UserID,
-		ManagerOverride:  action == model.ActionExamManageOverride,
 		ExpectedRevision: command.ExpectedExamRevision,
-		ChangedAt:        at,
 		AuditEventID:     auditID,
-		AuditAt:          at,
 		Notices:          notices,
 	}, commandIdempotency)
 	if err != nil {
@@ -270,7 +266,7 @@ func (a *Authoring) changeManager(
 	}
 
 	if !result.Replayed {
-		effectErr := transition.publish(a, ctx, result.Exam.ID, command.UserID, result.Exam.Revision, at)
+		effectErr := transition.publish(a, ctx, result.Exam.ID, command.UserID, result.Exam.Revision, result.Exam.UpdatedAt)
 		if effectErr != nil {
 			a.publisher.Report(ctx, transition.operation, effectErr)
 		}
@@ -336,7 +332,7 @@ func (a *Authoring) authorizeManagement(
 		return nil, "", examStoreErrors.Translate(err)
 	}
 
-	action, err := a.actionForAccess(ctx, principal.UserID, examAccess, at, model.ActionExamManage, model.ActionExamManageOverride)
+	action, err := a.actionForAccess(ctx, principal.UserID, examAccess, at, model.ActionExamManage)
 	if err != nil {
 		return nil, "", err
 	}

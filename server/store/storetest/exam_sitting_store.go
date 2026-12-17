@@ -206,7 +206,7 @@ func TestExamSittingStore(t *testing.T, ss store.Store) {
 	// exams belong to the same academic unit. The store returns one stable
 	// lineage conflict without disclosing the foreign snapshot.
 	foreignExam := createCatalogExam(t, ctx, ss, fixture.unitID, fixture.actor.ID, DatabaseNow(t, ss), "sitting-foreign-exam")
-	foreignPublication := examRevisionPublication(t, ctx, ss, foreignExam.Value.Exam.ID, fixture.actor.ID, fixture.unitID, 1, DatabaseNow(t, ss))
+	foreignPublication := examRevisionPublication(t, ctx, ss, foreignExam.Value.Exam.ID, fixture.actor.ID, fixture.unitID, 1)
 	foreignRevision, err := ss.ExamRevision().Publish(ctx, foreignPublication,
 		examCommand(fixture.actor.ID, "exam.revision.publish", "sitting-foreign-revision", "sitting-foreign-revision-command"))
 	require.NoError(t, err)
@@ -433,7 +433,7 @@ func PrepareExamSittingInvitationLockOrderFixture(t *testing.T, ss store.Store) 
 		Permissions: []string{string(model.ActionInvitationCreate), string(model.ActionClassMembersManage)}})
 	require.NoError(t, err)
 	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: fixture.actor.ID, RoleID: role.ID,
-		ScopeType: model.RoleScopeClass, ScopeID: fixture.class.ID.String(), StartsAt: DatabaseNow(t, ss).Add(-time.Hour)})
+		ScopeType: model.RoleScopeClass, ScopeID: fixture.class.ID.String(), StartsAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	issue := studentClassInvitationIssueFixture(t, ss, fixture.actor, fixture.class, fixture.period, DatabaseNow(t, ss))
 	issue.Invitation.TargetEmail = fixture.actor.Email
@@ -1622,9 +1622,8 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 	require.NoError(t, err)
 	examBeforeArchive, err := ss.ExamAuthoring().Resolve(ctx, fixture.examID)
 	require.NoError(t, err)
-	archiveAt := DatabaseNow(t, ss)
 	_, err = ss.ExamAuthoring().Archive(ctx,
-		newExamArchive(t, ctx, ss, fixture.examID, fixture.actor.ID, examBeforeArchive.Revision, archiveAt),
+		newExamArchive(t, ctx, ss, fixture.examID, fixture.actor.ID, examBeforeArchive.Revision),
 		examCommand(fixture.actor.ID, "exam.archive", "sitting-live-archive", "sitting-live-archive-command"))
 	require.NoError(t, err)
 	archivedPaused, err := ss.ExamSitting().Pause(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
@@ -1727,14 +1726,14 @@ func TestExamSittingStoreSQLGuards(t *testing.T, ss store.Store, probe ExamSitti
 	require.NoError(t, err)
 	exam, err := ss.ExamAuthoring().Resolve(ctx, fixture.examID)
 	require.NoError(t, err)
-	addManager := newExamManagerMutation(t, ctx, ss, fixture.examID, fixture.actor.ID, removedManager.ID, exam.Revision, DatabaseNow(t, ss), false)
-	addManager.Notices = examManagerMailNotices(t, addManager.ChangedAt,
+	addManager := newExamManagerMutation(t, ctx, ss, fixture.examID, fixture.actor.ID, removedManager.ID, exam.Revision, false)
+	addManager.Notices = examManagerMailNotices(t, DatabaseNow(t, ss),
 		examManagerMailRecipient{userID: removedManager.ID, key: model.MailTemplateExamManagerAdded})
 	added, err := ss.ExamAuthoring().AddManager(ctx, addManager,
 		examCommand(fixture.actor.ID, "exam.manager.add", "sitting-manager-add", "sitting-manager-add-command"))
 	require.NoError(t, err)
-	removeManager := newExamManagerMutation(t, ctx, ss, fixture.examID, fixture.actor.ID, removedManager.ID, added.Exam.Revision, DatabaseNow(t, ss), false)
-	removeManager.Notices = examManagerMailNotices(t, removeManager.ChangedAt,
+	removeManager := newExamManagerMutation(t, ctx, ss, fixture.examID, fixture.actor.ID, removedManager.ID, added.Exam.Revision, false)
+	removeManager.Notices = examManagerMailNotices(t, DatabaseNow(t, ss),
 		examManagerMailRecipient{userID: removedManager.ID, key: model.MailTemplateExamManagerRemoved})
 	_, err = ss.ExamAuthoring().RemoveManager(ctx, removeManager,
 		examCommand(fixture.actor.ID, "exam.manager.remove", "sitting-manager-remove", "sitting-manager-remove-command"))
@@ -1848,7 +1847,7 @@ func newExamSittingFixtureWithActor(t *testing.T, ctx context.Context, ss store.
 		actor = saveUser(t, ctx, ss)
 	}
 	created := createCatalogExam(t, ctx, ss, savedClass.programme.AcademicUnitID, actor.ID, DatabaseNow(t, ss), "sitting-exam")
-	publication := examRevisionPublication(t, ctx, ss, created.Value.Exam.ID, actor.ID, savedClass.programme.AcademicUnitID, 1, DatabaseNow(t, ss))
+	publication := examRevisionPublication(t, ctx, ss, created.Value.Exam.ID, actor.ID, savedClass.programme.AcademicUnitID, 1)
 	published, err := ss.ExamRevision().Publish(ctx, publication, examCommand(actor.ID, "exam.revision.publish", "sitting-revision", "sitting-revision-command"))
 	require.NoError(t, err)
 	return examSittingFixture{actor: actor, institutionID: savedClass.institution.ID, unitID: savedClass.programme.AcademicUnitID,

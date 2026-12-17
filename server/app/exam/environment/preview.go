@@ -289,8 +289,7 @@ func (c *PreviewConn) Check(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read the attempt environment: %w", err)
 	}
-	if row.Desired != model.AttemptEnvironmentDesiredRunning || row.State != model.AttemptEnvironmentRunning ||
-		row.GrantID != c.at.row.GrantID || row.Epoch != c.at.row.Epoch || row.Generation != c.at.row.Generation {
+	if !row.Usable() || row.GrantID != c.at.row.GrantID || row.Epoch != c.at.row.Epoch || row.Generation != c.at.row.Generation {
 		return ErrAccessEnded
 	}
 	return nil

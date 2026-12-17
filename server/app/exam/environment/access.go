@@ -109,8 +109,7 @@ func (a *Access) reach(ctx context.Context, attemptID model.ExamAttemptID) (reac
 	if err != nil {
 		return reached{}, fmt.Errorf("read the attempt environment: %w", err)
 	}
-	if row.Desired != model.AttemptEnvironmentDesiredRunning || row.State != model.AttemptEnvironmentRunning ||
-		row.GrantID == "" {
+	if !row.Usable() || row.GrantID == "" {
 		return reached{}, ErrEnvironmentNotRunning
 	}
 	machine, err := a.hosts.Ensure(ctx, grantOf(row), machineSpec(row))
@@ -142,7 +141,7 @@ func (a *Access) fenced(ctx context.Context, at *reached, call func(Fence) error
 	if row.GrantID != at.row.GrantID || row.Epoch != at.row.Epoch || row.State == model.AttemptEnvironmentEnded {
 		return ErrTerminalEnded
 	}
-	if row.State != model.AttemptEnvironmentRunning || row.Desired != model.AttemptEnvironmentDesiredRunning {
+	if !row.Usable() {
 		return ErrEnvironmentNotRunning
 	}
 	if row.ControlFence == at.row.ControlFence {

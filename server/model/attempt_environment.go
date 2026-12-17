@@ -354,6 +354,13 @@ func (e *AttemptEnvironment) clearSyncPath(name string, descendants bool) {
 	e.SyncPaths = kept
 }
 
+// Usable reports whether the candidate may reach the environment now: the
+// attempt still wants it running and the owner observed it running. Callers
+// that hold an earlier sighting also compare its grant, epoch or generation.
+func (e *AttemptEnvironment) Usable() bool {
+	return e.Desired == AttemptEnvironmentDesiredRunning && e.State == AttemptEnvironmentRunning
+}
+
 // Done reports whether nothing is left to do: the attempt is sealed and its
 // machine revoked.
 func (e *AttemptEnvironment) Done() bool {

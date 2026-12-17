@@ -404,8 +404,11 @@ func testRoleBindingTeachersByClasses(t *testing.T, ss store.Store) {
 	ended := bind(eli, teaching, model.RoleScopeClass, class.ID.String())
 	_, err := EndRoleBinding(ctx, ss, ended.ID, start.Add(10*time.Millisecond))
 	require.NoError(t, err)
-	bind(eli, retired, model.RoleScopeClass, class.ID.String())
+	// A role is archived only once nobody holds it.
+	held := bind(eli, retired, model.RoleScopeClass, class.ID.String())
 	bind(eli, observer, model.RoleScopeClass, class.ID.String())
+	_, err = EndRoleBinding(ctx, ss, held.ID, start.Add(10*time.Millisecond))
+	require.NoError(t, err)
 	_, err = ArchiveRole(ctx, ss, retired.ID, model.NowUTC())
 	require.NoError(t, err)
 	bind(eli, teaching, model.RoleScopeAcademicUnit, unit.ID.String())

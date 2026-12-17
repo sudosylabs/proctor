@@ -98,7 +98,7 @@ paths:
       description: Checks a local username or email address and password, plus a two-step verification code when the account needs one, for this Desktop request only. It does not create a Web Session and does not approve the request.
       tags: [Authentication]
       x-proctor-auth: public
-      x-proctor-error-codes: [authentication.mfa.enrollment_required, request.invalid, authentication.desktop_authorization.invalid, authentication.desktop_authorization.rejected, authentication.desktop_authorization.unavailable, authentication.desktop_authorization.account_session_locked, service.busy, authentication.credentials_invalid, authentication.mfa.required, authentication.mfa.code_invalid, authentication.mfa.unavailable, authentication.rate_limited, authentication.rate_limit_unavailable, authentication.credential_ambiguous]
+      x-proctor-error-codes: [audit.unavailable, authentication.mfa.enrollment_required, request.invalid, authentication.desktop_authorization.invalid, authentication.desktop_authorization.rejected, authentication.desktop_authorization.unavailable, authentication.desktop_authorization.account_session_locked, service.busy, authentication.credentials_invalid, authentication.mfa.required, authentication.mfa.code_invalid, authentication.mfa.unavailable, authentication.rate_limited, authentication.rate_limit_unavailable, authentication.credential_ambiguous]
       x-proctor-idempotency: none
       security: []
       requestBody: {$ref: '#/components/requestBodies/DesktopAuthorizationLocalAuthentication'}

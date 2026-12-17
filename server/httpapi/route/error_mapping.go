@@ -371,6 +371,7 @@ var applicationErrorMappings = map[string]applicationErrorMapping{
 	"retention_policy.invalid":                                    {status: http.StatusBadRequest},
 	"retention_policy.revision_conflict":                          {status: http.StatusConflict},
 	"retention_policy.unavailable":                                {status: http.StatusServiceUnavailable},
+	"role.bound":                                                  {status: http.StatusConflict},
 	"role.built_in.protected":                                     {status: http.StatusConflict},
 	"role.conflict":                                               {status: http.StatusConflict},
 	"role.invalid":                                                {status: http.StatusBadRequest},

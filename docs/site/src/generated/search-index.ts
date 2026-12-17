@@ -1959,7 +1959,7 @@ export const searchEntries = [
     "href": "/api/reference/authenticate-desktop-authorization-with-password",
     "method": "POST",
     "path": "/api/v1/auth/desktop/authorizations/authenticate/password",
-    "searchText": "authenticatedesktopauthorizationwithpassword prove a local account for only this desktop transaction checks a local username or email address and password, plus a two-step verification code when the account needs one, for this desktop request only. it does not create a web session and does not approve the request. authentication post /api/v1/auth/desktop/authorizations/authenticate/password public none authentication.mfa.enrollment_required request.invalid authentication.desktop_authorization.invalid authentication.desktop_authorization.rejected authentication.desktop_authorization.unavailable authentication.desktop_authorization.account_session_locked service.busy authentication.credentials_invalid authentication.mfa.required authentication.mfa.code_invalid authentication.mfa.unavailable authentication.rate_limited authentication.rate_limit_unavailable authentication.credential_ambiguous idempotency.not_supported"
+    "searchText": "authenticatedesktopauthorizationwithpassword prove a local account for only this desktop transaction checks a local username or email address and password, plus a two-step verification code when the account needs one, for this desktop request only. it does not create a web session and does not approve the request. authentication post /api/v1/auth/desktop/authorizations/authenticate/password public none audit.unavailable authentication.mfa.enrollment_required request.invalid authentication.desktop_authorization.invalid authentication.desktop_authorization.rejected authentication.desktop_authorization.unavailable authentication.desktop_authorization.account_session_locked service.busy authentication.credentials_invalid authentication.mfa.required authentication.mfa.code_invalid authentication.mfa.unavailable authentication.rate_limited authentication.rate_limit_unavailable authentication.credential_ambiguous idempotency.not_supported"
   },
   {
     "id": "operation:beginDesktopAuthorizationExternalAuthentication",
@@ -4870,11 +4870,11 @@ export const searchEntries = [
     "kind": "endpoint",
     "group": "Roles and access",
     "title": "Delete a custom Role",
-    "description": "Deletes a custom Role, unless Role Bindings that are kept still depend on it. Built-in Roles can't be deleted, and neither can a Role whose removal would break the record of current grants.",
+    "description": "Deletes a custom Role. A Role that someone holds through a current or future Role Binding is refused with `role.bound`; end those bindings first. Built-in Roles can't be deleted.",
     "href": "/api/reference/delete-role",
     "method": "DELETE",
     "path": "/api/v1/roles/{role_id}",
-    "searchText": "deleterole delete a custom role deletes a custom role, unless role bindings that are kept still depend on it. built-in roles can't be deleted, and neither can a role whose removal would break the record of current grants. roles and access delete /api/v1/roles/{role_id} principal_required none authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.csrf.invalid authorization.denied authorization.request.invalid authorization.unavailable audit.unavailable request.invalid resource.not_found role.built_in.protected role.conflict administration.unavailable authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable idempotency.not_supported"
+    "searchText": "deleterole delete a custom role deletes a custom role. a role that someone holds through a current or future role binding is refused with `role.bound`; end those bindings first. built-in roles can't be deleted. roles and access delete /api/v1/roles/{role_id} principal_required none authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.csrf.invalid authorization.denied authorization.request.invalid authorization.unavailable audit.unavailable request.invalid resource.not_found role.bound role.built_in.protected role.conflict administration.unavailable authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable idempotency.not_supported"
   },
   {
     "id": "operation:getRole",
@@ -10098,6 +10098,15 @@ export const searchEntries = [
     "description": "The System Administrator Role can only be bound at Institution scope.",
     "href": "/problems/role_binding.system_admin_scope_invalid",
     "searchText": "role_binding.system_admin_scope_invalid role binding system admin scope invalid 400 the system administrator role can only be bound at institution scope."
+  },
+  {
+    "id": "problem:role.bound",
+    "kind": "problem",
+    "group": "Error codes / Role",
+    "title": "role.bound",
+    "description": "The Role is held through a current or future Role Binding; end those bindings before removing it.",
+    "href": "/problems/role.bound",
+    "searchText": "role.bound role bound 409 the role is held through a current or future role binding; end those bindings before removing it."
   },
   {
     "id": "problem:role.built_in.protected",

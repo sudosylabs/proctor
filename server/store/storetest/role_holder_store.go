@@ -74,7 +74,10 @@ func newRoleHolderFixture(t *testing.T, ctx context.Context, ss store.Store) rol
 	_, err := EndRoleBinding(ctx, ss, ended.ID, start.Add(100*time.Millisecond))
 	require.NoError(t, err)
 	bind(third, f.reader, model.RoleScopeAcademicUnit, f.child.ID.String(), f.activeAt.Add(time.Hour))
-	bind(first, archivedRole, model.RoleScopeAcademicUnit, f.child.ID.String(), start)
+	// A role is archived only once nobody holds it.
+	held := bind(first, archivedRole, model.RoleScopeAcademicUnit, f.child.ID.String(), start)
+	_, err = EndRoleBinding(ctx, ss, held.ID, start.Add(100*time.Millisecond))
+	require.NoError(t, err)
 	_, err = ArchiveRole(ctx, ss, archivedRole.ID, model.NowUTC())
 	require.NoError(t, err)
 	return f

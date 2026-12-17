@@ -1635,6 +1635,7 @@ components:
         - retention_policy.invalid
         - retention_policy.revision_conflict
         - retention_policy.unavailable
+        - role.bound
         - role.built_in.protected
         - role.conflict
         - role.invalid

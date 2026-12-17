@@ -169,6 +169,13 @@ func TestRoleStore(t *testing.T, ss store.Store) {
 			Role: permissionCandidate, AuditEventID: permissionAttempt.ID, AuditAt: at.Add(3 * time.Millisecond),
 		})
 		require.True(t, store.IsConflict(err), "bound role permission Update() error")
+		boundArchive := saveRoleAuditAttempt(t, ctx, ss)
+		_, err = ss.Role().Archive(ctx, &store.RoleArchive{
+			ID: created.ID, ArchiveAt: at.Add(3 * time.Millisecond), AuditEventID: boundArchive.ID, AuditAt: at.Add(3 * time.Millisecond),
+		})
+		var bound *store.ErrConflict
+		require.ErrorAs(t, err, &bound, "a role someone holds is not archived")
+		require.Equal(t, "roles_bound", bound.Constraint)
 		_, err = EndRoleBinding(ctx, ss, binding.ID, at.Add(4*time.Millisecond))
 		require.NoError(t, err)
 		historicalAttempt := saveRoleAuditAttempt(t, ctx, ss)
@@ -187,10 +194,10 @@ func TestRoleStore(t *testing.T, ss store.Store) {
 		require.False(t, stillPresent.IsArchived())
 		archiveAttempt := saveRoleAuditAttempt(t, ctx, ss)
 		archived, err := ss.Role().Archive(ctx, &store.RoleArchive{
-			ID: created.ID, ArchiveAt: at.Add(2 * time.Millisecond), AuditEventID: archiveAttempt.ID, AuditAt: at.Add(2 * time.Millisecond),
+			ID: created.ID, ArchiveAt: at.Add(6 * time.Millisecond), AuditEventID: archiveAttempt.ID, AuditAt: at.Add(6 * time.Millisecond),
 		})
-		require.NoError(t, err)
-		require.True(t, at.Add(2*time.Millisecond).Equal(archived.ArchivedAt.Time))
+		require.NoError(t, err, "a role whose bindings have ended is archived")
+		require.True(t, at.Add(6*time.Millisecond).Equal(archived.ArchivedAt.Time))
 		_, err = ss.Role().Get(ctx, created.ID)
 		require.True(t, store.IsNotFound(err), "Get(archived) error")
 	})

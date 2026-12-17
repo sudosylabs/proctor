@@ -877,6 +877,8 @@ codes:
     description: "The supplied Retention Policy revision is stale; `fields.current_revision` carries the current revision."
   - code: retention_policy.unavailable
     description: "The Institution Retention Policy could not be read or saved; retry later."
+  - code: role.bound
+    description: "The Role is held through a current or future Role Binding; end those bindings before removing it."
   - code: role.built_in.protected
     description: "Built-in Roles cannot be changed or removed."
   - code: role.conflict

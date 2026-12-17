@@ -66,7 +66,8 @@ func (s *Service) AuthenticateDesktopAuthorizationSession(
 
 // AuthenticateDesktopAuthorizationLocally proves a password, and a second
 // factor when required, for the bound desktop authorization without creating
-// a web session.
+// a web session. A refused attempt is audited as a refused login is; one that
+// succeeds is audited when the authorization's code is issued.
 func (s *Service) AuthenticateDesktopAuthorizationLocally(
 	ctx context.Context,
 	inv invocation.Invocation,
@@ -77,21 +78,33 @@ func (s *Service) AuthenticateDesktopAuthorizationLocally(
 		return nil, apperror.New("authentication.desktop_authorization.invalid")
 	}
 
-	proof, err := s.authenticateLocal(ctx, LoginCommand{
-		LoginID:    command.LoginID,
-		Password:   command.Password,
-		MFACode:    command.MFACode,
-		ClientType: model.SessionClientWeb,
-		Source:     command.Source,
+	proof, subject, err := s.proveLocal(ctx, LoginCommand{
+		LoginID:  command.LoginID,
+		Password: command.Password,
+		MFACode:  command.MFACode,
+		Source:   command.Source,
 	})
+	if err == nil {
+		err = s.recordLocalDesktopProof(ctx, command.Binding, proof)
+	}
 	if err != nil {
+		if subject.admitted {
+			if auditErr := s.recordLocalLoginFailure(ctx, inv, subject.userID, model.SessionClientDesktop, appErrorCode(err)); auditErr != nil {
+				return nil, auditErr
+			}
+		}
 		return nil, err
 	}
-	if proof.MFARecoveryRequired {
-		return nil, invalidCredentialsAppError()
-	}
 
-	result, err := s.recordDesktopAuthorizationProof(ctx, command.Binding, store.DesktopAuthorizationAuthentication{
+	s.resetLocalAuthenticationAttempts(ctx, proof)
+	return s.DesktopAuthorizationContext(ctx, inv, command.Binding)
+}
+
+func (s *Service) recordLocalDesktopProof(ctx context.Context, binding string, proof *localProof) error {
+	if proof.MFARecoveryRequired {
+		return invalidCredentialsAppError()
+	}
+	_, err := s.recordDesktopAuthorizationProof(ctx, binding, store.DesktopAuthorizationAuthentication{
 		PasswordProof:          proof.PasswordProof,
 		UserID:                 proof.User.ID,
 		AuthenticationMethod:   "password",
@@ -99,14 +112,7 @@ func (s *Service) AuthenticateDesktopAuthorizationLocally(
 		AuthenticatedAt:        model.TimeFromMillis(proof.AuthenticatedAt),
 		MFACompletedAt:         model.OptionalTimeFromMillis(proof.MFACompletedAt),
 	})
-	if err != nil {
-		return nil, err
-	}
-	if !result.Denied {
-		s.resetLocalAuthenticationAttempts(ctx, proof)
-	}
-
-	return s.DesktopAuthorizationContext(ctx, inv, command.Binding)
+	return err
 }
 
 func (s *Service) recordDesktopAuthorizationProof(

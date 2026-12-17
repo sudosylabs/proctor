@@ -377,6 +377,7 @@ type desktopAuthorizationStoreFake struct {
 	createExpiresAt time.Time
 	createResult    *store.DesktopAuthorizationCreated
 	createNil       bool
+	denied          bool
 	issued          *store.DesktopAuthorizationCodeIssue
 	issueResult     *store.DesktopAuthorizationCodeIssued
 	exchanged       *store.DesktopAuthorizationExchange
@@ -435,7 +436,7 @@ func (s *desktopAuthorizationStoreFake) GetDesktopAuthorizationContext(_ context
 
 func (s *desktopAuthorizationStoreFake) AuthenticateDesktopAuthorization(_ context.Context, input *store.DesktopAuthorizationAuthentication) (*store.DesktopAuthorizationAuthenticationResult, error) {
 	s.authenticated = input
-	return &store.DesktopAuthorizationAuthenticationResult{}, nil
+	return &store.DesktopAuthorizationAuthenticationResult{Denied: s.denied}, nil
 }
 
 func (s *desktopAuthorizationStoreFake) ResetDesktopAuthorizationAccount(context.Context, *store.DesktopAuthorizationAccountReset) error {

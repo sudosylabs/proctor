@@ -86,14 +86,12 @@ type AttemptEnvironmentFactResult struct {
 	PendingSettles []model.ExamAttemptID
 }
 
-// AttemptEnvironmentOwnerSave is what an owner writes back: the whole owner
-// state of the environment it holds, fenced by its lease and by the
-// revision it read. Desired, the profile copy and Generation are the facts',
-// never the owner's, and are not taken from Environment.
+// AttemptEnvironmentOwnerSave is what an owner writes back: its whole progress
+// on the environment it holds, fenced by its lease and by the revision it read.
 type AttemptEnvironmentOwnerSave struct {
 	Lease            AttemptRuntimeLease
 	ExpectedRevision int64
-	Environment      model.AttemptEnvironment
+	Progress         model.AttemptEnvironmentProgress
 	// Retiring names the prior grant, including a lost placement that
 	// never reached the running state. It commits with the new incarnation.
 	Retiring *RetiredExecutionGrant

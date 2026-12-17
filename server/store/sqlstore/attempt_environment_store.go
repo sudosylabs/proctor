@@ -14,8 +14,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
@@ -83,14 +81,15 @@ func (r attemptEnvironmentRow) model() (*model.AttemptEnvironment, error) {
 		Resources:  model.EnvironmentResources{CPUMillis: r.CPUMillis, MemoryBytes: r.MemoryBytes, DiskBytes: r.DiskBytes},
 		Network:    model.EnvironmentNetwork(r.Network),
 		IdleWindow: time.Duration(r.IdleWindowSeconds) * time.Second, Terminals: r.Terminals, RecordInput: r.RecordInput,
-		Desired: model.AttemptEnvironmentDesired(r.Desired), State: model.AttemptEnvironmentState(r.State),
-		Generation: r.Generation, Incarnation: r.Incarnation,
-		HostRevision: r.HostRevision, Host: r.Host.String, GrantID: r.GrantID.String, Epoch: r.Epoch.String, Seed: r.Seed.String,
-		ControlFence: r.ControlFence, ProjectionCursor: r.ProjectionCursor, ObservationCursor: r.ObservationCursor,
-		ProcessCursor: r.ProcessCursor, EvidenceSequence: r.EvidenceSequence, Revision: r.Revision,
-		SettleRequested: r.SettleRequested, SettleCompleted: r.SettleCompleted, ReplaceBefore: r.ReplaceBefore,
-		ClosingSettleRequested: r.ClosingSettleRequested,
-		CreatedAt:              model.TimeUTC(r.CreatedAt), UpdatedAt: model.TimeUTC(r.UpdatedAt),
+		Desired: model.AttemptEnvironmentDesired(r.Desired), Generation: r.Generation,
+		SettleRequested: r.SettleRequested, ClosingSettleRequested: r.ClosingSettleRequested, ReplaceBefore: r.ReplaceBefore,
+		AttemptEnvironmentProgress: model.AttemptEnvironmentProgress{
+			State: model.AttemptEnvironmentState(r.State), Incarnation: r.Incarnation,
+			HostRevision: r.HostRevision, Host: r.Host.String, GrantID: r.GrantID.String, Epoch: r.Epoch.String, Seed: r.Seed.String,
+			ControlFence: r.ControlFence, ProjectionCursor: r.ProjectionCursor, ObservationCursor: r.ObservationCursor,
+			ProcessCursor: r.ProcessCursor, EvidenceSequence: r.EvidenceSequence, SettleCompleted: r.SettleCompleted,
+		},
+		Revision: r.Revision, CreatedAt: model.TimeUTC(r.CreatedAt), UpdatedAt: model.TimeUTC(r.UpdatedAt),
 	}
 	if err := json.Unmarshal(r.PreviewPolicy, &environment.Preview); err != nil {
 		return nil, invalidPersistedState("attempt_environment", "preview_policy", err)
@@ -325,7 +324,7 @@ func createAttemptEnvironment(
 		AttemptID: attemptID, SittingID: sittingID, ProfileID: profile.ID, Image: profile.Image,
 		Resources: profile.Resources, Network: profile.Network, IdleWindow: profile.IdleWindow,
 		Terminals: policy.Execution.Terminals, RecordInput: policy.Execution.RecordInput, Preview: policy.Execution.Preview,
-		State: model.AttemptEnvironmentPending, CreatedAt: now,
+		CreatedAt: now, AttemptEnvironmentProgress: model.AttemptEnvironmentProgress{State: model.AttemptEnvironmentPending},
 	}
 	environment.Reconcile(authority, now)
 	if err = environment.Validate(); err != nil {
@@ -367,7 +366,7 @@ func (s SQLAttemptEnvironmentStore) SaveOwner(
 	input *store.AttemptEnvironmentOwnerSave,
 ) (*model.AttemptEnvironment, error) {
 	if input == nil || !input.Lease.AttemptID.IsValid() || input.Lease.Fence < 1 || input.Lease.NodeID == "" ||
-		input.ExpectedRevision < 1 || input.Environment.AttemptID != input.Lease.AttemptID {
+		input.ExpectedRevision < 1 {
 		return nil, store.NewErrInvalidInput("attempt_environment", "owner_save", nil)
 	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "save attempt environment owner state", func(
@@ -405,20 +404,11 @@ func (s SQLAttemptEnvironmentStore) SaveOwner(
 		if current.Revision != input.ExpectedRevision {
 			return nil, store.NewErrConflict("attempt_environment", "attempt_environment_revision", nil)
 		}
-		saved := *current
-		owner := input.Environment
-		saved.State, saved.Incarnation = owner.State, owner.Incarnation
-		saved.HostRevision = owner.HostRevision
-		saved.Host, saved.GrantID, saved.Epoch, saved.Seed = owner.Host, owner.GrantID, owner.Epoch, owner.Seed
-		saved.ControlFence, saved.ProjectionCursor = owner.ControlFence, owner.ProjectionCursor
-		saved.ObservationCursor, saved.ProcessCursor = owner.ObservationCursor, owner.ProcessCursor
-		saved.ProjectedVersions, saved.EvidenceSequence = maps.Clone(owner.ProjectedVersions), owner.EvidenceSequence
-		saved.WaitingSince = owner.WaitingSince
-		saved.SyncPaths = slices.Clone(owner.SyncPaths)
-		if owner.SettleCompleted < current.SettleCompleted || owner.SettleCompleted > current.SettleRequested {
+		if input.Progress.SettleCompleted < current.SettleCompleted || input.Progress.SettleCompleted > current.SettleRequested {
 			return nil, store.NewErrInvalidInput("attempt_environment", "settle", nil)
 		}
-		saved.SettleCompleted = owner.SettleCompleted
+		saved := *current
+		saved.AttemptEnvironmentProgress = input.Progress.Clone()
 		saved.Revision = current.Revision + 1
 		saved.UpdatedAt = transitionInstant(now.UTC().Truncate(time.Microsecond), current.CreatedAt, current.UpdatedAt)
 		if saved.State == model.AttemptEnvironmentEnded && saved.Desired != model.AttemptEnvironmentDesiredEnded {

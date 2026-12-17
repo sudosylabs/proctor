@@ -189,8 +189,8 @@ type owner struct {
 
 	lease store.AttemptRuntimeLease
 	row   *model.AttemptEnvironment
-	// saved is the owner state as last written.
-	saved model.AttemptEnvironment
+	// saved is the owner's progress as last written.
+	saved model.AttemptEnvironmentProgress
 
 	machine Machine
 	fence   Fence
@@ -254,7 +254,7 @@ func (o *owner) Run(ctx context.Context, lease store.AttemptRuntimeLease, wake <
 	if err != nil {
 		return err
 	}
-	o.row, o.saved = row, *row
+	o.row, o.saved = row, row.AttemptEnvironmentProgress
 	if row.Done() {
 		return nil
 	}
@@ -343,9 +343,7 @@ func (o *owner) reload(ctx context.Context) {
 		}
 		return
 	}
-	// The facts come from the Store. This owner's unsaved work stays local.
-	copyOwnerState(row, o.row)
-	o.row = row
+	o.adopt(row)
 }
 
 // step does one round of work and says how long to wait before the next.
@@ -383,7 +381,7 @@ func (o *owner) step(ctx context.Context) (time.Duration, error) {
 			return 0, err
 		}
 	}
-	if o.row.SettlePending() {
+	for o.row.SettlePending() {
 		if err := o.completeSettle(ctx); err != nil {
 			return 0, err
 		}
@@ -485,11 +483,15 @@ func (o *owner) settle(ctx context.Context) error {
 	return o.setControl(ctx, ControlFrozen)
 }
 
-// completeSettle answers every settle asked before a seal. A running
+// completeSettle answers every settle asked before it began. A running
 // machine drains: one complete observation is harvested, confirmed and
 // acknowledged, so the workspace holds everything the guest wrote. A frozen
 // machine drained when it froze, and one not yet projected wrote nothing.
+//
+// Another settle asked meanwhile stays pending: the drain may have passed
+// what the guest wrote before it was asked.
 func (o *owner) completeSettle(ctx context.Context) error {
+	settle := o.row.SettleRequested
 	if o.control == ControlRunning && o.ready {
 		if err := o.sync(ctx, true); err != nil && !errors.Is(err, errProjectionConflict) {
 			return err
@@ -501,7 +503,7 @@ func (o *owner) completeSettle(ctx context.Context) error {
 		}
 	}
 	completed := o.row.SettleCompleted
-	o.row.SettleCompleted = o.row.SettleRequested
+	o.row.SettleCompleted = max(completed, settle)
 	if err := o.save(ctx); err != nil {
 		o.row.SettleCompleted = completed
 		return err
@@ -637,6 +639,7 @@ func (o *owner) place(ctx context.Context) error {
 	}
 	spec := machineSpec(o.row)
 	spec.NewPlacement, spec.Seed = true, o.seed.digest
+	var failures []error
 	for _, candidate := range candidates {
 		grant := GrantRef{Revision: candidate.Revision, Host: candidate.Name, GrantID: grantID}
 		machine, err := o.ensureSeeded(ctx, candidate, grant, spec)
@@ -644,10 +647,14 @@ func (o *owner) place(ctx context.Context) error {
 			return restartError{reason: "lost", grant: grant}
 		}
 		if err != nil {
-			// Capacity, a draining host or one that stopped answering:
-			// the next may take it.
+			// The next host may take it. A full host is ordinary; anything
+			// else keeps the candidate waiting for a reason someone has to see.
+			if !errors.Is(err, ErrHostCapacity) {
+				failures = append(failures, fmt.Errorf("place the execution machine on host %s: %w", candidate.Name, err))
+			}
 			continue
 		}
+		o.report(errors.Join(failures...))
 		if !o.row.WaitingSince.IsZero() {
 			waited := o.deps.Now().Sub(o.row.WaitingSince)
 			if err := o.gap(ctx, gapWaitingCapacity, o.row.WaitingSince, map[string]any{"waited_ms": waited.Milliseconds()}); err != nil {
@@ -678,6 +685,9 @@ func (o *owner) place(ctx context.Context) error {
 		if err := o.save(ctx); err != nil {
 			return err
 		}
+	}
+	if len(failures) > 0 {
+		return errors.Join(failures...)
 	}
 	return errWaitCapacity
 }
@@ -816,8 +826,8 @@ func (o *owner) saveState(ctx context.Context, state model.AttemptEnvironmentSta
 	return o.save(ctx)
 }
 
-// save writes the owner's state under the lease. A fact that moved the row
-// on since it was read is kept: the owner's fields go onto the newer row.
+// save writes the owner's progress under the lease. What others asked of the
+// environment since the row was read is kept.
 func (o *owner) save(ctx context.Context) error {
 	return o.saveRetiring(ctx, nil)
 }
@@ -825,10 +835,10 @@ func (o *owner) save(ctx context.Context) error {
 func (o *owner) saveRetiring(ctx context.Context, retiring *store.RetiredExecutionGrant) error {
 	for range 8 {
 		saved, err := o.deps.Environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{
-			Lease: o.lease, ExpectedRevision: o.row.Revision, Environment: *o.row, Retiring: retiring,
+			Lease: o.lease, ExpectedRevision: o.row.Revision, Progress: o.row.AttemptEnvironmentProgress, Retiring: retiring,
 		})
 		if err == nil {
-			o.row, o.saved = saved, *saved
+			o.row, o.saved = saved, saved.AttemptEnvironmentProgress
 			return nil
 		}
 		if errors.Is(err, store.ErrAttemptRuntimeLeaseLost) {
@@ -842,38 +852,18 @@ func (o *owner) saveRetiring(ctx context.Context, retiring *store.RetiredExecuti
 		if err != nil {
 			return fmt.Errorf("reread the attempt environment: %w", err)
 		}
-		copyOwnerState(fresh, o.row)
-		o.row = fresh
+		o.adopt(fresh)
 	}
 	return errors.New("the attempt environment kept changing")
 }
 
-// ownerStateChanged reports whether the owner's fields moved since they
-// were last written.
-func (o *owner) ownerStateChanged() bool {
-	row, saved := o.row, o.saved
-	return row.State != saved.State || row.Incarnation != saved.Incarnation ||
-		grantOf(row) != grantOf(&saved) || row.Epoch != saved.Epoch ||
-		row.ControlFence != saved.ControlFence || row.ProjectionCursor != saved.ProjectionCursor ||
-		row.ObservationCursor != saved.ObservationCursor || row.ProcessCursor != saved.ProcessCursor ||
-		row.EvidenceSequence != saved.EvidenceSequence || !row.WaitingSince.Equal(saved.WaitingSince) ||
-		!maps.Equal(row.ProjectedVersions, saved.ProjectedVersions) || row.SettleCompleted != saved.SettleCompleted ||
-		!slices.Equal(row.SyncPaths, saved.SyncPaths)
-}
-
-// copyOwnerState puts the owner's fields of from onto to.
-func copyOwnerState(to, from *model.AttemptEnvironment) {
-	to.State, to.Incarnation = from.State, from.Incarnation
-	to.Host, to.HostRevision = from.Host, from.HostRevision
-	to.GrantID, to.Epoch = from.GrantID, from.Epoch
-	to.ControlFence, to.ProjectionCursor = from.ControlFence, from.ProjectionCursor
-	to.ObservationCursor, to.ProcessCursor = from.ObservationCursor, from.ProcessCursor
-	to.ProjectedVersions, to.EvidenceSequence = from.ProjectedVersions, from.EvidenceSequence
-	to.WaitingSince, to.SyncPaths = from.WaitingSince, from.SyncPaths
-	to.SettleCompleted = max(to.SettleCompleted, from.SettleCompleted)
-	if to.Desired != model.AttemptEnvironmentDesiredEnded && to.State == model.AttemptEnvironmentEnded {
-		to.State = model.AttemptEnvironmentPending
-	}
+// adopt takes a row read since, keeping this owner's progress, saved or not.
+// The store may have given up on a settle meanwhile, which stands.
+func (o *owner) adopt(row *model.AttemptEnvironment) {
+	settled := max(row.SettleCompleted, o.row.SettleCompleted)
+	row.AttemptEnvironmentProgress = o.row.AttemptEnvironmentProgress
+	row.SettleCompleted = settled
+	o.row = row
 }
 
 // access is the owner's proof to the workspace and evidence.

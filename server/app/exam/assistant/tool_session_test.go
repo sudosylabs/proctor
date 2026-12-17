@@ -227,8 +227,8 @@ func testSessionTool(t *testing.T, started time.Time, now func() time.Time) (*tu
 		Tag: model.AttemptEnvironmentProcessTag(tag), Streams: environment.ProcessStreamsPTY, Running: true,
 	}}
 	id := model.NewExamAttemptID()
-	environments := sessionToolEnvironment{row: model.AttemptEnvironment{AttemptID: id, State: model.AttemptEnvironmentRunning,
-		Desired: model.AttemptEnvironmentDesiredRunning, GrantID: "grant", Epoch: "epoch"}}
+	environments := sessionToolEnvironment{row: model.AttemptEnvironment{AttemptID: id, Desired: model.AttemptEnvironmentDesiredRunning,
+		AttemptEnvironmentProgress: model.AttemptEnvironmentProgress{State: model.AttemptEnvironmentRunning, GrantID: "grant", Epoch: "epoch"}}}
 	access, err := environment.NewAccess(environments, sessionToolHosts{machine: machine}, sessionToolCandidates{})
 	require.NoError(t, err)
 	terminals, err := environment.NewTerminals(environment.TerminalsDependencies{

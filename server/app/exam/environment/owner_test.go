@@ -13,9 +13,11 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/sudosylabs/execenv"
 	"github.com/sudosylabs/execenv/memory"
@@ -88,8 +90,9 @@ func newPreparedRig(t *testing.T, timing environment.OwnerTiming, prepare func(*
 		AttemptID: r.attemptID, SittingID: model.NewExamSittingID(), ProfileID: model.NewEnvironmentProfileID(),
 		Image: "python", Resources: model.EnvironmentResources{CPUMillis: 1000, MemoryBytes: 512 << 20, DiskBytes: 1 << 30},
 		Network: model.EnvironmentNetworkNone, IdleWindow: 10 * time.Minute, Terminals: 2,
-		Desired: model.AttemptEnvironmentDesiredRunning, State: model.AttemptEnvironmentPending, Generation: 1,
-		Revision: 1, CreatedAt: now, UpdatedAt: now,
+		Desired: model.AttemptEnvironmentDesiredRunning, Generation: 1,
+		AttemptEnvironmentProgress: model.AttemptEnvironmentProgress{State: model.AttemptEnvironmentPending},
+		Revision:                   1, CreatedAt: now, UpdatedAt: now,
 	}}
 	if timing == (environment.OwnerTiming{}) {
 		timing = environment.OwnerTiming{ObserveWait: time.Second, HarvestQuiet: 10 * time.Millisecond, HarvestMax: 40 * time.Millisecond,
@@ -475,6 +478,118 @@ func TestOwnerTakeoverDrainsBeforeClosingSettle(t *testing.T) {
 		t.Fatal("the successor did not settle the inherited machine")
 	}
 	require.True(t, r.workspaceHolds("src/unobserved", "last")(), "the workspace must contain the last guest edit before signaling")
+}
+
+// hookedHosts runs a test's hook at a point of the owner's work that others
+// can otherwise only race with. Each hook runs once, when it is armed.
+type hookedHosts struct {
+	environment.Hosts
+	// refuse is the next placement's failure.
+	refuse atomic.Pointer[error]
+	// placed runs once a new machine exists and before it is recorded.
+	placed atomic.Pointer[func()]
+	// drained runs after a round has read what the guest changed and before
+	// it records how far it got.
+	drained atomic.Pointer[func()]
+}
+
+func (h *hookedHosts) Ensure(ctx context.Context, grant environment.GrantRef, spec environment.MachineSpec) (environment.Machine, error) {
+	if refusal := h.refuse.Swap(nil); refusal != nil {
+		return nil, *refusal
+	}
+	machine, err := h.Hosts.Ensure(ctx, grant, spec)
+	if err != nil {
+		return nil, err
+	}
+	if placed := h.placed.Swap(nil); placed != nil {
+		(*placed)()
+	}
+	return &hookedMachine{Machine: machine, hosts: h}, nil
+}
+
+type hookedMachine struct {
+	environment.Machine
+	hosts *hookedHosts
+}
+
+func (m *hookedMachine) ObserveProcesses(ctx context.Context, fence environment.Fence, after uint64, limit int) (environment.ProcessPage, error) {
+	if drained := m.hosts.drained.Swap(nil); drained != nil {
+		(*drained)()
+	}
+	return m.Machine.ObserveProcesses(ctx, fence, after, limit)
+}
+
+// requestSettle asks for one more settle as the store does, so the owner's row
+// is out of date.
+func (f *environmentsFake) requestSettle() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.row.SettleRequested++
+	f.row.SettleRequestedAt = time.Now()
+	f.row.Revision++
+}
+
+// A settle asked for while another one drains the machine was asked for after
+// the drain had read it, so it needs a drain of its own.
+func TestOwnerDrainsAgainForASettleAskedDuringADrain(t *testing.T) {
+	t.Parallel()
+	hosts := &hookedHosts{}
+	r := newRig(t, environment.OwnerTiming{}, func(inner environment.Hosts) environment.Hosts {
+		hosts.Hosts = inner
+		return hosts
+	})
+	r.running()
+	r.cancel()
+	require.NoError(t, <-r.done)
+
+	require.NoError(t, r.host.WriteGuest(t.Context(), r.grant(), "src/first", []byte("first")))
+	r.environments.requestSettle()
+	hosts.drained.Store(new(func() {
+		assert.NoError(t, r.host.WriteGuest(t.Context(), r.grant(), "src/second", []byte("second")))
+		r.environments.requestSettle()
+	}))
+	held := make(chan bool, 1)
+	r.environments.mu.Lock()
+	r.environments.onSave = func(row model.AttemptEnvironment) {
+		if row.SettleCompleted == 2 {
+			select {
+			case held <- r.workspaceHolds("src/second", "second")():
+			default:
+			}
+		}
+	}
+	r.environments.mu.Unlock()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		r.done <- r.newOwner(r.attemptID).Run(ctx, store.AttemptRuntimeLease{
+			AttemptID: r.attemptID, NodeID: "node-b", Fence: 8, ExpiresAt: time.Now().Add(time.Minute),
+		}, r.wake)
+	}()
+	defer func() { cancel(); require.NoError(t, <-r.done) }()
+	select {
+	case complete := <-held:
+		require.True(t, complete, "the second settle was recorded complete without what the guest wrote before it")
+	case <-time.After(eventually):
+		t.Fatal("the second settle never completed")
+	}
+}
+
+// A host that fails for another reason than being full is reported, and the
+// candidate gets a machine once it works again.
+func TestOwnerReportsAHostThatCannotPlaceTheMachine(t *testing.T) {
+	t.Parallel()
+	hosts := &hookedHosts{}
+	fault := errors.New("no space left for the machine's image")
+	hosts.refuse.Store(&fault)
+	r := newRig(t, environment.OwnerTiming{}, func(inner environment.Hosts) environment.Hosts {
+		hosts.Hosts = inner
+		return hosts
+	})
+	r.running()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	require.ErrorIs(t, errors.Join(r.reports...), fault)
 }
 
 func TestOwnerJournalsAChangeByTheProcessThatWroteIt(t *testing.T) {

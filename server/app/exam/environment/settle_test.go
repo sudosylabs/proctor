@@ -69,7 +69,7 @@ func (f *settleStoreFake) Get(_ context.Context, attemptID model.ExamAttemptID) 
 	var environment *model.AttemptEnvironment
 	if row != nil {
 		environment = &model.AttemptEnvironment{AttemptID: attemptID, SettleRequested: row.requested,
-			SettleCompleted: row.completed, SettleRequestedAt: row.requestedAt}
+			SettleRequestedAt: row.requestedAt, AttemptEnvironmentProgress: model.AttemptEnvironmentProgress{SettleCompleted: row.completed}}
 	}
 	f.mu.Unlock()
 	if onGet != nil {

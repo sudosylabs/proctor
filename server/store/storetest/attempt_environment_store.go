@@ -217,7 +217,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 		{Path: "big.bin", Status: model.AttemptEnvironmentPathRefused, Reason: "exam.attempt.workspace.size_limit"},
 	}
 	saved, err := environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *renewed,
-		ExpectedRevision: environment.Revision, Environment: owned})
+		ExpectedRevision: environment.Revision, Progress: owned.AttemptEnvironmentProgress})
 	require.NoError(t, err)
 	require.Equal(t, environment.Revision+1, saved.Revision)
 	require.Equal(t, owned.GrantID, saved.GrantID)
@@ -238,18 +238,18 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	invalid := owned
 	invalid.SyncPaths = []model.AttemptEnvironmentSyncPath{{Path: "x", Status: "synced", Reason: "default"}}
 	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *renewed,
-		ExpectedRevision: saved.Revision, Environment: invalid})
+		ExpectedRevision: saved.Revision, Progress: invalid.AttemptEnvironmentProgress})
 	requireInvalidInput(t, err, "SaveOwner(an unknown sync status)")
 	require.Equal(t, int64(2), reread.EvidenceSequence)
 	require.Equal(t, model.AttemptEnvironmentDesiredRunning, saved.Desired, "the owner does not set what is desired")
 	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *renewed,
-		ExpectedRevision: environment.Revision, Environment: owned})
+		ExpectedRevision: environment.Revision, Progress: owned.AttemptEnvironmentProgress})
 	requireConflictConstraint(t, err, "attempt_environment_revision")
 
 	// A released lease fences its old owner out, and the next claim moves on.
 	require.NoError(t, leases.Release(ctx, &store.AttemptRuntimeLeaseRelease{Lease: *renewed}))
 	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *renewed,
-		ExpectedRevision: saved.Revision, Environment: owned})
+		ExpectedRevision: saved.Revision, Progress: owned.AttemptEnvironmentProgress})
 	require.ErrorIs(t, err, store.ErrAttemptRuntimeLeaseLost, "a released lease still writes")
 	_, err = leases.Renew(ctx, &store.AttemptRuntimeLeaseRenewal{Lease: *renewed, Lifetime: time.Minute})
 	require.ErrorIs(t, err, store.ErrAttemptRuntimeLeaseLost, "a released lease renews")
@@ -270,11 +270,11 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	settled := *pending
 	settled.SettleCompleted = 2
 	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *next,
-		ExpectedRevision: pending.Revision, Environment: settled})
+		ExpectedRevision: pending.Revision, Progress: settled.AttemptEnvironmentProgress})
 	requireInvalidInput(t, err, "SaveOwner(a settle nobody asked)")
 	settled.SettleCompleted = 1
 	completed, err := environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *next,
-		ExpectedRevision: pending.Revision, Environment: settled})
+		ExpectedRevision: pending.Revision, Progress: settled.AttemptEnvironmentProgress})
 	require.NoError(t, err)
 	require.False(t, completed.SettlePending())
 	closeSitting := transition()
@@ -328,7 +328,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 
 	AdvanceClockPast(t, ss, next.ExpiresAt)
 	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *next,
-		ExpectedRevision: environment.Revision, Environment: *environment})
+		ExpectedRevision: environment.Revision, Progress: environment.AttemptEnvironmentProgress})
 	require.ErrorIs(t, err, store.ErrAttemptRuntimeLeaseLost, "an expired lease still writes")
 	next, err = leases.Claim(ctx, &store.AttemptRuntimeLeaseClaim{AttemptID: attemptID, NodeID: "node-b", Lifetime: time.Minute})
 	require.NoError(t, err)
@@ -338,7 +338,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	finished.State = model.AttemptEnvironmentEnded
 	finished.Host, finished.HostRevision, finished.GrantID, finished.Epoch, finished.Seed = "", 0, "", "", ""
 	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *next,
-		ExpectedRevision: environment.Revision, Environment: finished})
+		ExpectedRevision: environment.Revision, Progress: finished.AttemptEnvironmentProgress})
 	require.NoError(t, err)
 	require.NoError(t, leases.Release(ctx, &store.AttemptRuntimeLeaseRelease{Lease: *next}))
 	t.Run("inventory discovers a copy after teardown", func(t *testing.T) {
@@ -385,7 +385,7 @@ func SealBeforeClosingFact(t *testing.T, ss store.Store) model.ExamAttemptID {
 	require.NoError(t, err)
 	env.State, env.Host, env.HostRevision, env.GrantID, env.Epoch = model.AttemptEnvironmentRunning, "lab", 17, "guest", "epoch"
 	_, err = ss.AttemptEnvironment().SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{
-		Lease: owner.lease, ExpectedRevision: env.Revision, Environment: *env,
+		Lease: owner.lease, ExpectedRevision: env.Revision, Progress: env.AttemptEnvironmentProgress,
 	})
 	require.NoError(t, err)
 	closeEnvironmentSitting(t, ctx, ss, fixture)

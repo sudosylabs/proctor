@@ -1146,7 +1146,8 @@ type attemptEnvironmentLedger struct {
 func (s *attemptEnvironmentLedger) Replace(_ context.Context, input *store.AttemptEnvironmentReplacement, command *store.CommandIdempotency) (*store.AttemptEnvironmentReplacementResult, error) {
 	s.replacements, s.commands = append(s.replacements, input), append(s.commands, command)
 	return &store.AttemptEnvironmentReplacementResult{Environment: &model.AttemptEnvironment{AttemptID: input.AttemptID,
-		State: model.AttemptEnvironmentRunning, Desired: model.AttemptEnvironmentDesiredRunning, Incarnation: input.ExpectedIncarnation},
+		Desired: model.AttemptEnvironmentDesiredRunning, AttemptEnvironmentProgress: model.AttemptEnvironmentProgress{
+			State: model.AttemptEnvironmentRunning, Incarnation: input.ExpectedIncarnation}},
 		ReplaceBefore: input.ExpectedIncarnation + 1}, nil
 }
 

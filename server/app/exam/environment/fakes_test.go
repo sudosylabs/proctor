@@ -79,6 +79,8 @@ type environmentsFake struct {
 	readErr error
 	// seedFiles are the admission revision's starter entries.
 	seedFiles []store.ExecutionSeedFile
+	// onSave sees each row the owner saved.
+	onSave func(model.AttemptEnvironment)
 }
 
 func (f *environmentsFake) AttemptSeedFiles(context.Context, model.ExamAttemptID) ([]store.ExecutionSeedFile, error) {
@@ -138,22 +140,16 @@ func (f *environmentsFake) SaveOwner(_ context.Context, input *store.AttemptEnvi
 		return nil, store.NewErrConflict("attempt_environment", "attempt_environment_revision", nil)
 	}
 	saved := f.row
-	owner := input.Environment
-	saved.HostRevision = owner.HostRevision
-	saved.State, saved.Incarnation, saved.Host, saved.GrantID, saved.Epoch = owner.State, owner.Incarnation, owner.Host,
-		owner.GrantID, owner.Epoch
-	saved.Seed = owner.Seed
-	saved.ControlFence, saved.ProjectionCursor, saved.ObservationCursor = owner.ControlFence, owner.ProjectionCursor,
-		owner.ObservationCursor
-	saved.ProcessCursor, saved.ProjectedVersions = owner.ProcessCursor, maps.Clone(owner.ProjectedVersions)
-	saved.EvidenceSequence, saved.WaitingSince = owner.EvidenceSequence, owner.WaitingSince
-	saved.SyncPaths, saved.SettleCompleted = slices.Clone(owner.SyncPaths), owner.SettleCompleted
+	saved.AttemptEnvironmentProgress = input.Progress.Clone()
 	saved.Revision++
 	saved.UpdatedAt = time.Now().UTC()
 	if err := saved.Validate(); err != nil {
 		return nil, store.NewErrInvalidInput("attempt_environment", "owner_save", nil).Wrap(err)
 	}
 	f.row = saved
+	if f.onSave != nil {
+		f.onSave(saved)
+	}
 	select {
 	case f.saved <- struct{}{}:
 	default:

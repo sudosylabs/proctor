@@ -87,7 +87,7 @@ func TestRetiredExecutionGrantSurvivesOwnerAndCleanupFailure(t *testing.T) {
 	current.Host, current.HostRevision, current.Epoch = "lab", 17, "epoch"
 	current.GrantID = model.AttemptEnvironmentGrantID(access.AttemptID, current.Incarnation)
 	current, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{
-		Lease: lease, ExpectedRevision: current.Revision, Environment: *current,
+		Lease: lease, ExpectedRevision: current.Revision, Progress: current.AttemptEnvironmentProgress,
 	})
 	require.NoError(t, err)
 	old := store.RetiredExecutionGrant{AttemptID: access.AttemptID, Incarnation: current.Incarnation,
@@ -106,7 +106,7 @@ func TestRetiredExecutionGrantSurvivesOwnerAndCleanupFailure(t *testing.T) {
 	replacement.Incarnation++
 	replacement.Host, replacement.HostRevision, replacement.GrantID, replacement.Epoch = "", 0, "", ""
 	replacement.State = model.AttemptEnvironmentLost
-	input := &store.AttemptEnvironmentOwnerSave{Lease: lease, ExpectedRevision: current.Revision, Environment: replacement}
+	input := &store.AttemptEnvironmentOwnerSave{Lease: lease, ExpectedRevision: current.Revision, Progress: replacement.AttemptEnvironmentProgress}
 	_, err = environments.SaveOwner(ctx, input)
 	require.Error(t, err, "cannot forget the prior grant")
 	input.Retiring = &old
@@ -119,7 +119,7 @@ func TestRetiredExecutionGrantSurvivesOwnerAndCleanupFailure(t *testing.T) {
 	advanced.Host, advanced.HostRevision, advanced.GrantID, advanced.Epoch = "lab", 18, "new", "successor"
 	advanced.State = model.AttemptEnvironmentRunning
 	advanced, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{
-		Lease: lease, ExpectedRevision: advanced.Revision, Environment: *advanced,
+		Lease: lease, ExpectedRevision: advanced.Revision, Progress: advanced.AttemptEnvironmentProgress,
 	})
 	require.NoError(t, err)
 	require.NoError(t, db.AttemptRuntimeLease().Release(ctx, &store.AttemptRuntimeLeaseRelease{Lease: lease}))
@@ -181,7 +181,7 @@ func TestInventoryQueuesOnlyNonOwnerCopiesOfCurrentGrant(t *testing.T) {
 	require.Empty(t, claim(), "placement is still undecided")
 	current.Host, current.HostRevision, current.Epoch, current.GrantID = "b", 17, "epoch", id
 	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{
-		Lease: lease, ExpectedRevision: current.Revision, Environment: *current,
+		Lease: lease, ExpectedRevision: current.Revision, Progress: current.AttemptEnvironmentProgress,
 	})
 	require.NoError(t, err)
 	observe("b")

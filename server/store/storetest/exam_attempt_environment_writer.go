@@ -91,7 +91,7 @@ func (o *testEnvironmentOwner) incarnate(t *testing.T, ctx context.Context, inca
 	next := *current
 	next.Incarnation, next.State = incarnation, model.AttemptEnvironmentRunning
 	_, err = o.ss.AttemptEnvironment().SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: o.lease,
-		ExpectedRevision: current.Revision, Environment: next})
+		ExpectedRevision: current.Revision, Progress: next.AttemptEnvironmentProgress})
 	require.NoError(t, err)
 	return o.access(incarnation)
 }
@@ -343,7 +343,7 @@ func testAttemptWorkspaceJournalRetention(t *testing.T, ctx context.Context, ss 
 	running := *current
 	running.State, running.ProjectionCursor = model.AttemptEnvironmentRunning, projected
 	_, err = ss.AttemptEnvironment().SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: owner.lease,
-		ExpectedRevision: current.Revision, Environment: running})
+		ExpectedRevision: current.Revision, Progress: running.AttemptEnvironmentProgress})
 	require.NoError(t, err)
 
 	// The journal test runs many batches. Refresh the fixture's editor

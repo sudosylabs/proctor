@@ -91,6 +91,10 @@ inventory revision, even when there is no Review. Finalizing again creates a
 new immutable snapshot that needs its own explicit release. Its release
 notification is a separate occurrence, tied to that revision.
 
+Terminal input and preview usage observed before the seal can still land for
+30 seconds after it. Finalization and Records Completion both wait for that
+window to close; a waiver can be recorded inside it.
+
 ## Release less than managers can see
 
 Release has its own authorization action, audit record, revision fence and

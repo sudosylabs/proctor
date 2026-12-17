@@ -394,6 +394,63 @@ func TestOwnerKeepsTheBatchesOfAHarvestThatFailedPartWay(t *testing.T) {
 	require.Empty(t, r.environments.snapshot().SyncPaths)
 }
 
+// A harvest that recorded a lost change and then lost its host while
+// confirming a stored batch keeps what it decided across the reconnect, so
+// the lost change is recorded once, not again when the machine serves the
+// unacknowledged observations a second time.
+func TestOwnerKeepsAHarvestAcrossAHostDrop(t *testing.T) {
+	t.Parallel()
+	var drop atomic.Bool
+	r := newRig(t, environment.OwnerTiming{ObserveWait: time.Second, HarvestQuiet: 300 * time.Millisecond, HarvestMax: time.Second,
+		Idle: 50 * time.Millisecond, Retry: 10 * time.Millisecond, RetryMax: 50 * time.Millisecond, HostLossLimit: time.Minute},
+		func(hosts environment.Hosts) environment.Hosts { return droppingHosts{Hosts: hosts, drop: &drop} })
+	r.running()
+	ctx, grant := t.Context(), r.grant()
+	drop.Store(true)
+	// The guest's edit loses to the editor's; the new file is stored, but
+	// confirming it finds the host gone.
+	require.NoError(t, r.host.WriteGuest(ctx, grant, "src/main.py", []byte("guest\n")))
+	require.NoError(t, r.host.WriteGuest(ctx, grant, "src/other.txt", []byte("other\n")))
+	r.workspace.edit("src/main.py", "editor\n")
+	r.poke()
+	require.Eventually(t, r.workspaceHolds("src/other.txt", "other\n"), eventually, tick)
+	require.Eventually(t, func() bool { return !drop.Load() }, eventually, tick, "the confirmation never failed")
+	require.NoError(t, r.host.WriteGuest(ctx, grant, "src/later.txt", []byte("later\n")))
+	r.poke()
+	require.Eventually(t, r.workspaceHolds("src/later.txt", "later\n"), eventually, tick)
+	r.running()
+	require.Len(t, r.evidence.details(model.AttemptEvidenceOverwritten), 1, "the lost change is recorded once")
+}
+
+// droppingHosts' machines fail one observation confirmation as if the host
+// dropped, once drop is set.
+type droppingHosts struct {
+	environment.Hosts
+	drop *atomic.Bool
+}
+
+func (h droppingHosts) Ensure(ctx context.Context, grant environment.GrantRef, spec environment.MachineSpec) (environment.Machine, error) {
+	machine, err := h.Hosts.Ensure(ctx, grant, spec)
+	if err != nil {
+		return nil, err
+	}
+	return droppingMachine{Machine: machine, drop: h.drop}, nil
+}
+
+type droppingMachine struct {
+	environment.Machine
+	drop *atomic.Bool
+}
+
+func (m droppingMachine) ConfirmObservation(ctx context.Context, fence environment.Fence, hostSequence uint64,
+	mutation environment.ProjectionMutation,
+) error {
+	if m.drop.CompareAndSwap(true, false) {
+		return environment.ErrHostUnavailable
+	}
+	return m.Machine.ConfirmObservation(ctx, fence, hostSequence, mutation)
+}
+
 func TestOwnerLetsTheJournalWinAConflict(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, environment.OwnerTiming{ObserveWait: time.Second, HarvestQuiet: 300 * time.Millisecond, HarvestMax: time.Second,

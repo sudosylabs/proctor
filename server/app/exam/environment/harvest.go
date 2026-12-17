@@ -651,7 +651,7 @@ func (o *owner) recordHarvest(ctx context.Context) error {
 			return err
 		}
 	}
-	o.harvested = notes.through
+	o.harvested, o.harvestedEpoch = notes.through, o.row.Epoch
 	o.harvestNotes = nil
 	return nil
 }

@@ -226,11 +226,14 @@ type owner struct {
 	harvestNotes *harvestNotes
 	observed     uint64
 	harvested    uint64
-	firstPending time.Time
-	lastObserved time.Time
-	ignore       ignoreCache
-	processLag   bool
-	origins      processOrigins
+	// harvestedEpoch is the machine epoch harvested counts for. Until sync
+	// saves it, harvested can be ahead of the row's ObservationCursor.
+	harvestedEpoch string
+	firstPending   time.Time
+	lastObserved   time.Time
+	ignore         ignoreCache
+	processLag     bool
+	origins        processOrigins
 }
 
 // echo is a harvested change the owner confirmed to the machine, kept until
@@ -550,12 +553,21 @@ func (o *owner) establish(ctx context.Context) error {
 		releaseMachine(machine)
 		return restartError{reason: "replaced"}
 	}
+	// What this owner harvested from the same machine but has not saved yet
+	// stays harvested: the machine forgot none of it, and planning it again
+	// against the workspace it produced would record its refused and lost
+	// changes a second time.
+	var kept uint64
+	if o.harvestedEpoch == o.row.Epoch {
+		kept = o.harvested
+	}
 	o.useMachine(ctx, machine)
 	o.proj = projected{Cursor: o.row.ProjectionCursor, Versions: maps.Clone(o.row.ProjectedVersions)}
 	if o.proj.Versions == nil {
 		o.proj.Versions = map[model.AttemptWorkspaceEntryID]model.WorkspaceContentVersion{}
 	}
-	o.observed, o.harvested = uint64(o.row.ObservationCursor), uint64(o.row.ObservationCursor) //nolint:gosec // G115: cursors are never negative.
+	cursor := max(uint64(o.row.ObservationCursor), kept) //nolint:gosec // G115: cursors are never negative.
+	o.observed, o.harvested = cursor, cursor
 	// A new owner takes the next fence before acting, so the calls of any
 	// owner before it are refused from now on. A projection that never
 	// started needs a running machine.

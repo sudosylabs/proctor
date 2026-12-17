@@ -112,14 +112,6 @@ linters:
               desc: The application uses ports instead of transports and infrastructure.
             - pkg: "github.com/sudosylabs/proctor/server/store/sqlstore/"
               desc: The application uses ports instead of transports and infrastructure.
-            - pkg: "github.com/sudosylabs/proctor/server/store/localcachelayer$"
-              desc: The application uses ports instead of transports and infrastructure.
-            - pkg: "github.com/sudosylabs/proctor/server/store/localcachelayer/"
-              desc: The application uses ports instead of transports and infrastructure.
-            - pkg: "github.com/sudosylabs/proctor/server/store/retrylayer$"
-              desc: The application uses ports instead of transports and infrastructure.
-            - pkg: "github.com/sudosylabs/proctor/server/store/retrylayer/"
-              desc: The application uses ports instead of transports and infrastructure.
             - pkg: "github.com/sudosylabs/proctor/server/store/timerlayer$"
               desc: The application uses ports instead of transports and infrastructure.
             - pkg: "github.com/sudosylabs/proctor/server/store/timerlayer/"
@@ -216,14 +208,6 @@ linters:
             - pkg: "github.com/sudosylabs/proctor/server/store/sqlstore$"
               desc: Transports call the application and use Store contracts.
             - pkg: "github.com/sudosylabs/proctor/server/store/sqlstore/"
-              desc: Transports call the application and use Store contracts.
-            - pkg: "github.com/sudosylabs/proctor/server/store/localcachelayer$"
-              desc: Transports call the application and use Store contracts.
-            - pkg: "github.com/sudosylabs/proctor/server/store/localcachelayer/"
-              desc: Transports call the application and use Store contracts.
-            - pkg: "github.com/sudosylabs/proctor/server/store/retrylayer$"
-              desc: Transports call the application and use Store contracts.
-            - pkg: "github.com/sudosylabs/proctor/server/store/retrylayer/"
               desc: Transports call the application and use Store contracts.
             - pkg: "github.com/sudosylabs/proctor/server/store/timerlayer$"
               desc: Transports call the application and use Store contracts.

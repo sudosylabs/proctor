@@ -50,8 +50,7 @@ var importRules = []importRule{
 		deny: []string{
 			srv(""), srv("cmd/..."), srv("operator/..."),
 			srv("httpapi/..."), srv("websocket/..."), srv("webui/..."),
-			srv("store/sqlstore/..."), srv("store/localcachelayer/..."),
-			srv("store/timerlayer/..."),
+			srv("store/sqlstore/..."), srv("store/timerlayer/..."),
 			srv("platform/..."), srv("cluster/local/..."), srv("cluster/memberlist/..."),
 			srv("metrics/..."), srv("tracing/..."),
 		},
@@ -86,8 +85,7 @@ var importRules = []importRule{
 		reason: "transports call the application, never the store implementation or its layers",
 		from:   []string{srv("httpapi/..."), srv("websocket/...")},
 		deny: []string{
-			srv("store/sqlstore/..."), srv("store/localcachelayer/..."),
-			srv("store/timerlayer/..."),
+			srv("store/sqlstore/..."), srv("store/timerlayer/..."),
 		},
 	},
 	{

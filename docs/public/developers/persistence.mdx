@@ -208,13 +208,16 @@ permission to skip the current authorization check. An exact replay returns
 its saved result only after the current use case has repeated the checks its
 contract requires.
 
-Retry only operations on an explicit list of safe ones. A temporary database
-failure can happen after a commit whose outcome you can't know. So an
-operation isn't safe to retry just because its SQL looks simple.
+A transaction that PostgreSQL rolls back as a deadlock or serialization
+failure runs again, a bounded number of times. The rolled-back attempt
+committed nothing, so running it again is safe as long as its body only
+touches the database: no files, mail, caches or changes to its inputs that a
+second run would repeat. A body that must run once says so. Nothing else is
+retried. A failure after a commit leaves an outcome you can't know, so a
+statement isn't safe to repeat just because its SQL looks simple.
 
-The layers stack in a fixed order. Retry sits closest to SQL. Timing wraps the
-whole path taken on a cache miss. The cache sits outside both, so a cache hit
-doesn't look as if database work happened.
+The timer layer is the only Store layer. It measures each Store call, retries
+included.
 
 ## Keep Store conformance up to date
 
@@ -284,9 +287,8 @@ make -C server check
 
 ## Caches are adapters
 
-The Store read-through cache is a bounded local optimization. The application
-cache can use memory or Redis. Neither one changes PostgreSQL's role as the
-source of truth.
+No Store read is cached in process. The application cache can use memory or
+Redis. It doesn't change PostgreSQL's role as the source of truth.
 
 Commit durable state first, then invalidate or publish. If an invalidation is
 missed, the system must recover through a bounded TTL, current reads,

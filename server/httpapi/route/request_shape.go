@@ -12,9 +12,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // A request body must match its Go type exactly, as the OpenAPI document
@@ -57,83 +59,139 @@ var (
 	optionalPackage     = reflect.TypeFor[Optional[string]]().PkgPath()
 )
 
-// checkJSONShape checks a body decoded into target, a pointer.
-func checkJSONShape(data []byte, target reflect.Type) error {
-	if target.Kind() == reflect.Pointer {
-		target = target.Elem()
+// checkJSONBody walks a body once, token by token, beside the type it will
+// decode into: target, a pointer. Besides the rules above, it refuses what
+// encoding/json would silently resolve anywhere in the body, owned shapes
+// included: a duplicate member, of which the decoder keeps the last, and
+// nesting deeper than the decoder allows. A value whose JSON type does not
+// match its Go type is left for the decoder to report.
+func checkJSONBody(data []byte, target reflect.Type) error {
+	walk := bodyWalk{data: data, tokens: json.NewDecoder(bytes.NewReader(data))}
+	walk.tokens.UseNumber()
+	if err := walk.value(target.Elem(), "", 0); err != nil {
+		return err
 	}
-	return checkMember(json.RawMessage(data), target, "")
-}
-
-func checkShape(value json.RawMessage, goType reflect.Type, path string) error {
-	for goType.Kind() == reflect.Pointer {
-		goType = goType.Elem()
-	}
-	if isNull(value) {
-		return nil
-	}
-	if ownsShape(goType) {
-		return checkOwnedShape(value, goType, path)
-	}
-	switch goType.Kind() {
-	case reflect.Struct:
-		return checkObjectShape(value, goType, path)
-	case reflect.Slice, reflect.Array:
-		if goType == rawMessageType || goType.Elem().Kind() == reflect.Uint8 {
-			return nil
+	if _, err := walk.tokens.Token(); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return errors.New("request body must contain one JSON value")
 		}
-		var elements []json.RawMessage
-		if json.Unmarshal(value, &elements) != nil {
-			return nil // the decoder reports the type mismatch
-		}
-		for _, element := range elements {
-			if err := checkMember(element, goType.Elem(), path+"[]"); err != nil {
-				return err
-			}
-		}
-	case reflect.Map:
-		var members map[string]json.RawMessage
-		if json.Unmarshal(value, &members) != nil {
-			return nil
-		}
-		for name, member := range members {
-			if err := checkMember(member, goType.Elem(), joinPath(path, name)); err != nil {
-				return err
-			}
-		}
+		return err
 	}
 	return nil
 }
 
-func checkObjectShape(value json.RawMessage, goType reflect.Type, path string) error {
-	var members map[string]json.RawMessage
-	if json.Unmarshal(value, &members) != nil {
+type bodyWalk struct {
+	data   []byte
+	tokens *json.Decoder
+}
+
+// value walks one value. goType is nil inside a value whose Go type sets no
+// rules: an owned shape, an interface or a JSON type the decoder will refuse.
+func (w *bodyWalk) value(goType reflect.Type, path string, depth int) error {
+	start := w.tokens.InputOffset()
+	token, err := w.tokens.Token()
+	if err != nil {
+		return err
+	}
+	if token == nil {
+		if goType != nil && !nullable(goType) {
+			return &MemberError{Path: path, Problem: "must not be null"}
+		}
 		return nil
 	}
-	fields := shapeFields(goType, false)
-	for name, member := range members {
-		field, known := fields[name]
-		if !known {
-			return &MemberError{Path: joinPath(path, name), Problem: "is not a member"}
+	for goType != nil && goType.Kind() == reflect.Pointer {
+		goType = goType.Elem()
+	}
+	owned := goType != nil && ownsShape(goType)
+	if delim, container := token.(json.Delim); container {
+		// Match encoding/json's nesting limit before recursing on a container.
+		if depth == 10_000 {
+			return errors.New("JSON nesting limit exceeded")
 		}
-		if err := checkMember(member, field.goType, joinPath(path, name)); err != nil {
+		rules := goType
+		if owned {
+			rules = nil
+		}
+		if err = w.container(delim, rules, path, depth); err != nil {
+			return err
+		}
+	}
+	if owned {
+		return checkOwnedShape(w.data[start:w.tokens.InputOffset()], goType, path)
+	}
+	return nil
+}
+
+func (w *bodyWalk) container(delim json.Delim, goType reflect.Type, path string, depth int) error {
+	if delim == '[' {
+		var element reflect.Type
+		if goType != nil && (goType.Kind() == reflect.Slice || goType.Kind() == reflect.Array) {
+			element = goType.Elem()
+		}
+		for w.tokens.More() {
+			if err := w.value(element, path+"[]", depth+1); err != nil {
+				return err
+			}
+		}
+		_, err := w.tokens.Token()
+		return err
+	}
+
+	var fields map[string]shapeField
+	var mapValue reflect.Type
+	switch {
+	case goType == nil:
+	case goType.Kind() == reflect.Struct:
+		fields = requestFields(goType)
+	case goType.Kind() == reflect.Map:
+		mapValue = goType.Elem()
+	default:
+		goType = nil
+	}
+	seen := make(map[string]struct{})
+	for w.tokens.More() {
+		token, err := w.tokens.Token()
+		if err != nil {
+			return err
+		}
+		name, ok := token.(string)
+		if !ok {
+			return errors.New("JSON object member name is invalid")
+		}
+		if _, duplicate := seen[name]; duplicate {
+			return errors.New("JSON object contains a duplicate member")
+		}
+		seen[name] = struct{}{}
+
+		memberType := mapValue
+		if fields != nil {
+			field, known := fields[name]
+			if !known {
+				return &MemberError{Path: joinPath(path, name), Problem: "is not a member"}
+			}
+			memberType = field.goType
+		}
+		if err = w.value(memberType, joinPath(path, name), depth+1); err != nil {
 			return err
 		}
 	}
 	for name, field := range fields {
-		if _, present := members[name]; !present && field.required {
+		if _, present := seen[name]; !present && field.required {
 			return &MemberError{Path: joinPath(path, name), Problem: "is required"}
 		}
 	}
-	return nil
+	_, err := w.tokens.Token()
+	return err
 }
 
 // checkOwnedShape reports a member error from a member that decodes itself
 // under the member's path. Any other failure is the decoder's to report.
-func checkOwnedShape(value json.RawMessage, goType reflect.Type, path string) error {
+func checkOwnedShape(value []byte, goType reflect.Type, path string) error {
 	if path == "" {
 		return nil // the body itself: its own paths are already complete
 	}
+	// value starts where the previous token ended, before the separator.
+	value = bytes.TrimLeft(value, " \t\r\n:,")
 	var member *MemberError
 	if !errors.As(json.Unmarshal(value, reflect.New(goType).Interface()), &member) {
 		return nil
@@ -142,16 +200,6 @@ func checkOwnedShape(value json.RawMessage, goType reflect.Type, path string) er
 		return &MemberError{Path: path, Problem: member.Problem}
 	}
 	return &MemberError{Path: path + "." + member.Path, Problem: member.Problem}
-}
-
-func checkMember(value json.RawMessage, goType reflect.Type, path string) error {
-	if isNull(value) {
-		if nullable(goType) {
-			return nil
-		}
-		return &MemberError{Path: path, Problem: "must not be null"}
-	}
-	return checkShape(value, goType, path)
 }
 
 // RequestMember is one member a request body of a struct type accepts, as
@@ -170,7 +218,7 @@ func RequestMembers(goType reflect.Type) []RequestMember {
 	for goType.Kind() == reflect.Pointer {
 		goType = goType.Elem()
 	}
-	fields := shapeFields(goType, false)
+	fields := requestFields(goType)
 	members := make([]RequestMember, 0, len(fields))
 	for name, field := range fields {
 		members = append(members, RequestMember{Name: name, Type: field.goType, Required: field.required})
@@ -182,6 +230,20 @@ func RequestMembers(goType reflect.Type) []RequestMember {
 type shapeField struct {
 	goType   reflect.Type
 	required bool
+}
+
+// fieldsByType caches requestFields: a body checks one table per object, and
+// an array of a thousand objects would otherwise rebuild it a thousand times.
+var fieldsByType sync.Map // reflect.Type -> map[string]shapeField
+
+// requestFields returns the members a struct accepts. The map is shared:
+// never modify it.
+func requestFields(goType reflect.Type) map[string]shapeField {
+	if fields, ok := fieldsByType.Load(goType); ok {
+		return fields.(map[string]shapeField)
+	}
+	fields, _ := fieldsByType.LoadOrStore(goType, shapeFields(goType, false))
+	return fields.(map[string]shapeField)
 }
 
 // shapeFields lists a struct's JSON members as encoding/json resolves them,
@@ -237,10 +299,6 @@ func isOptional(goType reflect.Type) bool {
 
 func ownsShape(goType reflect.Type) bool {
 	return goType.Implements(jsonUnmarshalerType) || reflect.PointerTo(goType).Implements(jsonUnmarshalerType)
-}
-
-func isNull(value json.RawMessage) bool {
-	return bytes.Equal(bytes.TrimSpace(value), []byte("null"))
 }
 
 func joinPath(path, name string) string {

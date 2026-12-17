@@ -60,63 +60,12 @@ func decodeJSONValue(data []byte, target any) error {
 	if !utf8.Valid(data) {
 		return errors.New("request body must be valid UTF-8")
 	}
-	tokens := json.NewDecoder(bytes.NewReader(data))
-	tokens.UseNumber()
-	if err := checkJSONMembers(tokens, 0); err != nil {
-		return err
-	}
-	if _, err := tokens.Token(); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return errors.New("request body must contain one JSON value")
-		}
-		return err
-	}
-	if err := checkJSONShape(data, reflect.TypeOf(target)); err != nil {
+	if err := checkJSONBody(data, reflect.TypeOf(target)); err != nil {
 		return err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	return decoder.Decode(target)
-}
-
-func checkJSONMembers(decoder *json.Decoder, depth int) error {
-	token, err := decoder.Token()
-	if err != nil {
-		return err
-	}
-	if token != json.Delim('{') && token != json.Delim('[') {
-		return nil
-	}
-
-	// Match encoding/json's nesting limit before recursing on a container.
-	if depth == 10_000 {
-		return errors.New("JSON nesting limit exceeded")
-	}
-	var keys map[string]struct{}
-	if token == json.Delim('{') {
-		keys = make(map[string]struct{})
-	}
-	for decoder.More() {
-		if keys != nil {
-			member, memberErr := decoder.Token()
-			if memberErr != nil {
-				return memberErr
-			}
-			key, ok := member.(string)
-			if !ok {
-				return errors.New("JSON object member name is invalid")
-			}
-			if _, duplicate := keys[key]; duplicate {
-				return errors.New("JSON object contains a duplicate member")
-			}
-			keys[key] = struct{}{}
-		}
-		if err = checkJSONMembers(decoder, depth+1); err != nil {
-			return err
-		}
-	}
-	_, err = decoder.Token()
-	return err
 }
 
 // Request is what an operation receives, after every kernel check passed.

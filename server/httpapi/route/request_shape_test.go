@@ -119,3 +119,24 @@ func TestInvalidRequestNamesTheMember(t *testing.T) {
 	require.True(t, apperror.Is(err, "request.invalid"))
 	require.Equal(t, "manager_notes", appErr.Fields()["field"])
 }
+
+// The decoder keeps the last of two members with one name, so a duplicate is
+// refused wherever it sits, even inside a value whose type decodes itself.
+func TestDecodeJSONObjectRefusesADuplicateInsideAnOwnedValue(t *testing.T) {
+	t.Parallel()
+	for name, body := range map[string]string{
+		"raw document":  `{"raw":{"a":1,"a":2}}`,
+		"optional":      `{"note":{"text":"a","text":"b"}}`,
+		"inside a list": `{"raw":[{"a":1},{"b":1,"b":2}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var decoded struct {
+				Raw  json.RawMessage     `json:"raw,omitempty"`
+				Note Optional[shapeNote] `json:"note"`
+			}
+			err := DecodeJSONObject([]byte(body), &decoded)
+			require.ErrorContains(t, err, "duplicate member")
+		})
+	}
+}

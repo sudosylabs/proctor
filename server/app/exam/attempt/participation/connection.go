@@ -158,18 +158,24 @@ func (s *Service) ConnectExamAttempt(
 		return ConnectionResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, err)
 	}
 
-	result, err := projectConnection(stored, sitting.ClassID)
-	if err != nil {
-		return ConnectionResult{}, err
-	}
-
-	result.Access = CandidateConnectionAccess{selector: attemptaccess.Connection(principal, result.Attempt.ID, result.Connection.ID, credentialHash)}
-	if result.ConnectionOpened && !result.Replayed {
-		if effectErr := s.effects.ConnectionOpened(ctx, result); effectErr != nil {
+	// The admission is committed, but the store reads the connection back
+	// after the commit, and it can close in between. Its effects follow from
+	// what committed, so a connection already closed again still has the
+	// sessions it revoked closed and its opening announced.
+	if stored.Connected() && stored.ConnectionOpened && !stored.Replayed {
+		opened := ConnectionResult{Attempt: *stored.Attempt, Connection: *stored.Connection,
+			RevokedSessionIDs: stored.RevokedSessionIDs, RevokedAccessTokenDigests: stored.RevokedAccessTokenDigests,
+			RevokedFencedAttempts: stored.RevokedFencedAttempts}
+		if effectErr := s.effects.ConnectionOpened(ctx, opened); effectErr != nil {
 			s.publisher.Report(ctx, "exam_attempt_connection_opened", effectErr)
 		}
 	}
 
+	result, err := projectConnection(stored, sitting.ClassID)
+	if err != nil {
+		return ConnectionResult{}, err
+	}
+	result.Access = CandidateConnectionAccess{selector: attemptaccess.Connection(principal, result.Attempt.ID, result.Connection.ID, credentialHash)}
 	return result, nil
 }
 

@@ -19,6 +19,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/invocation"
+	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -141,6 +142,22 @@ func TestConnectReplayOfClosedConnectionRequiresNewKey(t *testing.T) {
 	require.ErrorAs(t, err, &fault, "error=%v effects=%#v", err, f.publisher.Calls())
 	require.Equal(t, "exam.attempt.connection_closed", fault.Code(), "error=%v effects=%#v", err, f.publisher.Calls())
 	require.Empty(t, f.publisher.Calls(), "error=%v effects=%#v", err, f.publisher.Calls())
+}
+
+// The admission commits before the store reads the connection back, and
+// the connection can close in between. The caller learns it is closed, and
+// the committed admission's effects still run: the sessions it revoked are
+// closed and viewers hear of the connection.
+func TestConnectClosedBeforeItsResultWasReadStillHasItsEffects(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.persistence.connectClosed = true
+	f.persistence.revokedSessions = []model.SessionID{model.NewSessionID()}
+	_, err := f.participation.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, model.NewCredentialToken(), "test-key"))
+	require.True(t, apperror.Is(err, "exam.attempt.connection_closed"), "error=%v", err)
+	result := participation.ConnectionResult{Attempt: *f.persistence.attempt, Connection: *f.persistence.connection}
+	require.Equal(t, append([]realtimetest.Call{{Method: realtimetest.SessionsRevoked, UserID: f.persistence.attempt.CandidateUserID,
+		SessionIDs: f.persistence.revokedSessions}}, connectionOpenedCalls(t, result)...), f.publisher.Calls())
 }
 
 func TestConnectReplayOfEndedParticipationRequiresNewKey(t *testing.T) {

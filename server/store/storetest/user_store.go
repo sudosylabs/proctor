@@ -403,13 +403,16 @@ func testUserStoreListAndDisable(t *testing.T, ss store.Store) {
 		Permissions: []string{string(model.ActionUserView)},
 	})
 	require.NoError(t, err)
-	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{
+	archivedBinding, err := SaveRoleBinding(ctx, ss, &model.RoleBinding{
 		UserID: archivedRoleHolder.ID, RoleID: archivedRole.ID,
 		ScopeType: model.RoleScopeAcademicUnit, ScopeID: fixture.programme.AcademicUnitID.String(),
 		StartsAt: model.TimeUTC(activeAt.Add(-10 * time.Millisecond)),
 	})
 	require.NoError(t, err)
-	_, err = ArchiveRole(ctx, ss, archivedRole.ID, model.NowUTC())
+	// A held role cannot be archived, so its binding ends first.
+	_, err = EndRoleBinding(ctx, ss, archivedBinding.ID, DatabaseNow(t, ss))
+	require.NoError(t, err)
+	_, err = ArchiveRole(ctx, ss, archivedRole.ID, DatabaseNow(t, ss))
 	require.NoError(t, err)
 	denied, err := ss.User().List(ctx, store.UserListOptions{Limit: 10})
 	require.NoError(t, err)
@@ -827,8 +830,11 @@ func testUserListStateActivityAndRoleFilters(t *testing.T, ss store.Store) {
 	ended := bind(fresh, reader, model.RoleScopeAcademicUnit, root.String())
 	_, err = EndRoleBinding(ctx, ss, ended.ID, before.Add(time.Millisecond))
 	require.NoError(t, err)
-	bind(early, retired, model.RoleScopeAcademicUnit, root.String())
-	_, err = ArchiveRole(ctx, ss, retired.ID, model.NowUTC())
+	// A held role cannot be archived, so its binding ends first.
+	retiredBinding := bind(early, retired, model.RoleScopeAcademicUnit, root.String())
+	_, err = EndRoleBinding(ctx, ss, retiredBinding.ID, DatabaseNow(t, ss))
+	require.NoError(t, err)
+	_, err = ArchiveRole(ctx, ss, retired.ID, DatabaseNow(t, ss))
 	require.NoError(t, err)
 
 	list := func(options store.UserListOptions) []model.UserID {

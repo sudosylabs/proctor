@@ -104,8 +104,12 @@ Other fences keep their established order.
 - Mail reconciliation locks User, then the eligibility singleton, then Class.
 - Password reset takes the per-User Session lock first.
 
-Read what a lock protects in a later statement than the one that takes it. A
-statement that waited for a row answers its subqueries from before the wait.
+A statement that waits for a row rereads that row, but its other reads, such
+as an `EXISTS` on another table, stay as they were before the wait. When a
+decision depends on rows the statement does not lock and the transaction it
+waits for could change them, make those reads current: read them in a later
+statement, or lock them too unless their absence matters. A statement that
+decides only from the rows it locks needs none of this.
 
 ## Layers and the cache
 

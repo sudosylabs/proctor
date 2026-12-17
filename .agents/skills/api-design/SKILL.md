@@ -42,7 +42,10 @@ every other endpoint is a good endpoint.
     tells omitted, zero and null apart (PATCH, or required but nullable);
   - the OpenAPI agreement test derives request schemas from the same rule
     (`route.RequestMembers`); an entry in `openAPIDTOExceptions` records only
-    a null rule or requirement the type cannot show.
+    a null rule or requirement the type cannot show;
+  - a closed Go type that lists its values with `EnumValues() []string` is
+    held to the schema's enum wherever a DTO carries it; give a new closed
+    set that method instead of a test of its own.
 - **Models are not DTOs.** Response structs are written for the wire, so a
   new sensitive model field can't leak. The one exception is a model-owned
   canonical document.

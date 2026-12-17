@@ -127,6 +127,37 @@ func evaluateDTOSchemaAgreement(
 	return violations
 }
 
+// closedSet is a Go type with a closed set of values, such as
+// model.AttemptEvidenceKind. Wherever a DTO carries one, its schema must
+// publish exactly those values as its enum, so a value added in Go cannot be
+// missing from the contract.
+type closedSet interface {
+	EnumValues() []string
+}
+
+func evaluateClosedSetAgreement(
+	violations []openAPIAgreementViolation,
+	document openAPIDocument,
+	target string,
+	shape openAPISchemaShape,
+	want []string,
+) []openAPIAgreementViolation {
+	published := shape.Enum
+	if shape.Ref != "" {
+		published = document.Components.Schemas[strings.TrimPrefix(shape.Ref, "#/components/schemas/")].Enum
+	}
+	got := make([]string, 0, len(published))
+	for _, value := range published {
+		if text, ok := value.(string); ok {
+			got = append(got, text)
+		}
+	}
+	if !slices.Equal(sortedStrings(got), sortedStrings(want)) {
+		return appendAgreementViolation(violations, target, "enum", fmt.Sprintf("got %v, want the Go values %v", got, want))
+	}
+	return violations
+}
+
 // schemaMember is one member of an object schema's Go type. A request
 // member is what route.DecodeJSON accepts, from route.RequestMembers, so the
 // document is held to the decoder's own rule; a response member is what
@@ -227,6 +258,9 @@ func evaluateOpenAPIShapeAgreement(
 	}
 	if forceNonNullable {
 		nullable = false
+	}
+	if closed, ok := reflect.Zero(goType).Interface().(closedSet); ok {
+		violations = evaluateClosedSetAgreement(violations, document, target, shape, closed.EnumValues())
 	}
 	if goType == reflect.TypeOf(model.BrowserActivityEvent{}) {
 		return evaluateBrowserEventCodecAgreement(violations, document, target, shape, requestSchema)

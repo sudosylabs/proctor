@@ -169,6 +169,15 @@ func (s *Service) applyWorkspaceWrite(ctx context.Context, writer workspaceWrite
 		return BatchResult{}, apperror.New("idempotency.key_required")
 	}
 
+	// Spend the budget before anything is looked up, reserved or staged, so
+	// a writer that outruns it costs nothing. An exact retry spends again,
+	// even one answered from its recorded outcome, which still writes an
+	// audit row.
+	if !s.workspaceBudget.spend(attemptID, writer.access.WorkspaceAuthor().Kind, writer.rate, len(write.Mutations),
+		bytes, s.now()) {
+		return BatchResult{}, apperror.New("exam.attempt.workspace.rate_limited")
+	}
+
 	// A retry of a batch that committed is answered with its outcome before
 	// the reservation checks live access, which the attempt ending since
 	// would refuse. Only a writer that names its candidate can look the
@@ -178,13 +187,6 @@ func (s *Service) applyWorkspaceWrite(ctx context.Context, writer workspaceWrite
 		if err != nil || replayed {
 			return result, err
 		}
-	}
-
-	// Spend the budget before reserving or staging, so a writer that outruns
-	// it costs storage nothing. An exact retry spends again.
-	if !s.workspaceBudget.spend(attemptID, writer.access.WorkspaceAuthor().Kind, writer.rate, len(write.Mutations),
-		bytes, s.now()) {
-		return BatchResult{}, apperror.New("exam.attempt.workspace.rate_limited")
 	}
 
 	mutations, objects, err := s.identifyWorkspaceBatch(write.Mutations)
@@ -279,7 +281,9 @@ func (s *Service) replayWorkspaceBatch(ctx context.Context, writer workspaceWrit
 		ExpectedWorkspaceCursor: write.ExpectedWorkspaceCursor,
 	}, command)
 	// Applied anew only if the outcome expired in between, as any late retry
-	// can; it then committed now and is reported as such.
+	// can. A batch without content then commits now and is reported as such.
+	// A batch with content is refused, since its bodies were not staged
+	// here; the writer's next retry stages them on the ordinary path.
 	return result, err == nil, err
 }
 

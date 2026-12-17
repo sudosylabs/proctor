@@ -473,12 +473,15 @@ func TestAcademicUnitVisibilityIsBoundedAcrossUsersBindingsAndAudits(t *testing.
 		Permissions: []string{string(model.ActionClassView)},
 	})
 	require.NoError(t, err)
-	_, err = storetest.SaveRoleBinding(ctx, persistence, &model.RoleBinding{
+	archivedBinding, err := storetest.SaveRoleBinding(ctx, persistence, &model.RoleBinding{
 		UserID: archivedRoleUser.ID, RoleID: archivedTargetRole.ID, ScopeType: model.RoleScopeAcademicUnit,
 		ScopeID: child.ID.String(), StartsAt: model.TimeFromMillis(now - 20_000),
 	})
 	require.NoError(t, err)
-	_, err = storetest.ArchiveRole(ctx, persistence, archivedTargetRole.ID, model.NowUTC())
+	// A held role cannot be archived, so its binding ends first.
+	_, err = storetest.EndRoleBinding(ctx, persistence, archivedBinding.ID, storetest.DatabaseNow(t, persistence))
+	require.NoError(t, err)
+	_, err = storetest.ArchiveRole(ctx, persistence, archivedTargetRole.ID, storetest.DatabaseNow(t, persistence))
 	require.NoError(t, err)
 	_, err = storetest.SaveRoleBinding(ctx, persistence, &model.RoleBinding{
 		UserID: viewer.ID, RoleID: visibilityRole.ID, ScopeType: model.RoleScopeAcademicUnit,

@@ -279,7 +279,8 @@ func New(deps Dependencies) (*App, error) {
 		Users:                users,
 		Search:               searches,
 		AllowedActions: allowedaction.New(allowedaction.Dependencies{
-			Authorizer: authorizer, Users: deps.Store.User(), Invitations: deps.Store.Invitation(), MFAEnabled: deps.MFA.Enabled,
+			Authorizer: authorizer, Users: deps.Store.User(), Invitations: deps.Store.Invitation(),
+			MFAEnabled: func() bool { return deps.LiveAuthentication.MFAEnabled(deps.MFA.Enabled) },
 		}),
 		Counts:            counts,
 		Realtime:          shared.realtime,

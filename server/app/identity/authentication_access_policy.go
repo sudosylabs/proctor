@@ -142,11 +142,7 @@ func (p *currentAuthenticationAccessPolicy) AvailableExternalProviders(
 // MFA the requirement pauses: nobody could satisfy it, and enforcing it would
 // leave no administrator able to change the policy.
 func (p *currentAuthenticationAccessPolicy) RequiresMFA(ctx context.Context, userID model.UserID) (bool, error) {
-	enabled := p.deps.MFAEnabled
-	if current := p.deps.live.Active(); current != nil {
-		enabled = current.MFA.Enabled
-	}
-	if !enabled {
+	if !p.deps.live.MFAEnabled(p.deps.MFAEnabled) {
 		policy, err := p.current(ctx)
 		if err != nil {
 			return false, err

@@ -110,6 +110,14 @@ func (l *LiveAuthentication) Recent(initial time.Duration) time.Duration {
 	return initial
 }
 
+// MFAEnabled reports whether two-step verification is offered now.
+func (l *LiveAuthentication) MFAEnabled(initial bool) bool {
+	if p := l.snapshot(); p != nil {
+		return p.MFA.Enabled
+	}
+	return initial
+}
+
 // forOperation pins settings through all the work of one use case, including nested calls.
 func (s *Service) forOperation() *Service {
 	p := s.live.snapshot()

@@ -777,6 +777,11 @@ func (s *attemptWorkspaceLedger) entry(id model.AttemptWorkspaceEntryID) (store.
 	return s.items[index], true
 }
 
+// FindBatchReplay finds no retained batch: these tests send each batch once.
+func (s *attemptWorkspaceLedger) FindBatchReplay(context.Context, store.ExamAttemptWorkspaceWriteAccess, *store.CommandIdempotency) (*store.ExamAttemptWorkspaceMutationTarget, error) {
+	return nil, nil
+}
+
 func (s *attemptWorkspaceLedger) ApplyBatch(_ context.Context, batch *store.ExamAttemptWorkspaceBatch, command *store.CommandIdempotency) (*store.ExamAttemptWorkspaceBatchResult, error) {
 	s.batches, s.commands = append(s.batches, batch), append(s.commands, command)
 	if err := s.writable(batch.Access); err != nil {

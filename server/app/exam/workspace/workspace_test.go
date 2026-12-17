@@ -83,12 +83,15 @@ func newServiceFixture(t *testing.T) *serviceFixture {
 func (f *fakeWorkspaceStore) DeleteLapsedExamCopies(context.Context, int) (int, error) { return 0, nil }
 
 type fakeWorkspaceStore struct {
-	access        *store.ExamAccessSnapshot
-	reservation   *store.ExamStarterWorkspaceReservation
-	reservations  []model.StarterWorkspaceObjectID
-	mutation      *store.ExamStarterWorkspaceMutation
-	moves         *store.ExamStarterWorkspaceMoves
-	movesErr      error
+	access       *store.ExamAccessSnapshot
+	reservation  *store.ExamStarterWorkspaceReservation
+	reservations []model.StarterWorkspaceObjectID
+	mutation     *store.ExamStarterWorkspaceMutation
+	moves        *store.ExamStarterWorkspaceMoves
+	movesErr     error
+	// unchanged makes MoveEntry and MoveEntries report that the workspace
+	// already held what they asked for.
+	unchanged     bool
 	finalizeErr   error
 	reclaimed     bool
 	reclaimedIDs  []model.StarterWorkspaceObjectID
@@ -164,6 +167,9 @@ func (f *fakeWorkspaceStore) CreateFile(_ context.Context, input *store.ExamStar
 func (f *fakeWorkspaceStore) MoveEntry(_ context.Context, input *store.ExamStarterWorkspaceMutation, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
 	f.mutation, f.idempotency = input, command
 	entry, _ := model.NewStarterWorkspaceDirectory(input.EntryID, input.ExamID, input.Path, storeTime)
+	if f.unchanged {
+		return &store.ExamStarterWorkspaceMutationResult{Entry: entry, DraftRevision: input.ExpectedDraftRevision}, nil
+	}
 	return &store.ExamStarterWorkspaceMutationResult{Changed: true, Entry: entry, DraftRevision: input.ExpectedDraftRevision + 1}, nil
 }
 func (f *fakeWorkspaceStore) ReplaceFile(_ context.Context, input *store.ExamStarterWorkspaceMutation, command *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
@@ -181,6 +187,9 @@ func (f *fakeWorkspaceStore) MoveEntries(_ context.Context, input *store.ExamSta
 	f.moves, f.idempotency = input, command
 	if f.movesErr != nil {
 		return nil, f.movesErr
+	}
+	if f.unchanged {
+		return &store.ExamStarterWorkspaceMovesResult{DraftRevision: input.ExpectedDraftRevision}, nil
 	}
 	return &store.ExamStarterWorkspaceMovesResult{Changed: true, DraftRevision: input.ExpectedDraftRevision + 1}, nil
 }

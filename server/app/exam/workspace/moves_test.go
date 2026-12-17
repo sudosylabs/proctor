@@ -61,3 +61,21 @@ func TestMoveEntriesNamesTheMoveThatFailed(t *testing.T) {
 	require.Equal(t, "2", fault.Fields()["item"])
 	require.Empty(t, f.publisher.Calls(), "a refused batch publishes nothing")
 }
+
+// The Store decides whether a command changed anything; a command that
+// changed nothing leaves other editors nothing to refresh.
+func TestUnchangedMovesPublishNothing(t *testing.T) {
+	t.Parallel()
+	f := newServiceFixture(t)
+	f.persistence.unchanged = true
+	entry := model.NewStarterWorkspaceEntryID()
+	moved, err := f.service.MoveExamStarterWorkspaceEntry(context.Background(), f.inv, MoveEntryCommand{ExamID: f.examID,
+		EntryID: entry, ExpectedDraftRevision: 3, Path: "a.go", IdempotencyKey: "move-unchanged"})
+	require.NoError(t, err)
+	require.Equal(t, int64(3), moved.DraftRevision)
+	batch, err := f.service.MoveExamStarterWorkspaceEntries(context.Background(), f.inv, MoveEntriesCommand{ExamID: f.examID,
+		ExpectedDraftRevision: 3, IdempotencyKey: "moves-unchanged", Moves: []EntryMove{{EntryID: entry, Path: "a.go"}}})
+	require.NoError(t, err)
+	require.Equal(t, int64(3), batch.DraftRevision)
+	require.Empty(t, f.publisher.Calls())
+}

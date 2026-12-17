@@ -226,6 +226,11 @@ func TestExamStarterWorkspaceMovesStore(t *testing.T) {
 	StoreTest(t, storetest.TestExamStarterWorkspaceMovesStore)
 }
 
+func TestExamStarterWorkspaceNoOps(t *testing.T) {
+	t.Parallel()
+	StoreTest(t, storetest.TestExamStarterWorkspaceNoOps)
+}
+
 func TestExamAttemptStore(t *testing.T) {
 	t.Parallel()
 	persistence := openTestStore(t)

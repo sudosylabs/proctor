@@ -121,7 +121,7 @@ func TestTimeAuthorityAccessMFAUpgradeAfterLeadingSessionClock(t *testing.T) {
 	pending, err := s.SeedPendingMFA(ctx, &model.MFACredential{
 		UserID: user.ID, State: model.MFAStatePending,
 		EncryptedSecret: "encrypted-secret", EncryptionKeyID: "0123456789abcdef0123456789abcdef",
-		CreatedAt: model.NowUTC(), PendingExpiresAt: model.OptionalTimeFrom(model.NowUTC().Add(time.Hour)),
+		CreatedAt: storetest.DatabaseNow(t, s), PendingExpiresAt: model.OptionalTimeFrom(storetest.DatabaseNow(t, s).Add(time.Hour)),
 	})
 	require.NoError(t, err)
 	at := model.NowUTC()

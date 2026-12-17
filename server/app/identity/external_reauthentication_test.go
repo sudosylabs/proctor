@@ -138,7 +138,7 @@ func TestExternalReauthenticationCallbackUsesBoundProofAndSafeFailureContinuatio
 			committed := &model.Session{ID: state.SessionID, UserID: state.TargetUserID}
 			sessions := &freshExternalSessionStoreFake{result: &store.SessionReauthenticationResult{Session: committed}, err: test.commitErr}
 			service.externalLoginStates, service.sessions = states, sessions
-			service.institutions, service.securityAudit, service.auditor, service.invalidator = providerConnectionInstitutionStoreFake{institution: institution}, newSecurityAuditLog(t, nil).auditor, audits.Auditor.MutationAudit(), externalInvalidatorFake{}
+			service.institutions, service.securityAudit, service.auditor = providerConnectionInstitutionStoreFake{institution: institution}, newSecurityAuditLog(t, nil).auditor, audits.Auditor.MutationAudit()
 			result, err := service.completeExternalCallback(context.Background(), "campus", binding, model.ExternalAuthenticationCallback{}, model.RequestMetadata{})
 			require.NoError(t, err, "completion")
 			require.NotNil(t, result, "completion")

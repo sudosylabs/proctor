@@ -20,7 +20,6 @@ import (
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/invocation"
-	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -166,7 +165,7 @@ func TestExternalAuthenticationRequiresFocusedDependencies(t *testing.T) {
 		loginStates: &externalLoginStateStoreFake{}, institutions: externalInstitutionStoreFake{},
 		identities: externalIdentityStoreFake{}, sessions: &externalSessionStoreFake{},
 		attempts:    newExternalAuthenticationAttempts(t, newAuthenticationCacheFake()),
-		invalidator: externalInvalidatorFake{}, audit: newSecurityAuditLog(t, nil).auditor,
+		audit:       newSecurityAuditLog(t, nil).auditor,
 		diagnostics: newDiscardLogger(t), newCredential: model.NewCredentialToken,
 		acceptor: &externalInvitationAcceptorFake{},
 		now:      time.Now,
@@ -202,7 +201,6 @@ type externalAuthenticationConstructorArgs struct {
 	identities    store.ExternalIdentityStore
 	sessions      store.SessionStore
 	attempts      *AttemptAccounting
-	invalidator   realtime.AuthenticationInvalidator
 	audit         *access.Auditor
 	diagnostics   *logging.Logger
 	acceptor      InvitationAcceptor
@@ -214,9 +212,9 @@ type externalAuthenticationConstructorArgs struct {
 func (a externalAuthenticationConstructorArgs) build(t testing.TB) (*Service, error) {
 	service := &Service{externalProviders: a.registry, externalLoginStates: a.loginStates, institutions: a.institutions,
 		externalIdentities: a.identities, sessions: a.sessions, accessPolicy: allowAllAuthenticationAccessPolicy(t), attempts: a.attempts,
-		invalidator: a.invalidator, securityAudit: a.audit,
-		auditor:      grantedAccess(t, nil).Auditor.MutationAudit(),
-		capabilities: noCapabilities(), invitations: a.acceptor, recentAuthenticationTTL: 15 * time.Minute,
+		securityAudit: a.audit,
+		auditor:       grantedAccess(t, nil).Auditor.MutationAudit(),
+		capabilities:  noCapabilities(), invitations: a.acceptor, recentAuthenticationTTL: 15 * time.Minute,
 		diagnostics: a.diagnostics, newCredential: a.newCredential, now: a.now}
 	return service, service.requireExternalAuthentication()
 }
@@ -572,12 +570,6 @@ func (p providerConnectionProvider) State(model.ExternalAuthenticationCallback) 
 func (p providerConnectionProvider) Complete(context.Context, ExternalProviderCompleteRequest) (*model.ExternalAuthenticationAssertion, error) {
 	return p.assertion, p.completeErr
 }
-
-type externalInvalidatorFake struct{}
-
-func (externalInvalidatorFake) InvalidateAccessCredentials(context.Context, []string) {}
-
-func (externalInvalidatorFake) InvalidateSessionActivity(context.Context, []model.SessionID) {}
 
 func (s *externalLoginStateStoreFake) Save(_ context.Context, input *store.ExternalLoginStateCreation) (*model.ExternalLoginState, error) {
 	state := input.State

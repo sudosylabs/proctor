@@ -23,24 +23,23 @@ import (
 const examAttemptConnectOutcomeMaximumBytes = 2 * 1024
 
 type examAttemptConnectOutcome struct {
-	AttemptID          string    `json:"a"`
-	WorkspaceID        string    `json:"w"`
-	ParticipationID    string    `json:"p"`
-	ConnectionID       string    `json:"c"`
-	ExamID             string    `json:"e"`
-	SittingID          string    `json:"s"`
-	CandidateID        string    `json:"u"`
-	RevisionID         string    `json:"r"`
-	SessionID          string    `json:"n"`
-	ClassID            string    `json:"l"`
-	StartedAt          time.Time `json:"t"`
-	LeaseExpiresAt     time.Time `json:"x"`
-	EntryCount         int       `json:"q"`
-	Generation         int64     `json:"g"`
-	FirstAdmission     bool      `json:"f"`
-	ConnectionOpened   bool      `json:"o"`
-	RevokedSessionIDs  []string  `json:"-"`
-	RevokedTokenHashes []string  `json:"-"`
+	AttemptID         string    `json:"a"`
+	WorkspaceID       string    `json:"w"`
+	ParticipationID   string    `json:"p"`
+	ConnectionID      string    `json:"c"`
+	ExamID            string    `json:"e"`
+	SittingID         string    `json:"s"`
+	CandidateID       string    `json:"u"`
+	RevisionID        string    `json:"r"`
+	SessionID         string    `json:"n"`
+	ClassID           string    `json:"l"`
+	StartedAt         time.Time `json:"t"`
+	LeaseExpiresAt    time.Time `json:"x"`
+	EntryCount        int       `json:"q"`
+	Generation        int64     `json:"g"`
+	FirstAdmission    bool      `json:"f"`
+	ConnectionOpened  bool      `json:"o"`
+	RevokedSessionIDs []string  `json:"-"`
 
 	// Revocation and suspension facts describe this commit and have no effect on replay.
 	RevokedFencedAttempts []model.SessionFencedAttempt `json:"-"`
@@ -143,7 +142,6 @@ func (s *SQLExamAttemptParticipationStore) Connect(
 	aggregate.ConnectionOpened = result.Value.ConnectionOpened && !result.Replayed
 	if !result.Replayed {
 		aggregate.RevokedSessionIDs = typedIDs[model.SessionID](result.Value.RevokedSessionIDs)
-		aggregate.RevokedAccessTokenDigests = append([]string(nil), result.Value.RevokedTokenHashes...)
 		aggregate.RevokedFencedAttempts = result.Value.RevokedFencedAttempts
 	}
 	return aggregate, nil

@@ -53,12 +53,11 @@ func validateSessionRevocationReason(reason model.SessionRevocationReason) (mode
 	return reason, nil
 }
 
-// SessionRevocationResult is what post-commit cache and realtime invalidation
-// need. Session is nil for a UserLogout no-op, which needs none.
+// SessionRevocationResult is what post-commit realtime invalidation needs.
+// Session is nil for a UserLogout no-op, which needs none.
 type SessionRevocationResult struct {
 	FencedAttempts []model.SessionFencedAttempt
 	Session        *model.Session
-	TokenHashes    []string
 }
 
 // SessionRename renames a user's browser or CLI session. DeviceName must
@@ -95,7 +94,6 @@ func (in SessionRename) ValidateCanonical() error {
 type SessionExpiryEnforcementResult struct {
 	FencedAttempts []model.SessionFencedAttempt
 	Session        *model.Session
-	TokenHashes    []string
 	Expired        bool
 }
 
@@ -131,12 +129,11 @@ func (in *UserSessionsRevocation) ValidatedReason() (model.SessionRevocationReas
 	return validateSessionRevocationReason(in.Reason)
 }
 
-// UserSessionsRevocationResult is what post-commit cache and realtime
-// invalidation need.
+// UserSessionsRevocationResult is what post-commit realtime invalidation
+// needs.
 type UserSessionsRevocationResult struct {
 	FencedAttempts []model.SessionFencedAttempt
 	Sessions       []*model.Session
-	TokenHashes    []string
 }
 
 // SessionStore persists sessions. Active reads, activity updates and expiry
@@ -236,14 +233,13 @@ type SessionCreation struct {
 }
 
 type SessionRotation struct {
-	FencedAttempts      []model.SessionFencedAttempt
-	Session             *model.Session
-	AccessCredential    *model.SessionCredential
-	RefreshCredential   *model.SessionCredential
-	RevokedAccessHashes []string
-	ReplayDetected      bool
-	Expired             bool
-	InactiveUser        bool
+	FencedAttempts    []model.SessionFencedAttempt
+	Session           *model.Session
+	AccessCredential  *model.SessionCredential
+	RefreshCredential *model.SessionCredential
+	ReplayDetected    bool
+	Expired           bool
+	InactiveUser      bool
 }
 
 // SessionCredentialStore resolves bearer credentials and rotates refresh
@@ -304,8 +300,7 @@ type SessionWithdrawal struct {
 	Reason    model.SessionRevocationReason
 }
 
-// SessionWithdrawalResult carries the post-commit cache and realtime invalidations.
+// SessionWithdrawalResult carries the post-commit realtime invalidations.
 type SessionWithdrawalResult struct {
 	FencedAttempts []model.SessionFencedAttempt
-	TokenHashes    []string
 }

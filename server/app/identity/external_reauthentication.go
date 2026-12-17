@@ -127,6 +127,5 @@ func (s *Service) completeExternalReauthentication(
 		)
 	}
 
-	s.invalidator.InvalidateAccessCredentials(ctx, result.AccessTokenHashes)
 	return &model.ExternalAuthenticationCompletion{Session: result.Session, ReturnTo: state.ReturnTo}, nil
 }

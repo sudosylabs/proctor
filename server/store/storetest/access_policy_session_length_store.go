@@ -68,13 +68,9 @@ func TestAccessPolicySessionLengthStore(t *testing.T, ss store.Store, probes ...
 	require.Equal(t, 60, result.Snapshot.Policy.SessionIdleMinutes)
 	require.Equal(t, 120, result.Snapshot.Policy.SessionAbsoluteMinutes)
 	require.Equal(t, []string{"session_absolute_minutes", "session_idle_minutes"}, result.Snapshot.History[0].ChangedFields)
-	require.Len(t, result.SessionDeadlineChanges, 1)
-	require.Equal(t, administrator, result.SessionDeadlineChanges[0].UserID)
-	require.True(t, containsSessionID(result.SessionDeadlineChanges[0].SessionIDs, live.ID))
 	if aged != nil {
 		// A session older than the new absolute length has ended, yet it
 		// still reads back as a valid session.
-		require.True(t, containsSessionID(result.SessionDeadlineChanges[0].SessionIDs, aged.ID))
 		ended, getErr := ss.Session().Get(ctx, aged.ID)
 		require.NoError(t, getErr)
 		require.True(t, ended.IsExpiredAt(model.NowUTC()), "aged Session ended: %#v", ended)
@@ -102,8 +98,7 @@ func TestAccessPolicySessionLengthStore(t *testing.T, ss store.Store, probes ...
 
 	longer := stored.Policy.Settings()
 	longer.SessionIdleMinutes, longer.SessionAbsoluteMinutes = 0, 0
-	result = replaceSessionLengths(t, ctx, ss, bootstrap, stored.Policy.Revision, longer, "lengthen")
-	require.Empty(t, result.SessionDeadlineChanges, "a longer length never extends a running Session")
+	replaceSessionLengths(t, ctx, ss, bootstrap, stored.Policy.Revision, longer, "lengthen")
 	unchanged, err := ss.Session().Get(ctx, live.ID)
 	require.NoError(t, err)
 	require.Equal(t, shortened.ExpiresAt, unchanged.ExpiresAt)

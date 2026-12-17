@@ -80,7 +80,6 @@ func (s *Service) ReauthenticatePassword(
 		return nil, authenticationUnavailable(errors.New("reauthentication returned no Session"))
 	}
 
-	s.security.AuthenticationCacheInvalidated(ctx, principal.UserID, result.AccessTokenHashes)
 	s.resetReauthenticationAttempts(ctx, receipt, proof)
 	return result.Session, nil
 }

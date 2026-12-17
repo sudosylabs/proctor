@@ -15,13 +15,8 @@ import (
 )
 
 type MFAActivationResult struct {
-	Credential        *model.MFACredential
-	Session           *model.Session
-	AccessTokenHashes []string
-}
-
-type MFADisableResult struct {
-	AccessTokenHashes []string
+	Credential *model.MFACredential
+	Session    *model.Session
 }
 
 // MFASecurityNotice is the mail sent with a successful MFA change. It
@@ -106,7 +101,7 @@ type MFAStore interface {
 	// ProveRekey counts live credentials still sealed with a non-primary key,
 	// and with the retiring key.
 	ProveRekey(context.Context, *MFARekeyProofRequest) (*MFARekeyProof, error)
-	Disable(context.Context, *MFADisablement) (*MFADisableResult, error)
+	Disable(context.Context, *MFADisablement) error
 }
 
 // MFASecondFactorConsumption is the input to MFAStore.ConsumeSecondFactor.

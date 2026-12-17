@@ -61,7 +61,7 @@ func TestSessionRevocationPublishesAttemptProjectionInvalidations(t *testing.T) 
 	require.NoError(t, err)
 
 	service.SessionsRevoked(
-		context.Background(), candidateID, []model.SessionID{sessionID}, nil, fenced,
+		context.Background(), candidateID, []model.SessionID{sessionID}, fenced,
 	)
 	require.Equal(t, candidateID, attempts.candidateID, "attempt invalidation query = candidate")
 	require.Len(t, attempts.sessionIDs, 1, "attempt invalidation query = candidate")
@@ -88,7 +88,7 @@ func TestSessionRevocationTellsOnlyTheUserTheirSessionsChanged(t *testing.T) {
 	userID := model.NewUserID()
 	service, publisher := newTestSecurityChanges(t, &sessionAttemptTargetsFake{})
 
-	service.SessionsRevoked(context.Background(), userID, []model.SessionID{model.NewSessionID()}, nil)
+	service.SessionsRevoked(context.Background(), userID, []model.SessionID{model.NewSessionID()})
 
 	events := publishedEvents(publisher)
 	require.Len(t, events, 1)
@@ -105,7 +105,7 @@ func TestSessionRevocationOfEveryConnectionPublishesNoSessionsEvent(t *testing.T
 
 	// No Session IDs closes every connection of the User, so none is left
 	// to tell.
-	service.SessionsRevoked(context.Background(), model.NewUserID(), nil, nil)
+	service.SessionsRevoked(context.Background(), model.NewUserID(), nil)
 
 	require.Empty(t, publishedEvents(publisher))
 }

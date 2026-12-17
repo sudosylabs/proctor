@@ -9,7 +9,6 @@ package identity
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -23,23 +22,7 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// cacheLegacyAuthentication represents a positive snapshot left in a shared
-// cache by an earlier process. It must never authorize a current request.
-func cacheLegacyAuthentication(t *testing.T, cache AuthenticationCache, credential *model.SessionCredential,
-	session *model.Session, user *model.User,
-) {
-	t.Helper()
-	value := struct {
-		Credential *model.SessionCredential `json:"credential"`
-		Session    *model.Session           `json:"session"`
-		User       *model.User              `json:"user"`
-	}{Credential: credential, Session: session, User: user}
-	data, err := json.Marshal(value)
-	require.NoError(t, err)
-	require.NoError(t, cache.SetAlways(context.Background(), authenticationCachePrefix+credential.TokenHash, data, time.Hour))
-}
-
-func TestSessionAuthenticationUsesCurrentStoreStateWithWarmCache(t *testing.T) {
+func TestSessionAuthenticationUsesCurrentStoreState(t *testing.T) {
 	t.Parallel()
 
 	for _, clientType := range []model.SessionClientType{model.SessionClientWeb, model.SessionClientCLI} {
@@ -83,7 +66,6 @@ func TestSessionAuthenticationUsesCurrentStoreStateWithWarmCache(t *testing.T) {
 					credential := persistence.accessByHash[hash]
 					session := persistence.sessionByCredential[hash]
 					session.ClientType = clientType
-					cacheLegacyAuthentication(t, cache, credential, session, user)
 					_, err := service.authenticateAccess(context.Background(), rawAccess)
 					require.NoError(t, err)
 
@@ -97,14 +79,11 @@ func TestSessionAuthenticationUsesCurrentStoreStateWithWarmCache(t *testing.T) {
 	}
 }
 
-func TestSessionAuthenticationFailsClosedWhenCredentialStoreUnavailableWithWarmCache(t *testing.T) {
+func TestSessionAuthenticationFailsClosedWhenCredentialStoreUnavailable(t *testing.T) {
 	t.Parallel()
 	persistence := newAuthenticationStoreFake()
-	cache := newAuthenticationCacheFake()
-	service := newTestAuthenticationServiceWithCache(t, persistence, cache)
-	user, rawAccess := seedAuthenticatedSession(t, service)
-	hash := model.HashToken(rawAccess)
-	cacheLegacyAuthentication(t, cache, persistence.accessByHash[hash], persistence.sessionByCredential[hash], user)
+	service := newTestAuthenticationServiceWithCache(t, persistence, newAuthenticationCacheFake())
+	_, rawAccess := seedAuthenticatedSession(t, service)
 	service.sessionCredentials = unavailableAuthenticationCredentialStore{SessionCredentialStore: persistence.SessionCredential()}
 	principal, err := service.authenticateAccess(context.Background(), rawAccess)
 	require.Nil(t, principal, "authentication with unavailable Store = %#v, %v", principal, err)
@@ -127,16 +106,12 @@ func TestSessionRevocationRejectsAfterLocalCacheDeleteFailure(t *testing.T) {
 	service := newTestAuthenticationServiceWithCache(t, persistence, cache)
 	effects := newInvalidatingPublisher(t, cache)
 	service.publisher, service.security = effects, effects
-	user, rawAccess := seedAuthenticatedSession(t, service)
-	hash := model.HashToken(rawAccess)
-	cacheLegacyAuthentication(t, cache, persistence.accessByHash[hash], persistence.sessionByCredential[hash], user)
+	_, rawAccess := seedAuthenticatedSession(t, service)
 	principal, err := service.authenticateAccess(context.Background(), rawAccess)
 	require.NoError(t, err)
 	cache.fail = true
 	require.NoError(t, service.Logout(context.Background(), invocation.New(*principal, model.RequestMetadata{})))
 	require.NotEqual(t, 0, cache.failures, "logout did not attempt local cache invalidation")
-	_, err = cache.Get(context.Background(), authenticationCachePrefix+hash)
-	require.NoError(t, err)
 	principal, err = service.authenticateAccess(context.Background(), rawAccess)
 	require.Nil(t, principal, "authentication after committed logout = %#v, %v", principal, err)
 	require.True(t, apperror.Is(err, "authentication.token_invalid"), "authentication after committed logout = %#v, %v", principal, err)
@@ -144,21 +119,15 @@ func TestSessionRevocationRejectsAfterLocalCacheDeleteFailure(t *testing.T) {
 
 // newInvalidatingPublisher returns a recording Publisher that also applies a
 // revocation to the local cache the way the realtime delivery does on this
-// node: it deletes the cached access credentials and Session activity through
-// the CacheInvalidator.
+// node: it deletes the Session activity through the CacheInvalidator.
 func newInvalidatingPublisher(t *testing.T, cache AuthenticationCache) *realtimetest.Publisher {
 	t.Helper()
 	invalidator, err := NewCacheInvalidator(CacheInvalidatorDependencies{Cache: cache, Diagnostics: newDiscardLogger(t)})
 	require.NoError(t, err)
 	return &realtimetest.Publisher{Observe: func(call realtimetest.Call) {
 		ctx := context.Background()
-		switch call.Method {
-		case realtimetest.AuthenticationCacheInvalidated:
-			invalidator.InvalidateAccessCredentials(ctx, call.AccessTokenHashes)
-		case realtimetest.SessionsRevoked:
-			invalidator.InvalidateAccessCredentials(ctx, call.AccessTokenHashes)
+		if call.Method == realtimetest.SessionsRevoked {
 			invalidator.InvalidateSessionActivity(ctx, call.SessionIDs)
-		default:
 		}
 	}}
 }

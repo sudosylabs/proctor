@@ -204,7 +204,7 @@ func testSelfSessionRevocationsWithAudit(t *testing.T, ss store.Store) {
 					if revokeErr != nil {
 						return nil, false, revokeErr
 					}
-					value := &store.SessionRevocationResult{TokenHashes: result.TokenHashes}
+					value := &store.SessionRevocationResult{}
 					if len(result.Sessions) > 0 {
 						value.Session = result.Sessions[0]
 					}
@@ -228,7 +228,6 @@ func testSelfSessionRevocationsWithAudit(t *testing.T, ss store.Store) {
 			require.False(t, noop, "self revocation = %#v, no-op", result)
 			require.NotNil(t, result.Session, "self revocation = %#v, no-op", result)
 			require.True(t, at.Equal(result.Session.RevokedAt.Time), "self revocation = %#v, no-op", result)
-			require.Len(t, result.TokenHashes, 2, "self revocation = %#v, no-op", result)
 			audit, sessionErr := ss.Audit().Get(ctx, attempt.ID)
 			require.NoError(t, sessionErr)
 			require.Equal(t, model.AuditStatusSuccess, audit.Status)
@@ -246,7 +245,6 @@ func testSelfSessionRevocationsWithAudit(t *testing.T, ss store.Store) {
 			require.NoError(t, sessionErr)
 			require.True(t, noop, "repeated self revocation = %#v, no-op", repeat)
 			require.Nil(t, repeat.Session, "repeated self revocation = %#v, no-op", repeat)
-			require.Empty(t, repeat.TokenHashes, "repeated self revocation = %#v, no-op", repeat)
 			repeatAudit, sessionErr := ss.Audit().Get(ctx, repeatAttempt.ID)
 			require.NoError(t, sessionErr)
 			require.Equal(t, model.AuditStatusSuccess, repeatAudit.Status)
@@ -314,7 +312,6 @@ func testSessionEnforceExpiry(t *testing.T, ss store.Store) {
 	require.NotNil(t, beforeExpiry.Session)
 	require.Equal(t, active.ID, beforeExpiry.Session.ID)
 	require.False(t, beforeExpiry.Session.RevokedAt.Valid)
-	require.Empty(t, beforeExpiry.TokenHashes)
 
 	for _, expiry := range []string{"idle", "absolute"} {
 		t.Run(expiry, func(t *testing.T) {
@@ -334,7 +331,6 @@ func testSessionEnforceExpiry(t *testing.T, ss store.Store) {
 			}
 			at = result.Session.RevokedAt.Time
 			require.Equal(t, model.SessionRevocationExpired, result.Session.RevocationReason)
-			require.Len(t, result.TokenHashes, 2)
 			for _, token := range []struct {
 				raw  string
 				kind model.SessionCredentialKind
@@ -454,7 +450,6 @@ func testSessionRevoke(t *testing.T, ss store.Store) {
 	require.False(t, unrevoked.RevokedAt.Valid)
 	withdrawn, err := ss.Session().Withdraw(ctx, &store.SessionWithdrawal{ID: session.ID, UserID: user.ID, RevokedAt: at, Reason: model.SessionRevocationInactiveUser})
 	require.NoError(t, err)
-	require.Len(t, withdrawn.TokenHashes, 2)
 	require.Empty(t, withdrawn.FencedAttempts)
 	credential, got, err := ss.SessionCredential().GetSessionByTokenHash(
 		ctx,
@@ -504,7 +499,6 @@ func testSessionRevokeWithAudit(t *testing.T, ss store.Store) {
 	result, err := ss.Session().Revoke(ctx, command)
 	require.NoError(t, err)
 	require.True(t, at.Equal(result.Session.RevokedAt.Time))
-	require.Len(t, result.TokenHashes, 2)
 	delivery, getErr := ss.Mail().GetDelivery(ctx, command.Delivery.ID)
 	require.NoError(t, getErr, "administrative revoke notice = %#v", delivery)
 	require.Equal(t, model.MailTemplateIdentitySessionsRevokedByAdmin, delivery.TemplateKey, "administrative revoke notice = %#v", delivery)
@@ -522,19 +516,28 @@ func testSessionRevokeWithAudit(t *testing.T, ss store.Store) {
 func testSessionRevokeAllForUser(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	user := saveUser(t, ctx, ss)
-	first, _, _ := saveSession(t, ctx, ss, user.ID.String(), 10)
-	second, _, _ := saveSession(t, ctx, ss, user.ID.String(), 10)
+	first, _, firstRaw := saveSession(t, ctx, ss, user.ID.String(), 10)
+	second, _, secondRaw := saveSession(t, ctx, ss, user.ID.String(), 10)
 	other := saveUser(t, ctx, ss)
 	otherSession, _, _ := saveSession(t, ctx, ss, other.ID.String(), 10)
 	at := DatabaseNow(t, ss).Add(100 * time.Millisecond)
 	revocation, err := RevokeAllUserSessions(ctx, ss, user.ID, at)
 	require.NoError(t, err)
-	require.Len(t, revocation.TokenHashes, 4)
 	require.Len(t, revocation.Sessions, 2)
 	for _, id := range []string{first.ID.String(), second.ID.String()} {
 		got, getErr := ss.Session().Get(ctx, model.SessionID(id))
 		require.NoError(t, getErr)
 		require.True(t, at.Equal(got.RevokedAt.Time), "session %s not revoked: %#v", id, got)
+	}
+	for _, raw := range []rawSessionCredentials{firstRaw, secondRaw} {
+		for _, token := range []struct {
+			raw  string
+			kind model.SessionCredentialKind
+		}{{raw.access, model.SessionCredentialAccess}, {raw.refresh, model.SessionCredentialRefresh}} {
+			credential, _, getErr := ss.SessionCredential().GetSessionByTokenHash(ctx, model.HashToken(token.raw), token.kind)
+			require.NoError(t, getErr)
+			require.True(t, at.Equal(credential.RevokedAt.Time), "%s credential stayed live", token.kind)
+		}
 	}
 	gotOther, err := ss.Session().Get(ctx, otherSession.ID)
 	require.NoError(t, err)
@@ -572,7 +575,11 @@ func testSessionRevokeAllForUserWithAudit(t *testing.T, ss store.Store) {
 	result, err := ss.Session().RevokeAllForUser(ctx, command)
 	require.NoError(t, err)
 	require.Len(t, result.Sessions, 2)
-	require.Len(t, result.TokenHashes, 4)
+	revokedCredential, _, err := ss.SessionCredential().GetSessionByTokenHash(
+		ctx, model.HashToken(firstRaw.access), model.SessionCredentialAccess,
+	)
+	require.NoError(t, err)
+	require.True(t, at.Equal(revokedCredential.RevokedAt.Time), "revoke-all left a credential live")
 	delivery, getErr := ss.Mail().GetDelivery(ctx, command.Delivery.ID)
 	require.NoError(t, getErr, "administrative revoke-all notice = %#v", delivery)
 	require.Equal(t, model.MailTemplateIdentitySessionsRevokedByAdmin, delivery.TemplateKey, "administrative revoke-all notice = %#v", delivery)
@@ -631,7 +638,6 @@ func testSessionRevokeOtherSessionsKeepsCurrent(t *testing.T, ss store.Store) {
 	require.Len(t, result.Sessions, 1)
 	require.Equal(t, other.ID, result.Sessions[0].ID)
 	require.Equal(t, model.SessionRevocationUserOtherSessions, result.Sessions[0].RevocationReason)
-	require.Len(t, result.TokenHashes, 2)
 	_, keptSession, err := ss.SessionCredential().GetSessionByTokenHash(ctx, model.HashToken(keptRaw.access), model.SessionCredentialAccess)
 	require.NoError(t, err)
 	require.False(t, keptSession.RevokedAt.Valid, "kept Session was revoked")
@@ -718,7 +724,9 @@ func testSessionRefreshRetryGrace(t *testing.T, ss store.Store) {
 		require.False(t, retry.ReplayDetected, "a retry within the grace is not reuse")
 		require.Equal(t, rotation.RefreshCredential.ID, retry.RefreshCredential.ParentID, "the retry rotates the unreceived replacement")
 		require.Equal(t, rotation.RefreshCredential.FamilyID, retry.RefreshCredential.FamilyID)
-		require.Contains(t, retry.RevokedAccessHashes, rotation.AccessCredential.TokenHash, "the unreceived access token is revoked")
+		unreceivedAccess, _, err := ss.SessionCredential().GetSessionByTokenHash(ctx, rotation.AccessCredential.TokenHash, model.SessionCredentialAccess)
+		require.NoError(t, err)
+		require.True(t, unreceivedAccess.RevokedAt.Valid, "the unreceived access token is revoked")
 		replaced, _, err := ss.SessionCredential().GetSessionByTokenHash(ctx, unreceived, model.SessionCredentialRefresh)
 		require.NoError(t, err)
 		require.Equal(t, retry.RefreshCredential.ID, replaced.ReplacedByID)
@@ -814,7 +822,6 @@ func testSessionRotateAndDetectReplay(t *testing.T, ss store.Store) {
 	require.True(t, rotated.LastActivityAt.Equal(rotatedUser.LastActivityAt.Time), "rotation advances the User's last activity with the Session's")
 	require.Equal(t, model.SessionCredentialAccess, rotation.AccessCredential.Kind)
 	require.False(t, rotation.RefreshCredential.ParentID.IsZero())
-	require.Len(t, rotation.RevokedAccessHashes, 1)
 	oldAccess, _, err := ss.SessionCredential().GetSessionByTokenHash(
 		ctx,
 		model.HashToken(raw.access),
@@ -867,7 +874,9 @@ func testSessionRotateEnforcesSessionExpiry(t *testing.T, ss store.Store) {
 	require.Equal(t, model.SessionRevocationExpired, rotation.Session.RevocationReason)
 	require.Nil(t, rotation.AccessCredential)
 	require.Nil(t, rotation.RefreshCredential)
-	require.Len(t, rotation.RevokedAccessHashes, 2)
+	access, _, err := ss.SessionCredential().GetSessionByTokenHash(ctx, model.HashToken(raw.access), model.SessionCredentialAccess)
+	require.NoError(t, err)
+	require.True(t, access.RevokedAt.Valid, "expiry at rotation left the access credential live")
 }
 
 func testSessionConcurrentRefreshReplay(t *testing.T, ss store.Store) {

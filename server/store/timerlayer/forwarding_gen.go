@@ -4713,8 +4713,8 @@ func (s *timedMFAStore) ProveRekey(arg0 context.Context, arg1 *store.MFARekeyPro
 	})
 }
 
-func (s *timedMFAStore) Disable(arg0 context.Context, arg1 *store.MFADisablement) (*store.MFADisableResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateMFA, methodDisable), func(callCtx context.Context) (*store.MFADisableResult, error) {
+func (s *timedMFAStore) Disable(arg0 context.Context, arg1 *store.MFADisablement) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateMFA, methodDisable), func(callCtx context.Context) error {
 		return s.next.Disable(callCtx, arg1)
 	})
 }

@@ -332,7 +332,6 @@ func validateApplicationDependencies(deps Dependencies) error {
 type sharedMechanics struct {
 	hasher      *identity.PasswordHasher
 	attempts    *identity.AttemptAccounting
-	invalidator *identity.CacheInvalidator
 	realtime    *realtime.Service
 	examChanges *examnotify.Changes
 	security    *identity.SecurityChanges
@@ -410,10 +409,9 @@ func newSharedMechanics(deps Dependencies) (sharedMechanics, error) {
 	}
 
 	return sharedMechanics{
-		hasher:      hasher,
-		attempts:    attempts,
-		invalidator: invalidator,
-		realtime:    publication, examChanges: examChanges, security: securityChanges,
+		hasher:   hasher,
+		attempts: attempts,
+		realtime: publication, examChanges: examChanges, security: securityChanges,
 		audit:      audit,
 		mail:       composer,
 		mailHealth: mail.NewHealth(deps.MailDeliverySender.Enabled()),
@@ -534,7 +532,6 @@ func newIdentity(
 		Mail:                      shared.mail,
 		Hasher:                    shared.hasher,
 		Attempts:                  shared.attempts,
-		Invalidator:               shared.invalidator,
 		Invitations:               invitations,
 		Operational:               deps.OperationalRecorder,
 		MFASecretSealer:           deps.MFASecretSealer,

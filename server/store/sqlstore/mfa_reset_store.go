@@ -182,7 +182,7 @@ func resetMFAUserAccess(ctx context.Context, tx *sqlxTxWrapper, userID model.Use
 		return nil, execErr
 	}
 
-	rows, hashes, fenced, err := revokeAllUserSessionsAt(ctx, tx, userID.String(), at, model.SessionRevocationMFAReset)
+	rows, fenced, err := revokeAllUserSessionsAt(ctx, tx, userID.String(), at, model.SessionRevocationMFAReset)
 	if err != nil {
 		return nil, err
 	}
@@ -305,5 +305,5 @@ func resetMFAUserAccess(ctx context.Context, tx *sqlxTxWrapper, userID model.Use
 		return nil, err
 	}
 
-	return &store.MFAResetResult{Recovery: recovery, Sessions: sessions, AccessTokenHashes: hashes, FencedAttempts: fenced}, nil
+	return &store.MFAResetResult{Recovery: recovery, Sessions: sessions, FencedAttempts: fenced}, nil
 }

@@ -16,18 +16,13 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-// Only deletes use this prefix: they keep the peer invalidation contract and
-// clear snapshots an older process left. Nothing reads or writes entries here.
-const authenticationCachePrefix = "authentication/access/"
-
 // CacheInvalidatorDependencies configures NewCacheInvalidator; Cache is required.
 type CacheInvalidatorDependencies struct {
 	Cache       AuthenticationCache
 	Diagnostics *logging.Logger
 }
 
-// CacheInvalidator deletes cached access credentials and session activity; it
-// never writes a positive entry.
+// CacheInvalidator deletes the debounced activity of revoked sessions.
 type CacheInvalidator struct {
 	deps CacheInvalidatorDependencies
 }
@@ -43,24 +38,8 @@ func NewCacheInvalidator(deps CacheInvalidatorDependencies) (*CacheInvalidator, 
 	return &CacheInvalidator{deps: deps}, nil
 }
 
-// InvalidateAccessCredentials deletes the cached entries of the access
-// credentials whose hashes are given; a failed delete is reported, not returned.
-func (i *CacheInvalidator) InvalidateAccessCredentials(
-	ctx context.Context,
-	hashes []string,
-) {
-	for _, hash := range hashes {
-		if err := i.deps.Cache.Delete(ctx, authenticationCachePrefix+hash); err != nil {
-			i.deps.Diagnostics.WarnContext(
-				ctx,
-				"authentication cache delete failed",
-				logging.Err(errors.New("cache operation failed")),
-			)
-		}
-	}
-}
-
-// InvalidateSessionActivity deletes the debounced activity of each session.
+// InvalidateSessionActivity deletes the debounced activity of each session; a
+// failed delete is reported, not returned.
 func (i *CacheInvalidator) InvalidateSessionActivity(
 	ctx context.Context,
 	sessionIDs []model.SessionID,
@@ -78,22 +57,13 @@ func (i *CacheInvalidator) InvalidateSessionActivity(
 
 var _ realtime.AuthenticationInvalidator = (*CacheInvalidator)(nil)
 
-func (s *Service) authenticationCacheInvalidated(
-	ctx context.Context,
-	userID string,
-	hashes []string,
-) {
-	s.security.AuthenticationCacheInvalidated(ctx, model.UserID(userID), hashes)
-}
-
 func (s *Service) sessionsRevoked(
 	ctx context.Context,
 	userID model.UserID,
 	sessionIDs []model.SessionID,
-	hashes []string,
 	fenced ...model.SessionFencedAttempt,
 ) {
-	s.security.SessionsRevoked(ctx, userID, sessionIDs, hashes, fenced...)
+	s.security.SessionsRevoked(ctx, userID, sessionIDs, fenced...)
 }
 
 // DesktopSetupObserver receives a post-commit view hint.

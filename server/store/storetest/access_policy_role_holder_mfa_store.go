@@ -48,7 +48,7 @@ func TestAccessPolicyRoleHolderMFAStore(t *testing.T, ss store.Store) {
 		require.False(t, covered, "the initial policy covers nobody")
 	}
 
-	adminSingleFactor, _, _ := saveSession(t, ctx, ss, administrator.String(), 10)
+	adminSingleFactor, _, adminSingleFactorRaw := saveSession(t, ctx, ss, administrator.String(), 10)
 	adminMultiFactorCandidate, adminMultiFactorCredentials, _ := newSession(administrator.String())
 	adminMultiFactorCandidate.AuthenticationStrength = model.AuthenticationMultiFactor
 	adminMultiFactorCandidate.MFACompletedAt = model.OptionalTimeFrom(adminMultiFactorCandidate.AuthenticatedAt)
@@ -95,7 +95,9 @@ func TestAccessPolicyRoleHolderMFAStore(t *testing.T, ss store.Store) {
 	require.Len(t, result.SessionRevocations, 1)
 	require.Equal(t, administrator, result.SessionRevocations[0].UserID)
 	require.Equal(t, []model.SessionID{adminSingleFactor.ID}, result.SessionRevocations[0].SessionIDs)
-	require.Len(t, result.SessionRevocations[0].AccessTokenHashes, 1)
+	revokedAccess, _, err := ss.SessionCredential().GetSessionByTokenHash(ctx, model.HashToken(adminSingleFactorRaw.access), model.SessionCredentialAccess)
+	require.NoError(t, err)
+	require.True(t, revokedAccess.RevokedAt.Valid, "role holder MFA revocation left the access credential live")
 	revoked, err := ss.Session().Get(ctx, adminSingleFactor.ID)
 	require.NoError(t, err)
 	require.True(t, revoked.RevokedAt.Valid)

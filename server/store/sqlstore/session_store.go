@@ -519,7 +519,7 @@ func (s SQLSessionStore) UpdateActivity(ctx context.Context, input *store.Sessio
 }
 
 // Withdraw revokes one session of the user for a system withdrawal reason and
-// returns the revoked credential hashes and suspended attempts for notification.
+// returns the attempts it suspended for notification.
 func (s SQLSessionStore) Withdraw(ctx context.Context, input *store.SessionWithdrawal) (*store.SessionWithdrawalResult, error) {
 	id := input.ID
 	userID := input.UserID
@@ -534,16 +534,16 @@ func (s SQLSessionStore) Withdraw(ctx context.Context, input *store.SessionWithd
 		if err := lockUserSessions(ctx, tx, userID.String()); err != nil {
 			return nil, err
 		}
-		hashes, fenced, err := revokeOneUserSessionAt(ctx, tx, id.String(), userID.String(), model.TimeUTC(revokedAt), reason)
+		fenced, err := revokeOneUserSessionAt(ctx, tx, id.String(), userID.String(), model.TimeUTC(revokedAt), reason)
 		if err != nil {
 			return nil, err
 		}
-		return &store.SessionWithdrawalResult{TokenHashes: hashes, FencedAttempts: fenced}, nil
+		return &store.SessionWithdrawalResult{FencedAttempts: fenced}, nil
 	})
 }
 
-// EnforceExpiry checks the locked Session against the database clock and returns
-// the revoked credential hashes when either deadline has passed.
+// EnforceExpiry checks the locked Session against the database clock and
+// revokes it when either deadline has passed.
 func (s SQLSessionStore) EnforceExpiry(
 	ctx context.Context,
 	input *store.SessionExpiryEnforcement,
@@ -594,7 +594,7 @@ func (s SQLSessionStore) EnforceExpiry(
 			return &store.SessionExpiryEnforcementResult{Session: session}, nil
 		}
 
-		hashes, fenced, err := revokeOneUserSessionAt(
+		fenced, err := revokeOneUserSessionAt(
 			ctx, tx, id.String(), userID.String(), at, model.SessionRevocationExpired,
 		)
 		if err != nil {
@@ -609,17 +609,16 @@ func (s SQLSessionStore) EnforceExpiry(
 		session.RevocationReason = model.SessionRevocationExpired
 		return &store.SessionExpiryEnforcementResult{
 			Session:        session,
-			TokenHashes:    hashes,
 			FencedAttempts: fenced,
 			Expired:        true,
 		}, nil
 	})
 }
 
-// Revoke revokes the user's session in an audited transaction and returns it
-// with its revoked credential hashes. Revocation by someone other than the user
-// also enqueues the security notice mail; logging out of an already-revoked
-// session is an audited no-op with an empty result.
+// Revoke revokes the user's session in an audited transaction and returns it.
+// Revocation by someone other than the user also enqueues the security notice
+// mail; logging out of an already-revoked session is an audited no-op with an
+// empty result.
 func (s SQLSessionStore) Revoke(
 	ctx context.Context,
 	input *store.SessionRevocation,
@@ -722,7 +721,7 @@ func (s SQLSessionStore) Revoke(
 			return nil, translateError("session", input.SessionID.String(), err)
 		}
 
-		hashes, fenced, err := revokeOneUserSessionAt(
+		fenced, err := revokeOneUserSessionAt(
 			ctx, tx, input.SessionID.String(), input.UserID.String(), model.TimeUTC(input.RevokedAt), reason,
 		)
 		if err != nil {
@@ -762,7 +761,7 @@ func (s SQLSessionStore) Revoke(
 			return nil, fmt.Errorf("complete session revocation audit: %w", err)
 		}
 
-		return &store.SessionRevocationResult{Session: session, TokenHashes: hashes, FencedAttempts: fenced}, nil
+		return &store.SessionRevocationResult{Session: session, FencedAttempts: fenced}, nil
 	})
 }
 
@@ -869,7 +868,7 @@ func revokeUserSessions(
 		}
 	}
 
-	rows, hashes, fenced, err := revokeUserSessionsExceptAt(
+	rows, fenced, err := revokeUserSessionsExceptAt(
 		ctx, tx, input.UserID.String(), input.KeepSessionID, input.RevokedAt, plan.reason,
 	)
 	if err != nil {
@@ -918,7 +917,7 @@ func revokeUserSessions(
 	}
 
 	return &userSessionsMutationResult{
-		Value: &store.UserSessionsRevocationResult{Sessions: sessions, TokenHashes: hashes, FencedAttempts: fenced},
+		Value: &store.UserSessionsRevocationResult{Sessions: sessions, FencedAttempts: fenced},
 		NoOp:  len(sessions) == 0,
 	}, nil
 }
@@ -949,7 +948,7 @@ func (s SQLSessionStore) revokeAllForUserIdempotently(
 				}
 
 				return &userSessionsMutationResult{
-					Value:  &store.UserSessionsRevocationResult{Sessions: []*model.Session{}, TokenHashes: []string{}},
+					Value:  &store.UserSessionsRevocationResult{Sessions: []*model.Session{}},
 					NoOp:   outcome.NoOp,
 					UserID: outcome.UserID,
 				}, nil
@@ -992,7 +991,7 @@ func revokeOneUserSessionAt(
 	userID string,
 	at time.Time,
 	reason model.SessionRevocationReason,
-) ([]string, []model.SessionFencedAttempt, error) {
+) ([]model.SessionFencedAttempt, error) {
 	at = model.TimeUTC(at)
 	var matchedSessionID string
 	if err := tx.Get(
@@ -1006,20 +1005,15 @@ func revokeOneUserSessionAt(
 		id,
 		userID,
 	); err != nil {
-		return nil, nil, translateError("session", id, err)
-	}
-
-	hashes, err := selectActiveTokenHashes(ctx, tx, id)
-	if err != nil {
-		return nil, nil, err
+		return nil, translateError("session", id, err)
 	}
 
 	revoked, fenced, err := revokeSessionsFencingAttempts(ctx, tx, reason, at, "id = ? AND user_id = ? AND archived_at IS NULL", id, userID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if len(revoked) != 1 {
-		return nil, nil, store.NewErrNotFound("session", id)
+		return nil, store.NewErrNotFound("session", id)
 	}
 
 	if _, err := tx.Exec(
@@ -1032,10 +1026,10 @@ func revokeOneUserSessionAt(
 		at,
 		id,
 	); err != nil {
-		return nil, nil, fmt.Errorf("revoke session credentials: %w", err)
+		return nil, fmt.Errorf("revoke session credentials: %w", err)
 	}
 
-	return hashes, fenced, nil
+	return fenced, nil
 }
 
 func revokeAllUserSessions(
@@ -1044,7 +1038,7 @@ func revokeAllUserSessions(
 	userID string,
 	revokedAt time.Time,
 	reason model.SessionRevocationReason,
-) ([]sessionRow, []string, []model.SessionFencedAttempt, error) {
+) ([]sessionRow, []model.SessionFencedAttempt, error) {
 	return revokeAllUserSessionsAt(ctx, executor, userID, model.TimeUTC(revokedAt), reason)
 }
 
@@ -1054,7 +1048,7 @@ func revokeAllUserSessionsAt(
 	userID string,
 	at time.Time,
 	reason model.SessionRevocationReason,
-) ([]sessionRow, []string, []model.SessionFencedAttempt, error) {
+) ([]sessionRow, []model.SessionFencedAttempt, error) {
 	return revokeUserSessionsExceptAt(ctx, executor, userID, "", at, reason)
 }
 
@@ -1067,7 +1061,7 @@ func revokeUserSessionsExceptAt(
 	keep model.SessionID,
 	at time.Time,
 	reason model.SessionRevocationReason,
-) ([]sessionRow, []string, []model.SessionFencedAttempt, error) {
+) ([]sessionRow, []model.SessionFencedAttempt, error) {
 	at = model.TimeUTC(at)
 	kept := keep.String()
 	rows := []sessionRow{}
@@ -1092,29 +1086,7 @@ func revokeUserSessionsExceptAt(
 		kept,
 		kept,
 	); err != nil {
-		return nil, nil, nil, fmt.Errorf("select user sessions: %w", err)
-	}
-
-	hashes := []string{}
-	if err := executor.Select(
-		ctx,
-		&hashes,
-		`
-		SELECT credential.token_hash
-		  FROM session_credentials credential
-		  JOIN sessions session ON session.id = credential.session_id
-		 WHERE session.user_id = ?
-		   AND session.archived_at IS NULL
-		   AND session.revoked_at IS NULL
-		   AND credential.archived_at IS NULL
-		   AND credential.revoked_at IS NULL
-		   AND (? = '' OR session.id <> ?)
-		 FOR UPDATE OF credential`,
-		userID,
-		kept,
-		kept,
-	); err != nil {
-		return nil, nil, nil, fmt.Errorf("select user session credentials: %w", err)
+		return nil, nil, fmt.Errorf("select user sessions: %w", err)
 	}
 
 	if _, err := executor.Exec(
@@ -1136,15 +1108,15 @@ func revokeUserSessionsExceptAt(
 		kept,
 		kept,
 	); err != nil {
-		return nil, nil, nil, fmt.Errorf("revoke user session credentials: %w", err)
+		return nil, nil, fmt.Errorf("revoke user session credentials: %w", err)
 	}
 
 	_, fenced, err := revokeSessionsFencingAttempts(ctx, executor, reason, at,
 		"user_id = ? AND archived_at IS NULL AND (? = '' OR id <> ?)", userID, kept, kept)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
-	return rows, hashes, fenced, nil
+	return rows, fenced, nil
 }
 
 func revokedSessionModels(
@@ -1215,27 +1187,6 @@ func lockUserSessions(
 		return fmt.Errorf("lock user sessions: %w", err)
 	}
 	return nil
-}
-
-func selectActiveTokenHashes(
-	ctx context.Context,
-	executor sqlxExecutor,
-	sessionID string,
-) ([]string, error) {
-	hashes := []string{}
-	if err := executor.Select(
-		ctx,
-		&hashes,
-		`
-		SELECT token_hash
-		  FROM session_credentials
-		 WHERE session_id = ? AND archived_at IS NULL AND revoked_at IS NULL
-		 FOR UPDATE`,
-		sessionID,
-	); err != nil {
-		return nil, fmt.Errorf("select session credential hashes: %w", err)
-	}
-	return hashes, nil
 }
 
 func newSessionRow(session *model.Session) sessionRow {

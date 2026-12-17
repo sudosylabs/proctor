@@ -90,7 +90,7 @@ func (s *Service) RevokeDesktopRegistration(
 
 	if !result.AlreadyRevoked && len(result.Sessions) > 0 {
 		s.security.SessionsRevoked(
-			ctx, principal.UserID, sessionIDs(result.Sessions), result.TokenHashes,
+			ctx, principal.UserID, sessionIDs(result.Sessions),
 			result.FencedAttempts...,
 		)
 	}

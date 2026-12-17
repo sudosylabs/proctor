@@ -22,11 +22,10 @@ type Method string
 
 // The Publisher methods a Call can record.
 const (
-	Publish                        Method = "Publish"
-	Unbind                         Method = "Unbind"
-	SessionsRevoked                Method = "SessionsRevoked"
-	AuthenticationCacheInvalidated Method = "AuthenticationCacheInvalidated"
-	InvalidateAuthorization        Method = "InvalidateAuthorization"
+	Publish                 Method = "Publish"
+	Unbind                  Method = "Unbind"
+	SessionsRevoked         Method = "SessionsRevoked"
+	InvalidateAuthorization Method = "InvalidateAuthorization"
 
 	Report Method = "Report"
 )
@@ -34,16 +33,15 @@ const (
 // Call is one recorded Publisher call. Fields of other methods stay zero, so
 // a test states a whole expected call with a short literal.
 type Call struct {
-	Method            Method
-	Event             realtime.Event
-	BindingKey        string
-	BindingID         string
-	UserID            model.UserID
-	SessionIDs        []model.SessionID
-	AccessTokenHashes []string
-	FencedAttempts    []model.SessionFencedAttempt
-	Operation         string
-	Err               error
+	Method         Method
+	Event          realtime.Event
+	BindingKey     string
+	BindingID      string
+	UserID         model.UserID
+	SessionIDs     []model.SessionID
+	FencedAttempts []model.SessionFencedAttempt
+	Operation      string
+	Err            error
 }
 
 // Publisher is a realtime.Publisher that records every call in order and
@@ -98,20 +96,14 @@ func (p *Publisher) Unbind(_ context.Context, key, id string) error {
 	return p.record(Call{Method: Unbind, BindingKey: key, BindingID: id})
 }
 
-// SessionsRevoked records the user, sessions, token hashes and fenced attempts.
+// SessionsRevoked records the user, sessions and fenced attempts.
 func (p *Publisher) SessionsRevoked(
 	_ context.Context,
 	userID model.UserID,
 	sessionIDs []model.SessionID,
-	accessTokenHashes []string,
 	fenced ...model.SessionFencedAttempt,
 ) {
-	_ = p.record(Call{Method: SessionsRevoked, UserID: userID, SessionIDs: sessionIDs, AccessTokenHashes: accessTokenHashes, FencedAttempts: fenced})
-}
-
-// AuthenticationCacheInvalidated records the user and access token hashes.
-func (p *Publisher) AuthenticationCacheInvalidated(_ context.Context, userID model.UserID, accessTokenHashes []string) {
-	_ = p.record(Call{Method: AuthenticationCacheInvalidated, UserID: userID, AccessTokenHashes: accessTokenHashes})
+	_ = p.record(Call{Method: SessionsRevoked, UserID: userID, SessionIDs: sessionIDs, FencedAttempts: fenced})
 }
 
 // InvalidateAuthorization records the user.

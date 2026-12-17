@@ -620,7 +620,6 @@ func testPasswordResetRevokesSessionsAndAudits(t *testing.T, ss store.Store) {
 	require.True(t, result.Token.ConsumedAt.Valid)
 	require.True(t, result.PasswordCredential.PasswordChangedAt.Equal(transitionAt))
 	require.Len(t, result.RevokedSessions, 1)
-	require.Len(t, result.RevokedAccessHashes, 2)
 	require.True(t, result.RevokedSessions[0].RevokedAt.Time.Equal(transitionAt))
 	resetDelivery := findUserTokenDelivery(t, ctx, ss, token.ID, model.MailTemplateIdentityPasswordReset)
 	suppressed, err := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: resetDelivery.ID, ExpectedRevision: resetDelivery.Revision, At: transitionAt.Add(time.Millisecond)})

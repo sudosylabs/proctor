@@ -291,7 +291,6 @@ func (s *Service) withdrawUndisclosedDesktopSession(
 		revokeCtx,
 		result.Session.UserID,
 		[]model.SessionID{result.Session.ID},
-		withdrawn.TokenHashes,
 		withdrawn.FencedAttempts...,
 	)
 	if auditErr != nil {

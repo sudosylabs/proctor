@@ -222,8 +222,8 @@ func (s SQLMFAStore) SavePending(ctx context.Context, input *store.MFAPendingEnr
 
 // Challenge verifies and consumes exactly one TOTP time step or recovery code
 // of the active MFA credential, upgrades the caller's session to multi-factor,
-// and returns the session with its active access token hashes. VerifiedAt more
-// than a minute from database time is a verification_expired conflict.
+// and returns the session. VerifiedAt more than a minute from database time is
+// a verification_expired conflict.
 func (s SQLMFAStore) Challenge(ctx context.Context, input *store.MFAChallenge) (*store.SessionReauthenticationResult, error) {
 	if input == nil ||
 		!input.CredentialID.IsValid() ||
@@ -267,11 +267,6 @@ func (s SQLMFAStore) Challenge(ctx context.Context, input *store.MFAChallenge) (
 			return nil, err
 		}
 
-		hashes, err := selectActiveAccessTokenHashes(ctx, tx, session.ID.String())
-		if err != nil {
-			return nil, err
-		}
-
 		encoded, err := model.EncodeAuditData(session.Auditable())
 		if err != nil {
 			return nil, err
@@ -280,7 +275,7 @@ func (s SQLMFAStore) Challenge(ctx context.Context, input *store.MFAChallenge) (
 			return nil, err
 		}
 
-		return &store.SessionReauthenticationResult{Session: session, AccessTokenHashes: hashes}, nil
+		return &store.SessionReauthenticationResult{Session: session}, nil
 	})
 }
 

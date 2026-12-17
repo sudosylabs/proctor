@@ -37,7 +37,7 @@ func (s *assistedResetStoreFake) Reset(_ context.Context, input *store.MFAAssist
 		return nil, s.err
 	}
 	s.revoked = &model.Session{ID: model.NewSessionID(), UserID: input.UserID}
-	return &store.MFAResetResult{Recovery: &model.UserMFARecovery{UserID: input.UserID, Generation: 1, ReenrollmentRequired: true}, Sessions: []*model.Session{s.revoked}, AccessTokenHashes: []string{"retired-hash"}}, nil
+	return &store.MFAResetResult{Recovery: &model.UserMFARecovery{UserID: input.UserID, Generation: 1, ReenrollmentRequired: true}, Sessions: []*model.Session{s.revoked}}, nil
 }
 
 func TestMFAAssistedResetRequiresIndependentVerifiedAdministrator(t *testing.T) {
@@ -96,12 +96,12 @@ func TestMFAAssistedResetRequiresIndependentVerifiedAdministrator(t *testing.T) 
 			require.True(t, persistence.input.IdentityVerified, "assisted reset lost its exact actor, target, attestation, notice or post-commit effects")
 			require.Equal(t, model.MailTemplateIdentityMFAReset, persistence.input.Notice.Occurrence.TemplateKey, "assisted reset lost its exact actor, target, attestation, notice or post-commit effects")
 			// Contract: one revocation, for the User whose MFA was reset, of the
-			// Session the reset retired and its access token.
+			// Session the reset retired.
 			userChanged, eventErr := realtime.NewUserChangedEvent(command.UserID)
 			require.NoError(t, eventErr)
 			require.Equal(t, []realtimetest.Call{{
 				Method: realtimetest.SessionsRevoked, UserID: command.UserID,
-				SessionIDs: []model.SessionID{persistence.revoked.ID}, AccessTokenHashes: []string{"retired-hash"},
+				SessionIDs: []model.SessionID{persistence.revoked.ID},
 			}, {Method: realtimetest.Publish, Event: userChanged}}, effects.Calls(), "assisted reset lost its exact actor, target, attestation, notice or post-commit effects")
 			// The reset is audited against the target User, which is its own
 			// subject, with the attestation as its prior state.

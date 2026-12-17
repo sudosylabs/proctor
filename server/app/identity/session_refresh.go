@@ -137,12 +137,10 @@ func (s *Service) RefreshSession(
 			ctx,
 			rotation.Session.UserID,
 			[]model.SessionID{rotation.Session.ID},
-			rotation.RevokedAccessHashes,
 			rotation.FencedAttempts...,
 		)
 		return nil, nil, access.InvalidTokenAppError()
 	}
-	s.authenticationCacheInvalidated(ctx, rotation.Session.UserID.String(), rotation.RevokedAccessHashes)
 
 	return rotation.Session, &model.AuthenticationTokens{
 		TokenType:        tokenTypeForSession(rotation.Session),

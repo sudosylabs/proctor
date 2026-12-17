@@ -322,7 +322,7 @@ func (s *Service) ActivateMFA(
 		return nil, appErr
 	}
 
-	activated, err := s.mfaCredentials.Activate(ctx, &store.MFAActivationMutation{
+	_, err = s.mfaCredentials.Activate(ctx, &store.MFAActivationMutation{
 		Principal:               principal,
 		RecentAuthenticationTTL: s.recentAuthenticationTTL,
 		CredentialID:            credential.ID,
@@ -343,7 +343,6 @@ func (s *Service) ActivateMFA(
 		ctx,
 		principal.UserID,
 		[]model.SessionID{principal.SessionID},
-		activated.AccessTokenHashes,
 	)
 	s.publishUserChanged(ctx, principal.UserID)
 	return &MFAActivation{RecoveryCodes: rawCodes}, nil
@@ -396,7 +395,7 @@ func (s *Service) DisableMFA(
 		return refused
 	}
 
-	result, err := s.mfaCredentials.Disable(ctx, &store.MFADisablement{
+	err = s.mfaCredentials.Disable(ctx, &store.MFADisablement{
 		Principal:               principal,
 		RecentAuthenticationTTL: s.recentAuthenticationTTL,
 		UserID:                  principal.UserID,
@@ -409,9 +408,8 @@ func (s *Service) DisableMFA(
 		return s.failMFAMutation(ctx, auditID, err)
 	}
 
-	s.security.SessionsRevoked(
-		ctx, principal.UserID, nil, result.AccessTokenHashes,
-	)
+	// No session IDs closes every connection of the user.
+	s.security.SessionsRevoked(ctx, principal.UserID, nil)
 	s.publishUserChanged(ctx, principal.UserID)
 	return nil
 }

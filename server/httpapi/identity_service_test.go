@@ -122,8 +122,6 @@ func newIdentityFixture(t *testing.T, options identityOptions) *identityFixture 
 	require.NoError(t, err)
 	attempts, err := identity.NewAttemptAccounting(identity.AttemptAccountingDependencies{Cache: fixture.cache})
 	require.NoError(t, err)
-	invalidator, err := identity.NewCacheInvalidator(identity.CacheInvalidatorDependencies{Cache: fixture.cache, Diagnostics: logger})
-	require.NoError(t, err)
 
 	providers := identityProviders{byID: map[string]identity.ExternalIdentityProvider{}}
 	for _, provider := range options.Providers {
@@ -164,7 +162,6 @@ func newIdentityFixture(t *testing.T, options identityOptions) *identityFixture 
 		Mail:                    composer,
 		Hasher:                  hasher,
 		Attempts:                attempts,
-		Invalidator:             invalidator,
 		Invitations:             invitations,
 		MFASecretSealer:         fixture.mfaSealer,
 		MFARekeyWake:            func() {},

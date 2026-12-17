@@ -142,7 +142,7 @@ func TestAccountDisableCommitsBeforePublishingRevocation(t *testing.T) {
 	updated.DisabledAt = model.OptionalTimeFromMillis(500)
 	updated.Revision++
 	revoked := &model.Session{ID: model.NewSessionID()}
-	persistence := &accountStateStoreFake{events: &events, user: user, result: &store.UserDisabledStateResult{User: &updated, RevokedSessions: []*model.Session{revoked}, RevokedTokenHashes: []string{"hash"}}}
+	persistence := &accountStateStoreFake{events: &events, user: user, result: &store.UserDisabledStateResult{User: &updated, RevokedSessions: []*model.Session{revoked}}}
 	capabilities := deploymentCapabilities(AccessPolicyCapabilitySnapshot{Providers: []AccessPolicyProviderCapability{{
 		Descriptor: model.ExternalAuthenticationProvider{ID: "campus", Type: "oidc"},
 	}}})
@@ -171,13 +171,12 @@ func TestAccountDisableCommitsBeforePublishingRevocation(t *testing.T) {
 	accesstest.RequireContract(t, events, []string{"get-user"},
 		"grants", "decision:user.manage:success", "prepare-mail", "audit-begin:user.manage", "store-set-disabled", "publish-revocation", "publish-user-changed")
 	// Contract: one revocation, published for the disabled User, naming each
-	// revoked Session and carrying the revoked access-token hashes; then the
-	// User's viewers are told to refetch them.
+	// revoked Session; then the User's viewers are told to refetch them.
 	userChanged, err := realtime.NewUserChangedEvent(user.ID)
 	require.NoError(t, err)
 	require.Equal(t, []realtimetest.Call{{
 		Method: realtimetest.SessionsRevoked, UserID: user.ID,
-		SessionIDs: []model.SessionID{revoked.ID}, AccessTokenHashes: []string{"hash"},
+		SessionIDs: []model.SessionID{revoked.ID},
 	}, {Method: realtimetest.Publish, Event: userChanged}}, effects.Calls())
 }
 
@@ -336,7 +335,7 @@ func TestAccountEnablePublishesNoRevocation(t *testing.T) {
 	updated.DisabledByUserID = ""
 	updated.DisabledReason = ""
 	updated.Revision++
-	persistence := &accountStateStoreFake{events: &events, user: user, result: &store.UserDisabledStateResult{User: &updated, RevokedSessions: []*model.Session{}, RevokedTokenHashes: []string{}}}
+	persistence := &accountStateStoreFake{events: &events, user: user, result: &store.UserDisabledStateResult{User: &updated, RevokedSessions: []*model.Session{}}}
 	fixture := newAccountStateTest(t, &events, persistence, "", nil)
 	fixture.service.now = func() time.Time { return time.UnixMilli(500) }
 	result, err := fixture.service.SetUserEnabled(context.Background(), fixture.inv, SetUserEnabledCommand{ID: user.ID, Enabled: true})

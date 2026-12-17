@@ -526,7 +526,7 @@ func (s *desktopAuthorizationSessionStoreStub) Withdraw(_ context.Context, input
 	userID := input.UserID
 	reason := input.Reason
 	s.revokedID, s.revokedUserID, s.reason = sessionID.String(), userID.String(), reason
-	return &store.SessionWithdrawalResult{TokenHashes: []string{model.HashToken("revoked-access")}}, nil
+	return &store.SessionWithdrawalResult{}, nil
 }
 
 // newTestDesktopAuthorizationService is a Service with only the Desktop

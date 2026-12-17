@@ -109,7 +109,7 @@ func TestEmailChangeUndoRestoresThroughTheStoreAndRevokesAfterCommit(t *testing.
 	userID := model.NewUserID()
 	revoked := &model.Session{ID: model.NewSessionID(), UserID: userID}
 	tokens := &emailChangeUndoStoreFake{result: &store.EmailChangeUndoResult{User: &model.User{ID: userID},
-		RevokedSessions: []*model.Session{revoked}, RevokedAccessHashes: []string{"access-hash"}}}
+		RevokedSessions: []*model.Session{revoked}}}
 	effects := &realtimetest.Publisher{}
 	institution := &model.Institution{ID: model.NewInstitutionID()}
 	application := newAccountTokenTestApp(t, accountTokenTestDependencies{users: &accountTokenUserStoreFake{}, passwords: &accountTokenPasswordStoreFake{},
@@ -122,10 +122,10 @@ func TestEmailChangeUndoRestoresThroughTheStoreAndRevokesAfterCommit(t *testing.
 	require.Equal(t, model.SessionRevocationEmailChangeUndone, tokens.input.RevocationReason)
 	require.Equal(t, string(model.ActionAuthenticationEmailChangeUndo), tokens.input.AuditEvent.Action)
 	require.Equal(t, institution.ID.String(), tokens.input.AuditEvent.ScopeID)
-	// Contract: one revocation, of the User's revoked Session and its access token.
+	// Contract: one revocation, of the User's revoked Session.
 	require.Equal(t, []realtimetest.Call{{
 		Method: realtimetest.SessionsRevoked, UserID: userID,
-		SessionIDs: []model.SessionID{revoked.ID}, AccessTokenHashes: []string{"access-hash"},
+		SessionIDs: []model.SessionID{revoked.ID},
 	}}, effects.Calls())
 }
 

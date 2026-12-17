@@ -188,16 +188,15 @@ func rotateRefreshCredential(
 		}
 	}
 	if current.UsedAt.Valid || !current.ReplacedByID.IsZero() {
-		hashes, fenced, revokeErr := revokeReplayedSession(ctx, tx, session, now)
+		fenced, revokeErr := revokeReplayedSession(ctx, tx, session, now)
 		if revokeErr != nil {
 			return nil, revokeErr
 		}
 
 		return &store.SessionRotation{
-			Session:             session,
-			RevokedAccessHashes: hashes,
-			FencedAttempts:      fenced,
-			ReplayDetected:      true,
+			Session:        session,
+			FencedAttempts: fenced,
+			ReplayDetected: true,
 		}, nil
 	}
 
@@ -232,8 +231,7 @@ func rotateRefreshCredential(
 		return nil, err
 	}
 
-	revokedHashes, err := replaceRefreshCredential(ctx, tx, session, current, newAccess, newRefresh, now, retried)
-	if err != nil {
+	if err := replaceRefreshCredential(ctx, tx, session, current, newAccess, newRefresh, now, retried); err != nil {
 		return nil, err
 	}
 	if err := touchRotatedSession(ctx, tx, session, idleExpiresAt, activityAt, restrict); err != nil {
@@ -241,10 +239,9 @@ func rotateRefreshCredential(
 	}
 
 	return &store.SessionRotation{
-		Session:             session,
-		AccessCredential:    newAccess,
-		RefreshCredential:   newRefresh,
-		RevokedAccessHashes: revokedHashes,
+		Session:           session,
+		AccessCredential:  newAccess,
+		RefreshCredential: newRefresh,
 	}, nil
 }
 
@@ -400,7 +397,7 @@ func revokeRotatingSession(
 	now time.Time,
 	reason model.SessionRevocationReason,
 ) (*store.SessionRotation, error) {
-	hashes, fenced, revokeErr := revokeOneUserSessionAt(
+	fenced, revokeErr := revokeOneUserSessionAt(
 		ctx,
 		tx,
 		session.ID.String(),
@@ -417,11 +414,10 @@ func revokeRotatingSession(
 	session.RevokedAt = model.OptionalTimeFrom(latestTime(session.CreatedAt, now))
 	session.RevocationReason = reason
 	return &store.SessionRotation{
-		Session:             session,
-		RevokedAccessHashes: hashes,
-		FencedAttempts:      fenced,
-		Expired:             reason == model.SessionRevocationExpired,
-		InactiveUser:        reason == model.SessionRevocationInactiveUser,
+		Session:        session,
+		FencedAttempts: fenced,
+		Expired:        reason == model.SessionRevocationExpired,
+		InactiveUser:   reason == model.SessionRevocationInactiveUser,
 	}, nil
 }
 
@@ -470,12 +466,7 @@ func replaceRefreshCredential(
 	current, newAccess, newRefresh *model.SessionCredential,
 	now time.Time,
 	superseded bool,
-) ([]string, error) {
-	revokedHashes, err := selectActiveAccessHashes(ctx, tx, session.ID.String())
-	if err != nil {
-		return nil, err
-	}
-
+) error {
 	if _, err := tx.Exec(
 		ctx,
 		`
@@ -490,14 +481,14 @@ func replaceRefreshCredential(
 		session.ID.String(),
 		string(model.SessionCredentialAccess),
 	); err != nil {
-		return nil, fmt.Errorf("revoke replaced access credentials: %w", err)
+		return fmt.Errorf("revoke replaced access credentials: %w", err)
 	}
 
 	if err := insertSessionCredential(ctx, tx, newAccess); err != nil {
-		return nil, err
+		return err
 	}
 	if err := insertSessionCredential(ctx, tx, newRefresh); err != nil {
-		return nil, err
+		return err
 	}
 
 	if _, err := tx.Exec(
@@ -514,10 +505,10 @@ func replaceRefreshCredential(
 		newRefresh.ID.String(),
 		current.ID.String(),
 	); err != nil {
-		return nil, fmt.Errorf("mark refresh credential used: %w", err)
+		return fmt.Errorf("mark refresh credential used: %w", err)
 	}
 
-	return revokedHashes, nil
+	return nil
 }
 
 // touchRotatedSession records the rotation as session activity, extends its
@@ -580,13 +571,8 @@ func revokeReplayedSession(
 	executor *sqlxTxWrapper,
 	session *model.Session,
 	now time.Time,
-) ([]string, []model.SessionFencedAttempt, error) {
-	hashes, err := selectActiveAccessHashes(ctx, executor, session.ID.String())
-	if err != nil {
-		return nil, nil, err
-	}
-
-	if _, err = executor.Exec(
+) ([]model.SessionFencedAttempt, error) {
+	if _, err := executor.Exec(
 		ctx,
 		`
 		UPDATE session_credentials
@@ -596,13 +582,13 @@ func revokeReplayedSession(
 		now,
 		session.ID.String(),
 	); err != nil {
-		return nil, nil, fmt.Errorf("revoke replayed credential family: %w", err)
+		return nil, fmt.Errorf("revoke replayed credential family: %w", err)
 	}
 
 	_, fenced, err := revokeSessionsFencingAttempts(ctx, executor, model.SessionRevocationRefreshReplay, now,
 		"id = ? AND archived_at IS NULL", session.ID.String())
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	if session.UpdatedAt.Before(now) {
@@ -611,32 +597,7 @@ func revokeReplayedSession(
 
 	session.RevokedAt = model.OptionalTimeFrom(latestTime(session.CreatedAt, now))
 	session.RevocationReason = model.SessionRevocationRefreshReplay
-	return hashes, fenced, nil
-}
-
-func selectActiveAccessHashes(
-	ctx context.Context,
-	executor sqlxExecutor,
-	sessionID string,
-) ([]string, error) {
-	hashes := []string{}
-	if err := executor.Select(
-		ctx,
-		&hashes,
-		`
-		SELECT token_hash
-		  FROM session_credentials
-		 WHERE session_id = ?
-		   AND kind = ?
-		   AND archived_at IS NULL
-		   AND revoked_at IS NULL
-		 FOR UPDATE`,
-		sessionID,
-		string(model.SessionCredentialAccess),
-	); err != nil {
-		return nil, fmt.Errorf("select access credential hashes: %w", err)
-	}
-	return hashes, nil
+	return fenced, nil
 }
 
 func newSessionCredentialRow(credential *model.SessionCredential) sessionCredentialRow {

@@ -64,7 +64,6 @@ func TestPasswordReauthenticationCommitsOnlyCurrentProofAndAudit(t *testing.T) {
 			require.Equal(t, session.ExpiresAt, current.ExpiresAt)
 			require.Equal(t, session.IdleExpiresAt, current.IdleExpiresAt)
 			require.Equal(t, session.AuthenticationStrength, current.AuthenticationStrength)
-			require.Len(t, result.AccessTokenHashes, 1)
 			storedAudit, err := s.Audit().Get(ctx, audit.ID)
 			require.NoError(t, err, "fresh proof omitted terminal audit")
 			require.Equal(t, model.AuditStatusSuccess, storedAudit.Status, "fresh proof omitted terminal audit")

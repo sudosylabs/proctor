@@ -103,7 +103,7 @@ func (s *Service) ChallengeMFA(
 		return nil, authenticationUnavailable(errors.New("MFA challenge returned no Session"))
 	}
 
-	s.security.SessionsRevoked(ctx, principal.UserID, []model.SessionID{principal.SessionID}, result.AccessTokenHashes)
+	s.security.SessionsRevoked(ctx, principal.UserID, []model.SessionID{principal.SessionID})
 	return result.Session, nil
 }
 

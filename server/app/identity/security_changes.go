@@ -44,10 +44,9 @@ func (s *SecurityChanges) SessionsRevoked(
 	ctx context.Context,
 	userID model.UserID,
 	sessionIDs []model.SessionID,
-	accessTokenHashes []string,
 	fenced ...model.SessionFencedAttempt,
 ) {
-	s.invalidator.SessionsRevoked(ctx, userID, sessionIDs, accessTokenHashes)
+	s.invalidator.SessionsRevoked(ctx, userID, sessionIDs)
 	if len(sessionIDs) == 0 {
 		return
 	}
@@ -74,12 +73,6 @@ func (s *SecurityChanges) SessionsRevoked(
 		}
 	}
 	s.observer.ObserveRevokedSessions(ctx, model.SessionsRevoked{UserID: userID, SessionIDs: parsedSessionIDs, FencedAttempts: fenced})
-}
-
-// AuthenticationCacheInvalidated clears cache entries. The credential change
-// leaves the user's views and established connections in place.
-func (s *SecurityChanges) AuthenticationCacheInvalidated(ctx context.Context, userID model.UserID, accessTokenHashes []string) {
-	s.invalidator.AuthenticationCacheInvalidated(ctx, userID, accessTokenHashes)
 }
 
 // InvalidateAuthorization applies the invalidation before refreshing the

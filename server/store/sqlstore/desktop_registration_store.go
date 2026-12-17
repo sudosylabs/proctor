@@ -342,7 +342,6 @@ func (s SQLDesktopRegistrationStore) Revoke(
 		at := model.TimeUTC(input.RevokedAt)
 		alreadyRevoked := registration.RevokedAt.Valid
 		sessionRows := []sessionRow{}
-		hashes := []string{}
 		var fenced []model.SessionFencedAttempt
 		if !alreadyRevoked {
 			// The credential sweep includes retired Sessions for this registration.
@@ -356,15 +355,6 @@ func (s SQLDesktopRegistrationStore) Revoke(
 			  FROM sessions WHERE desktop_registration_id = ? AND user_id = ? AND archived_at IS NULL
 			    AND revoked_at IS NULL ORDER BY id`, input.RegistrationID.String(), input.UserID.String()); err != nil {
 				return nil, fmt.Errorf("select Desktop Registration Sessions: %w", err)
-			}
-
-			if err = tx.Select(ctx, &hashes, `SELECT credential.token_hash
-			  FROM session_credentials credential
-			  JOIN sessions session ON session.id = credential.session_id
-			 WHERE session.desktop_registration_id = ? AND session.user_id = ?
-			   AND credential.archived_at IS NULL AND credential.revoked_at IS NULL
-			 FOR UPDATE OF credential`, input.RegistrationID.String(), input.UserID.String()); err != nil {
-				return nil, fmt.Errorf("select Desktop Registration credentials: %w", err)
 			}
 
 			if _, err = tx.Exec(
@@ -422,7 +412,6 @@ func (s SQLDesktopRegistrationStore) Revoke(
 		return &store.DesktopRegistrationRevocationResult{
 			Registration:   registration,
 			Sessions:       sessions,
-			TokenHashes:    hashes,
 			FencedAttempts: fenced,
 			AlreadyRevoked: alreadyRevoked,
 		}, nil

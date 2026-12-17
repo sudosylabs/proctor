@@ -128,7 +128,6 @@ func TestAuthenticationExpiryEnforcementRejectsHTTPAccessAndRefresh(t *testing.T
 	}
 	persistence.rotation = &store.SessionRotation{
 		Session: refreshSession, Expired: true,
-		RevokedAccessHashes: []string{model.HashToken(model.NewCredentialToken())},
 	}
 	session, tokens, err := service.RefreshSession(context.Background(), invocation.Invocation{}, RefreshSessionCommand{
 		RefreshToken: model.NewCredentialToken(),
@@ -141,7 +140,7 @@ func TestAuthenticationExpiryEnforcementRejectsHTTPAccessAndRefresh(t *testing.T
 	require.Equal(t, []realtimetest.Method{realtimetest.SessionsRevoked, realtimetest.SessionsRevoked}, publishedMethods(effects))
 }
 
-func TestAuthenticationAuthoritativeIdleExtensionOverridesStaleExpiredCache(t *testing.T) {
+func TestAuthenticationJudgesIdleExpiryByDatabaseClock(t *testing.T) {
 	t.Parallel()
 
 	at := time.Date(2026, time.August, 12, 12, 0, 0, 0, time.UTC)
@@ -170,14 +169,11 @@ func TestAuthenticationAuthoritativeIdleExtensionOverridesStaleExpiredCache(t *t
 	)
 	persistence.databaseNow = func() time.Time { return at }
 	service.now = func() time.Time { return at.Add(48 * time.Hour) }
-	stale := *authoritative
-	stale.IdleExpiresAt = at
-	cacheLegacyAuthentication(t, cache, credential, &stale, user)
 
 	principal, err := service.authenticateAccess(context.Background(), accessRaw)
-	require.NoError(t, err, "authenticateAccess(stale cached expiry)")
-	require.NotNil(t, principal, "authenticateAccess(stale cached expiry)")
-	require.Equal(t, authoritative.ID, principal.SessionID, "authenticateAccess(stale cached expiry)")
+	require.NoError(t, err, "authenticateAccess(node clock past idle expiry)")
+	require.NotNil(t, principal, "authenticateAccess(node clock past idle expiry)")
+	require.Equal(t, authoritative.ID, principal.SessionID, "authenticateAccess(node clock past idle expiry)")
 	require.False(t, authoritative.RevokedAt.Valid)
 }
 

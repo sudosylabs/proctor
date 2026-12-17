@@ -139,8 +139,6 @@ func (w *World) newIdentityService(t testing.TB) *identity.Service {
 	cache := struct{ identity.AuthenticationCache }{}
 	attempts, err := identity.NewAttemptAccounting(identity.AttemptAccountingDependencies{Cache: cache})
 	require.NoError(t, err)
-	invalidator, err := identity.NewCacheInvalidator(identity.CacheInvalidatorDependencies{Cache: cache, Diagnostics: logger})
-	require.NoError(t, err)
 	// Revalidation hashes nothing; the hasher only has to be a valid one.
 	settings := config.Default().Authentication.Password
 	hasher, err := identity.NewPasswordHasher(identity.PasswordHasherDependencies{Settings: identity.PasswordPolicy{
@@ -156,7 +154,7 @@ func (w *World) newIdentityService(t testing.TB) *identity.Service {
 			institution: w.Access.Institution},
 		Cache: cache, Registry: admissionProviders{}, Authorizer: w.Access.Authorizer, Auditor: w.Access.Auditor,
 		Capabilities: &identity.DeploymentCapabilities{}, Publisher: &realtimetest.Publisher{}, Mail: &mail.Composer{},
-		Hasher: hasher, Attempts: attempts, Invalidator: invalidator, Invitations: struct{ identity.InvitationAcceptor }{},
+		Hasher: hasher, Attempts: attempts, Invitations: struct{ identity.InvitationAcceptor }{},
 		SkipDesktopCompatibility: true, NodeID: "node-a", PublicURL: "https://proctor.example",
 		Sessions: identity.SessionPolicy{AccessTTL: time.Minute, RefreshTTL: time.Hour, IdleTTL: time.Hour,
 			AbsoluteTTL: 24 * time.Hour, MaximumPerUser: 5},

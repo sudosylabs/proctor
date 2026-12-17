@@ -95,12 +95,10 @@ read failure denies authentication; a previously accepted cache snapshot is
 never a fallback. This trades the previous cache hit path for authoritative
 database reads on each request.
 
-Authentication no longer creates or consumes positive snapshots under
-`authentication/access/`. Existing peer invalidation messages still delete
-that namespace so entries left by an earlier process can be discarded, and
-Session activity writes retain their disposable debounce cache. Neither effect
-decides access. Every serving node must run this behavior for the guarantee to
-hold installation-wide.
+Authentication keeps no positive snapshot of an access credential. Session
+activity writes keep a disposable debounce cache, which a revocation deletes;
+it never decides access. Every serving node must run this behavior for the
+guarantee to hold installation-wide.
 
 Established WebSockets retain their immutable Principal and periodically
 revalidate the current Session and User, plus the Registration for a registered

@@ -222,8 +222,8 @@ type accessPolicyReplacementOutcome struct {
 }
 
 // accessPolicyReplacementDocument is the persisted outcome of an access
-// policy replacement. Revocation identifiers and token hashes are post-commit
-// effects, not part of the retained response, so replays never emit them.
+// policy replacement. Revocation identifiers are post-commit effects, not part
+// of the retained response, so replays never emit them.
 type accessPolicyReplacementDocument struct {
 	Policy                accessPolicyDocument             `json:"policy"`
 	History               []accessPolicyTransitionDocument `json:"history"`
@@ -349,7 +349,6 @@ func replaceAccessPolicy(
 
 	changed := transition != nil
 	revocations := []store.AccessPolicySessionRevocation{}
-	deadlineChanges := []store.AccessPolicySessionDeadlineChange{}
 	if changed && input.Preflight.RevokeExistingSessions {
 		transition.ChangedFields = append(transition.ChangedFields, "revoke_existing_sessions")
 		sort.Strings(transition.ChangedFields)
@@ -380,8 +379,7 @@ func replaceAccessPolicy(
 			return accessPolicyReplacementOutcome{}, err
 		}
 
-		deadlineChanges, err = shortenLiveSessionDeadlines(ctx, tx, current, candidate, input.Preflight.SessionLimits, databaseNow)
-		if err != nil {
+		if err = shortenLiveSessionDeadlines(ctx, tx, current, candidate, input.Preflight.SessionLimits, databaseNow); err != nil {
 			return accessPolicyReplacementOutcome{}, err
 		}
 	}
@@ -398,12 +396,11 @@ func replaceAccessPolicy(
 
 	revokedCount, suspendedCount := accessPolicyRevocationCounts(revocations)
 	outcome := accessPolicyReplacementOutcome{Result: &store.AccessPolicyReplacementResult{
-		Snapshot:               &store.AccessPolicySnapshot{Policy: candidate, History: history},
-		Changed:                changed,
-		SessionRevocations:     revocations,
-		SessionDeadlineChanges: deadlineChanges,
-		RevokedSessionCount:    revokedCount,
-		SuspendedAttemptCount:  suspendedCount,
+		Snapshot:              &store.AccessPolicySnapshot{Policy: candidate, History: history},
+		Changed:               changed,
+		SessionRevocations:    revocations,
+		RevokedSessionCount:   revokedCount,
+		SuspendedAttemptCount: suspendedCount,
 	}, ChangedFields: changedFields}
 	if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
 		accessPolicyReplacementAudit(outcome, input, false, ""),
@@ -530,12 +527,11 @@ func decodeAccessPolicyReplacementOutcome(encoded []byte) (accessPolicyReplaceme
 
 	outcome := accessPolicyReplacementOutcome{
 		Result: &store.AccessPolicyReplacementResult{
-			Snapshot:               snapshot,
-			Changed:                document.Changed,
-			SessionRevocations:     []store.AccessPolicySessionRevocation{},
-			SessionDeadlineChanges: []store.AccessPolicySessionDeadlineChange{},
-			RevokedSessionCount:    document.RevokedSessionCount,
-			SuspendedAttemptCount:  document.SuspendedAttemptCount,
+			Snapshot:              snapshot,
+			Changed:               document.Changed,
+			SessionRevocations:    []store.AccessPolicySessionRevocation{},
+			RevokedSessionCount:   document.RevokedSessionCount,
+			SuspendedAttemptCount: document.SuspendedAttemptCount,
 		},
 		ChangedFields: document.ChangedFields,
 	}
@@ -591,12 +587,6 @@ func disabledAccessPolicyAuthenticationMethods(current, candidate *model.AccessP
 	return current.LocalLoginEnabled && !candidate.LocalLoginEnabled, providers
 }
 
-type accessPolicySessionCredentialRow struct {
-	UserID    string `db:"user_id"`
-	SessionID string `db:"session_id"`
-	TokenHash string `db:"token_hash"`
-}
-
 func revokeSessionsForDisabledAccessMethods(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -634,25 +624,6 @@ func revokeSessionsForDisabledAccessMethods(
 
 	if len(sessionRows) == 0 {
 		return []store.AccessPolicySessionRevocation{}, nil
-	}
-
-	credentialRows := []accessPolicySessionCredentialRow{}
-	if err := tx.Select(ctx, &credentialRows, `SELECT s.user_id, s.id AS session_id, c.token_hash
-		FROM sessions s
-		JOIN session_credentials c ON c.session_id = s.id
-		WHERE s.archived_at IS NULL
-			AND s.revoked_at IS NULL
-			AND s.expires_at > ?
-			AND s.idle_expires_at > ?
-			AND (
-				(? AND s.authentication_method = 'password' AND s.authentication_provider_id = '')
-				OR s.authentication_provider_id = ANY(?)
-			)
-			AND c.kind = 'access'
-			AND c.archived_at IS NULL
-			AND c.revoked_at IS NULL
-		ORDER BY s.user_id, s.id`, at, at, localDisabled, providerArray); err != nil {
-		return nil, fmt.Errorf("select access-policy session credentials for revocation: %w", err)
 	}
 
 	// Sessions and credentials carry the creating node's clock while this
@@ -693,7 +664,7 @@ func revokeSessionsForDisabledAccessMethods(
 				return nil, invalidPersistedState("session", "user_id", err)
 			}
 
-			entry = &store.AccessPolicySessionRevocation{UserID: userID, SessionIDs: []model.SessionID{}, AccessTokenHashes: []string{}}
+			entry = &store.AccessPolicySessionRevocation{UserID: userID, SessionIDs: []model.SessionID{}}
 			byUser[row.UserID], userOrder = entry, append(userOrder, row.UserID)
 		}
 
@@ -708,12 +679,6 @@ func revokeSessionsForDisabledAccessMethods(
 	for _, attempt := range fenced {
 		if entry := byUser[attempt.CandidateUserID.String()]; entry != nil {
 			entry.FencedAttempts = append(entry.FencedAttempts, attempt)
-		}
-	}
-
-	for _, row := range credentialRows {
-		if entry := byUser[row.UserID]; entry != nil {
-			entry.AccessTokenHashes = append(entry.AccessTokenHashes, row.TokenHash)
 		}
 	}
 
@@ -754,18 +719,6 @@ func revokeRoleHolderSingleFactorSessions(
 		sessionIDs = append(sessionIDs, row.SessionID)
 	}
 
-	credentialRows := []accessPolicySessionCredentialRow{}
-	if err := tx.Select(ctx, &credentialRows, `SELECT s.user_id, s.id AS session_id, c.token_hash
-		FROM sessions s
-		JOIN session_credentials c ON c.session_id = s.id
-		WHERE s.id = ANY(?)
-			AND c.kind = 'access'
-			AND c.archived_at IS NULL
-			AND c.revoked_at IS NULL
-		ORDER BY s.user_id, s.id`, pq.Array(sessionIDs)); err != nil {
-		return nil, fmt.Errorf("select role holder single-factor session credentials for revocation: %w", err)
-	}
-
 	// As in revokeSessionsForDisabledAccessMethods, a leading node clock must
 	// not produce a revocation that precedes the row's creation.
 	if _, err := tx.Exec(ctx, `UPDATE session_credentials
@@ -795,9 +748,8 @@ func revokeRoleHolderSingleFactorSessions(
 			index = len(revocations)
 			byUser[row.UserID] = index
 			revocations = append(revocations, store.AccessPolicySessionRevocation{
-				UserID:            userID,
-				SessionIDs:        []model.SessionID{},
-				AccessTokenHashes: []string{},
+				UserID:     userID,
+				SessionIDs: []model.SessionID{},
 			})
 		}
 
@@ -812,11 +764,6 @@ func revokeRoleHolderSingleFactorSessions(
 	for _, attempt := range fenced {
 		if index, seen := byUser[attempt.CandidateUserID.String()]; seen {
 			revocations[index].FencedAttempts = append(revocations[index].FencedAttempts, attempt)
-		}
-	}
-	for _, row := range credentialRows {
-		if index, seen := byUser[row.UserID]; seen {
-			revocations[index].AccessTokenHashes = append(revocations[index].AccessTokenHashes, row.TokenHash)
 		}
 	}
 
@@ -836,15 +783,13 @@ func mergeAccessPolicySessionRevocations(first, second []store.AccessPolicySessi
 				index = len(merged)
 				byUser[revocation.UserID] = index
 				merged = append(merged, store.AccessPolicySessionRevocation{
-					UserID:            revocation.UserID,
-					SessionIDs:        []model.SessionID{},
-					AccessTokenHashes: []string{},
+					UserID:     revocation.UserID,
+					SessionIDs: []model.SessionID{},
 				})
 			}
 
 			merged[index].SessionIDs = append(merged[index].SessionIDs, revocation.SessionIDs...)
 			merged[index].FencedAttempts = append(merged[index].FencedAttempts, revocation.FencedAttempts...)
-			merged[index].AccessTokenHashes = append(merged[index].AccessTokenHashes, revocation.AccessTokenHashes...)
 		}
 	}
 
@@ -895,20 +840,17 @@ func shortenLiveSessionDeadlines(
 	current, candidate *model.AccessPolicy,
 	limits model.SessionLengthLimits,
 	at time.Time,
-) ([]store.AccessPolicySessionDeadlineChange, error) {
+) error {
 	idle, absolute, shorter := accessPolicySessionDeadlines(current, candidate, limits)
 	if !shorter {
-		return []store.AccessPolicySessionDeadlineChange{}, nil
+		return nil
 	}
 
-	rows := []struct {
-		UserID    string `db:"user_id"`
-		SessionID string `db:"session_id"`
-	}{}
+	sessionIDs := []string{}
 	// A session older than the new absolute length ends one microsecond after
 	// its last activity, already in the past, so deadlines stay after last
 	// activity and creation, idle never passes absolute, and neither moves later.
-	if err := tx.Select(ctx, &rows, `WITH shortened AS (
+	if err := tx.Select(ctx, &sessionIDs, `WITH shortened AS (
 			SELECT id,
 				GREATEST(
 					LEAST(expires_at, created_at + make_interval(mins => $2)),
@@ -932,17 +874,12 @@ func shortenLiveSessionDeadlines(
 				shortened.expires_at < s.expires_at
 				OR LEAST(shortened.idle_at, shortened.expires_at) < s.idle_expires_at
 			)
-		RETURNING s.user_id, s.id AS session_id`, at, absolute, idle); err != nil {
-		return nil, fmt.Errorf("shorten live session deadlines: %w", err)
+		RETURNING s.id`, at, absolute, idle); err != nil {
+		return fmt.Errorf("shorten live session deadlines: %w", err)
 	}
 
-	if len(rows) == 0 {
-		return []store.AccessPolicySessionDeadlineChange{}, nil
-	}
-
-	sessionIDs := make([]string, 0, len(rows))
-	for _, row := range rows {
-		sessionIDs = append(sessionIDs, row.SessionID)
+	if len(sessionIDs) == 0 {
+		return nil
 	}
 
 	// A credential keeps expiring after its creation and any use, so one
@@ -962,56 +899,9 @@ func shortenLiveSessionDeadlines(
 			AND c.archived_at IS NULL
 			AND c.revoked_at IS NULL
 			AND c.expires_at > s.expires_at`, at, pq.Array(sessionIDs)); err != nil {
-		return nil, fmt.Errorf("cap shortened session credentials: %w", err)
+		return fmt.Errorf("cap shortened session credentials: %w", err)
 	}
-
-	credentialRows := []accessPolicySessionCredentialRow{}
-	if err := tx.Select(ctx, &credentialRows, `SELECT s.user_id, s.id AS session_id, c.token_hash
-		FROM sessions s
-		JOIN session_credentials c ON c.session_id = s.id
-		WHERE s.id = ANY(?)
-			AND c.kind = 'access'
-			AND c.archived_at IS NULL
-			AND c.revoked_at IS NULL
-		ORDER BY s.user_id, s.id`, pq.Array(sessionIDs)); err != nil {
-		return nil, fmt.Errorf("select shortened session credentials: %w", err)
-	}
-
-	changes := []store.AccessPolicySessionDeadlineChange{}
-	byUser := map[string]int{}
-	for _, row := range rows {
-		index, seen := byUser[row.UserID]
-		if !seen {
-			userID, err := model.ParseUserID(row.UserID)
-			if err != nil {
-				return nil, invalidPersistedState("session", "user_id", err)
-			}
-
-			index = len(changes)
-			byUser[row.UserID] = index
-			changes = append(changes, store.AccessPolicySessionDeadlineChange{
-				UserID:            userID,
-				SessionIDs:        []model.SessionID{},
-				AccessTokenHashes: []string{},
-			})
-		}
-
-		sessionID, err := model.ParseSessionID(row.SessionID)
-		if err != nil {
-			return nil, invalidPersistedState("session", "id", err)
-		}
-
-		changes[index].SessionIDs = append(changes[index].SessionIDs, sessionID)
-	}
-
-	for _, row := range credentialRows {
-		if index, seen := byUser[row.UserID]; seen {
-			changes[index].AccessTokenHashes = append(changes[index].AccessTokenHashes, row.TokenHash)
-		}
-	}
-
-	sort.Slice(changes, func(i, j int) bool { return changes[i].UserID < changes[j].UserID })
-	return changes, nil
+	return nil
 }
 
 // nullableMinutes stores an unset session length as NULL.

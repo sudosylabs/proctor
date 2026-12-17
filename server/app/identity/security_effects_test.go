@@ -116,25 +116,6 @@ func TestAuthenticationServiceRequiresSecurityDependencies(t *testing.T) {
 	})
 }
 
-func TestExternalAuthenticationServiceRequiresInvalidator(t *testing.T) {
-	t.Parallel()
-
-	persistence := newAuthenticationStoreFake()
-	authentication := newTestAuthenticationService(t, persistence)
-	audit, auditErr := access.NewAuditor(access.AuditorDependencies{Audits: securityAuditStore{}, Institutions: securityInstitutionStore{}, NodeID: model.NewID()})
-	require.NoError(t, auditErr)
-	service := authentication
-	service.externalProviders, service.externalLoginStates = securityEffectsProviderSourceFake{}, securityExternalLoginStateStore{}
-	service.institutions, service.externalIdentities, service.sessions = securityInstitutionStore{}, securityExternalIdentityStore{}, persistence.Session()
-	service.accessPolicy, service.attempts = allowAllAuthenticationAccessPolicy(t), mustAuthenticationAttemptAccounting(t, newAuthenticationCacheFake())
-	service.invalidator, service.securityAudit, service.auditor = nil, audit, audit.MutationAudit()
-	service.capabilities, service.invitations = noCapabilities(), &externalInvitationAcceptorFake{}
-	service.externalAuthenticationPolicy, service.recentAuthenticationTTL = ExternalAuthenticationPolicy{}, 15*time.Minute
-	service.diagnostics, service.newCredential, service.now = newDiscardLogger(t), model.NewCredentialToken, nil
-	err := service.requireExternalAuthentication()
-	require.Error(t, err, "nil authentication invalidator was accepted")
-}
-
 func TestAuditServiceRequiresDependencies(t *testing.T) {
 	t.Parallel()
 
@@ -146,9 +127,7 @@ func TestAuditServiceRequiresDependencies(t *testing.T) {
 	require.Error(t, err, "empty audit node ID was accepted")
 }
 
-type securityExternalLoginStateStore struct{ store.ExternalLoginStateStore }
 type securityInstitutionStore struct{ store.InstitutionStore }
-type securityExternalIdentityStore struct{ store.ExternalIdentityStore }
 type securityAuditStore struct{ store.AuditStore }
 
 // TestAuthenticationRetainsOnlyClockAndCredentialFunctions keeps sibling
@@ -176,31 +155,25 @@ func TestAuthenticationCacheInvalidatorOwnsKeysAndSafeDiagnostics(t *testing.T) 
 	cache := &securityEffectsCacheFake{
 		authenticationCacheFake: newAuthenticationCacheFake(),
 		deleteErrors: map[string]error{
-			authenticationCachePrefix + "failed-hash": errors.New("delete failed"),
+			activityCachePrefix + "session-one": errors.New("delete failed"),
 		},
 	}
 	diagnostics, logs := newTestLogger(t)
 	invalidator, err := NewCacheInvalidator(CacheInvalidatorDependencies{Cache: cache, Diagnostics: diagnostics})
 	require.NoError(t, err)
 
-	invalidator.InvalidateAccessCredentials(
-		context.Background(),
-		[]string{"first-hash", "failed-hash"},
-	)
 	invalidator.InvalidateSessionActivity(
 		context.Background(),
 		[]model.SessionID{"session-one", "session-two"},
 	)
 
 	wantDeletes := []string{
-		authenticationCachePrefix + "first-hash",
-		authenticationCachePrefix + "failed-hash",
 		activityCachePrefix + "session-one",
 		activityCachePrefix + "session-two",
 	}
 	require.Equal(t, wantDeletes, cache.deleted, "deleted keys")
 	records := loggedRecords(t, logs)
-	require.Equal(t, []string{"authentication cache delete failed"}, loggedMessages(records), "diagnostics")
+	require.Equal(t, []string{"session activity cache delete failed"}, loggedMessages(records), "diagnostics")
 	require.Equal(t, []string{"cache operation failed"}, loggedErrors(records), "diagnostic errors")
 }
 
@@ -208,16 +181,6 @@ type securityEffectsCacheFake struct {
 	*authenticationCacheFake
 	deleted      []string
 	deleteErrors map[string]error
-}
-
-type securityEffectsProviderSourceFake struct{}
-
-func (securityEffectsProviderSourceFake) Descriptors() []model.ExternalAuthenticationProvider {
-	return nil
-}
-
-func (securityEffectsProviderSourceFake) Provider(string) (ExternalIdentityProvider, bool) {
-	return nil, false
 }
 
 func (c *securityEffectsCacheFake) Delete(_ context.Context, key string) error {
@@ -301,7 +264,7 @@ func revocationsIn(events *[]string, name string) *realtimetest.Publisher {
 }
 
 // publishedMethods lists the method of every call a Publisher recorded, in
-// order, for a test whose flow generates the access-token hashes it revokes.
+// order.
 func publishedMethods(publisher *realtimetest.Publisher) []realtimetest.Method {
 	methods := []realtimetest.Method{}
 	for _, call := range publisher.Calls() {

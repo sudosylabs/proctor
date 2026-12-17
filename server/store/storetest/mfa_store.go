@@ -97,8 +97,6 @@ func testMFALifecycleAndSessionAssurance(t *testing.T, ss store.Store) {
 	require.Equal(t, model.AuthenticationMultiFactor, activated.Session.AuthenticationStrength)
 	require.False(t, activated.Session.MFACompletedAt.Time.Before(model.TimeUTC(now.Add(-1*time.Millisecond))))
 	require.False(t, activated.Session.MFACompletedAt.Time.After(DatabaseNow(t, ss)))
-	require.Len(t, activated.AccessTokenHashes, 1)
-	require.Equal(t, model.HashToken(raw.access), activated.AccessTokenHashes[0])
 	countSummary, err := ss.MFA().SummarizeRecoveryCodes(ctx, user.ID)
 	require.NoError(t, err)
 	count := countSummary.Remaining
@@ -157,12 +155,10 @@ func testMFALifecycleAndSessionAssurance(t *testing.T, ss store.Store) {
 	)), "superseded recovery code error")
 	disableAudit, disableNotice := mfaSecurityNoticeFixture(t, ctx, ss, user, model.MailTemplateIdentityMFADisabled, now.Add(7*time.Millisecond))
 	disableNotice = suppressedMFASecurityNotice(t, disableNotice, model.TimeUTC(now.Add(7*time.Millisecond)))
-	disabled, err := ss.MFA().Disable(ctx, &store.MFADisablement{Principal: mfaPrincipal(t, ctx, ss, raw.access), RecentAuthenticationTTL: time.Hour, UserID: user.ID, At: now.Add(7 * time.Millisecond),
+	err = ss.MFA().Disable(ctx, &store.MFADisablement{Principal: mfaPrincipal(t, ctx, ss, raw.access), RecentAuthenticationTTL: time.Hour, UserID: user.ID, At: now.Add(7 * time.Millisecond),
 		AuditEventID: disableAudit.ID, AuditAt: now.Add(7 * time.Millisecond), Notice: disableNotice})
 	require.NoError(t, err)
 	requireMFATransitionCommitted(t, ctx, ss, user.ID, disableAudit, model.MailTemplateIdentityMFADisabled, model.MailDeliverySuppressed)
-	require.Len(t, disabled.AccessTokenHashes, 1)
-	require.Equal(t, model.HashToken(raw.access), disabled.AccessTokenHashes[0])
 	gotSession, err := ss.Session().Get(ctx, session.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.AuthenticationSingleFactor, gotSession.AuthenticationStrength)

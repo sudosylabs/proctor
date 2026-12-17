@@ -24,15 +24,12 @@ import (
 func TestAccessPolicyChangeRevokesSessionsBeforePublishingTheRevision(t *testing.T) {
 	t.Parallel()
 	institutionID := model.NewInstitutionID()
-	revoked, shortened := model.NewUserID(), model.NewUserID()
+	revoked := model.NewUserID()
 	revokedSessions := []model.SessionID{model.NewSessionID(), model.NewSessionID()}
 	replacement := &store.AccessPolicyReplacementResult{
 		Snapshot: &store.AccessPolicySnapshot{Policy: &model.AccessPolicy{Revision: 7}},
 		SessionRevocations: []store.AccessPolicySessionRevocation{
-			{UserID: revoked, SessionIDs: revokedSessions, AccessTokenHashes: []string{"revoked-hash"}},
-		},
-		SessionDeadlineChanges: []store.AccessPolicySessionDeadlineChange{
-			{UserID: shortened, SessionIDs: []model.SessionID{model.NewSessionID()}, AccessTokenHashes: []string{"shortened-hash"}},
+			{UserID: revoked, SessionIDs: revokedSessions},
 		},
 	}
 	policyChanged := realtimetest.Call{Method: realtimetest.Publish, Event: realtime.Event{
@@ -42,8 +39,7 @@ func TestAccessPolicyChangeRevokesSessionsBeforePublishingTheRevision(t *testing
 		Data:     json.RawMessage(`{"revision":7}`),
 	}}
 	sessionEffects := []realtimetest.Call{
-		{Method: realtimetest.SessionsRevoked, UserID: revoked, SessionIDs: revokedSessions, AccessTokenHashes: []string{"revoked-hash"}},
-		{Method: realtimetest.AuthenticationCacheInvalidated, UserID: shortened, AccessTokenHashes: []string{"shortened-hash"}},
+		{Method: realtimetest.SessionsRevoked, UserID: revoked, SessionIDs: revokedSessions},
 	}
 
 	t.Run("published", func(t *testing.T) {
@@ -51,9 +47,9 @@ func TestAccessPolicyChangeRevokesSessionsBeforePublishingTheRevision(t *testing
 		publisher := &realtimetest.Publisher{}
 		service := &Service{security: publisher, publisher: publisher}
 		require.NoError(t, service.publishAccessPolicyChanged(context.Background(), institutionID, replacement))
-		// Contract: revoked Sessions close first, shortened Sessions lose only
-		// their cached authentication, and the refetch signal comes last.
-		require.Equal(t, append(sessionEffects[:2:2], policyChanged), publisher.Calls())
+		// Contract: revoked Sessions close first and the refetch signal comes
+		// last.
+		require.Equal(t, append(sessionEffects[:1:1], policyChanged), publisher.Calls())
 	})
 
 	t.Run("publication fails", func(t *testing.T) {
@@ -63,7 +59,7 @@ func TestAccessPolicyChangeRevokesSessionsBeforePublishingTheRevision(t *testing
 		service := &Service{security: publisher, publisher: publisher}
 		require.ErrorIs(t, service.publishAccessPolicyChanged(context.Background(), institutionID, replacement), deliveryErr)
 		// Contract: the Session effects are applied even when the signal fails.
-		require.Equal(t, append(sessionEffects[:2:2], policyChanged), publisher.Calls())
+		require.Equal(t, append(sessionEffects[:1:1], policyChanged), publisher.Calls())
 	})
 
 	t.Run("invalid institution", func(t *testing.T) {

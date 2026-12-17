@@ -33,7 +33,6 @@ func TestSelfSessionServiceUsesCallerOwnershipAndPostCommitEffects(t *testing.T)
 	persistence := &selfSessionStoreFake{
 		events:  &events,
 		session: session,
-		hashes:  []string{"access-hash"},
 	}
 	effects := revocationsIn(&events, "effects")
 	service := &Service{sessions: persistence, auditor: accessWith(t, &events, accesstest.Options{}).Auditor.MutationAudit(), security: effects, publisher: effects, now: func() time.Time { return now }}
@@ -50,10 +49,10 @@ func TestSelfSessionServiceUsesCallerOwnershipAndPostCommitEffects(t *testing.T)
 		"audit-begin:session.manage", "revoke", "effects")
 	require.Equal(t, principal.UserID.String(), persistence.revokedUserID, "revocation = user")
 	require.True(t, now.Equal(persistence.revokedAt), "revocation = user")
-	// Contract: one revocation, of the caller's Session and its access token.
+	// Contract: one revocation, of the caller's Session.
 	require.Equal(t, []realtimetest.Call{{
 		Method: realtimetest.SessionsRevoked, UserID: principal.UserID,
-		SessionIDs: []model.SessionID{session.ID}, AccessTokenHashes: []string{"access-hash"},
+		SessionIDs: []model.SessionID{session.ID},
 	}}, effects.Calls())
 }
 
@@ -118,7 +117,7 @@ func TestSelfSessionRevocationsRequireAuditBeforeMutationAndEffects(t *testing.T
 				principal := selfSessionPrincipal(now)
 				events := []string{}
 				persistence := &selfSessionStoreFake{events: &events,
-					session: &model.Session{ID: principal.SessionID, UserID: principal.UserID}, hashes: []string{"access-hash"}}
+					session: &model.Session{ID: principal.SessionID, UserID: principal.UserID}}
 				audit := accessWith(t, &events, accesstest.Options{})
 				effects := revocationsIn(&events, "effects")
 				if outcome == "attempt unavailable" {
@@ -163,10 +162,10 @@ func TestSelfSessionRevocationsRequireAuditBeforeMutationAndEffects(t *testing.T
 				}
 				require.NoError(t, err)
 				require.True(t, persistence.session.RevokedAt.Valid, "revocation/effects = %#v / %#v", persistence.session, effects.Calls())
-				// Contract: one revocation, of the caller's Session and its access token.
+				// Contract: one revocation, of the caller's Session.
 				require.Equal(t, []realtimetest.Call{{
 					Method: realtimetest.SessionsRevoked, UserID: principal.UserID,
-					SessionIDs: []model.SessionID{principal.SessionID}, AccessTokenHashes: []string{"access-hash"},
+					SessionIDs: []model.SessionID{principal.SessionID},
 				}}, effects.Calls())
 				// Contract (guardrails 8 and 14): the audit begins before the durable
 				// revocation, which commits before its effects. Revoking one Session
@@ -257,7 +256,6 @@ type selfSessionStoreFake struct {
 	store.SessionStore
 	events        *[]string
 	session       *model.Session
-	hashes        []string
 	revokedUserID string
 	revokedAt     time.Time
 	revokeCalls   int
@@ -295,7 +293,7 @@ func (s *selfSessionStoreFake) Revoke(_ context.Context, input *store.SessionRev
 		return nil, store.NewErrNotFound("session", input.SessionID.String())
 	}
 	s.session.RevokedAt = model.OptionalTimeFrom(input.RevokedAt)
-	return &store.SessionRevocationResult{Session: s.session, TokenHashes: append([]string(nil), s.hashes...)}, nil
+	return &store.SessionRevocationResult{Session: s.session}, nil
 }
 
 func (s *selfSessionStoreFake) RevokeAllForUser(_ context.Context, input *store.UserSessionsRevocation) (*store.UserSessionsRevocationResult, error) {
@@ -310,5 +308,5 @@ func (s *selfSessionStoreFake) RevokeAllForUser(_ context.Context, input *store.
 		return &store.UserSessionsRevocationResult{}, nil
 	}
 	s.session.RevokedAt = model.OptionalTimeFrom(input.RevokedAt)
-	return &store.UserSessionsRevocationResult{Sessions: []*model.Session{s.session}, TokenHashes: append([]string(nil), s.hashes...)}, nil
+	return &store.UserSessionsRevocationResult{Sessions: []*model.Session{s.session}}, nil
 }

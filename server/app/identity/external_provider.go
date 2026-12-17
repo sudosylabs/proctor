@@ -108,9 +108,6 @@ func (s *Service) requireExternalAuthentication() error {
 	if s.attempts == nil {
 		return errors.New("external authentication attempt accounting is required")
 	}
-	if s.invalidator == nil {
-		return errors.New("authentication invalidator is required")
-	}
 	if s.capabilities == nil || s.invitations == nil || s.recentAuthenticationTTL <= 0 {
 		return errors.New("external authentication method lifecycle dependencies are required")
 	}

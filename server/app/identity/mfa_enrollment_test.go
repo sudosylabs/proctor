@@ -207,7 +207,6 @@ type mfaApplicationStoreFake struct {
 	credential     *model.MFACredential
 	savedPending   *model.MFACredential
 	session        *model.Session
-	hashes         []string
 	consumed       bool
 	upgradeCalls   int
 	upgradedAt     time.Time
@@ -269,18 +268,17 @@ func (s *mfaApplicationStoreFake) ConsumeSecondFactor(ctx context.Context, input
 }
 
 // upgrade records the session upgrade a challenge makes.
-func (s *mfaApplicationStoreFake) upgrade(at time.Time) ([]string, error) {
+func (s *mfaApplicationStoreFake) upgrade(at time.Time) {
 	s.upgradeCalls++
 	s.upgradedAt = at
 	s.appendEvent("upgrade")
-	return append([]string(nil), s.hashes...), nil
 }
 
 func (s *mfaApplicationStoreFake) Activate(_ context.Context, input *store.MFAActivationMutation) (*store.MFAActivationResult, error) {
 	s.activation = input
 	active := *s.credential
 	active.State = model.MFAStateActive
-	return &store.MFAActivationResult{Credential: &active, Session: s.session, AccessTokenHashes: append([]string(nil), s.hashes...)}, nil
+	return &store.MFAActivationResult{Credential: &active, Session: s.session}, nil
 }
 
 func (s *mfaApplicationStoreFake) ReplaceRecoveryCodes(_ context.Context, input *store.MFARecoveryCodesRegeneration) error {
@@ -295,9 +293,9 @@ func (s *mfaApplicationStoreFake) SummarizeRecoveryCodes(context.Context, model.
 	return s.recoveryCodes, nil
 }
 
-func (s *mfaApplicationStoreFake) Disable(_ context.Context, input *store.MFADisablement) (*store.MFADisableResult, error) {
+func (s *mfaApplicationStoreFake) Disable(_ context.Context, input *store.MFADisablement) error {
 	s.disablement = input
-	return &store.MFADisableResult{AccessTokenHashes: append([]string(nil), s.hashes...)}, nil
+	return nil
 }
 
 type mfaApplicationUserStoreFake struct{ store.UserStore }
@@ -361,12 +359,9 @@ func (s *mfaApplicationStoreFake) Challenge(ctx context.Context, input *store.MF
 	if err := s.ConsumeSecondFactor(ctx, &store.MFASecondFactorConsumption{UserID: input.Principal.UserID, TimeStep: input.TimeStep, RecoveryCodeHash: input.RecoveryCodeHash, Now: input.VerifiedAt}); err != nil {
 		return nil, err
 	}
-	hashes, err := s.upgrade(input.VerifiedAt)
-	if err != nil {
-		return nil, err
-	}
+	s.upgrade(input.VerifiedAt)
 	s.appendEvent("audit_success")
-	return &store.SessionReauthenticationResult{Session: s.session, AccessTokenHashes: hashes}, nil
+	return &store.SessionReauthenticationResult{Session: s.session}, nil
 }
 
 // mfaPasswordCredentialsFake reports an account without a password credential

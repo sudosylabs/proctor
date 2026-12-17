@@ -38,23 +38,22 @@ type ConnectCommand struct {
 // ConnectionResult is the admitted attempt and what the desktop applies; it
 // also reports which sessions the admission revoked.
 type ConnectionResult struct {
-	Access                    CandidateConnectionAccess `json:"-"`
-	Security                  model.AdmittedSecurity
-	Attempt                   model.ExamAttempt
-	Workspace                 model.ExamAttemptWorkspace
-	Participation             store.ExamAttemptParticipationView
-	Connection                model.AttemptConnection
-	ClassID                   model.ClassID
-	Configuration             model.AttemptConfiguration
-	RuntimeCapabilities       store.CandidateRuntimeCapabilities
-	BrowserPolicy             *store.CandidateBrowserPolicy
-	LiveCorrections           []model.CandidateLiveCorrection
-	FirstAdmission            bool
-	ConnectionOpened          bool
-	RevokedSessionIDs         []model.SessionID
-	RevokedAccessTokenDigests []string
-	RevokedFencedAttempts     []model.SessionFencedAttempt `json:"-"`
-	Replayed                  bool
+	Access                CandidateConnectionAccess `json:"-"`
+	Security              model.AdmittedSecurity
+	Attempt               model.ExamAttempt
+	Workspace             model.ExamAttemptWorkspace
+	Participation         store.ExamAttemptParticipationView
+	Connection            model.AttemptConnection
+	ClassID               model.ClassID
+	Configuration         model.AttemptConfiguration
+	RuntimeCapabilities   store.CandidateRuntimeCapabilities
+	BrowserPolicy         *store.CandidateBrowserPolicy
+	LiveCorrections       []model.CandidateLiveCorrection
+	FirstAdmission        bool
+	ConnectionOpened      bool
+	RevokedSessionIDs     []model.SessionID
+	RevokedFencedAttempts []model.SessionFencedAttempt `json:"-"`
+	Replayed              bool
 }
 
 // ConnectExamAttempt idempotently admits the caller's registered, compatible
@@ -164,8 +163,7 @@ func (s *Service) ConnectExamAttempt(
 	// sessions it revoked closed and its opening announced.
 	if stored.Connected() && stored.ConnectionOpened && !stored.Replayed {
 		opened := ConnectionResult{Attempt: *stored.Attempt, Connection: *stored.Connection,
-			RevokedSessionIDs: stored.RevokedSessionIDs, RevokedAccessTokenDigests: stored.RevokedAccessTokenDigests,
-			RevokedFencedAttempts: stored.RevokedFencedAttempts}
+			RevokedSessionIDs: stored.RevokedSessionIDs, RevokedFencedAttempts: stored.RevokedFencedAttempts}
 		if effectErr := s.effects.ConnectionOpened(ctx, opened); effectErr != nil {
 			s.publisher.Report(ctx, "exam_attempt_connection_opened", effectErr)
 		}
@@ -304,21 +302,20 @@ func projectConnection(stored *store.ExamAttemptConnectResult, classID model.Cla
 
 	revokedSessionIDs := append([]model.SessionID(nil), stored.RevokedSessionIDs...)
 	return ConnectionResult{
-		Security:                  stored.Security,
-		Attempt:                   *stored.Attempt,
-		Workspace:                 *stored.Workspace,
-		Participation:             *stored.Participation,
-		Connection:                *stored.Connection,
-		ClassID:                   classID,
-		FirstAdmission:            stored.FirstAdmission,
-		Configuration:             stored.Configuration.Clone(),
-		RuntimeCapabilities:       stored.RuntimeCapabilities,
-		BrowserPolicy:             attemptaccess.CloneCandidateBrowserPolicy(stored.BrowserPolicy),
-		LiveCorrections:           model.CloneCandidateLiveCorrections(stored.LiveCorrections),
-		ConnectionOpened:          stored.ConnectionOpened,
-		RevokedSessionIDs:         revokedSessionIDs,
-		RevokedAccessTokenDigests: append([]string(nil), stored.RevokedAccessTokenDigests...),
-		RevokedFencedAttempts:     append([]model.SessionFencedAttempt(nil), stored.RevokedFencedAttempts...),
-		Replayed:                  stored.Replayed,
+		Security:              stored.Security,
+		Attempt:               *stored.Attempt,
+		Workspace:             *stored.Workspace,
+		Participation:         *stored.Participation,
+		Connection:            *stored.Connection,
+		ClassID:               classID,
+		FirstAdmission:        stored.FirstAdmission,
+		Configuration:         stored.Configuration.Clone(),
+		RuntimeCapabilities:   stored.RuntimeCapabilities,
+		BrowserPolicy:         attemptaccess.CloneCandidateBrowserPolicy(stored.BrowserPolicy),
+		LiveCorrections:       model.CloneCandidateLiveCorrections(stored.LiveCorrections),
+		ConnectionOpened:      stored.ConnectionOpened,
+		RevokedSessionIDs:     revokedSessionIDs,
+		RevokedFencedAttempts: append([]model.SessionFencedAttempt(nil), stored.RevokedFencedAttempts...),
+		Replayed:              stored.Replayed,
 	}, nil
 }

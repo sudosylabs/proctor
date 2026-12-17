@@ -131,7 +131,7 @@ func (s SQLUserStore) setDisabledIdempotently(
 					return nil, hydrateErr
 				}
 
-				value.Value = &store.UserDisabledStateResult{User: user, RevokedSessions: []*model.Session{}, RevokedTokenHashes: []string{}}
+				value.Value = &store.UserDisabledStateResult{User: user, RevokedSessions: []*model.Session{}}
 				return value, nil
 			},
 			completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value *userDisabledMutationResult, original string) error {
@@ -175,7 +175,7 @@ func changeUserDisabledState(
 		}
 
 		return &userDisabledMutationResult{
-			Value: &store.UserDisabledStateResult{User: currentUser, RevokedSessions: []*model.Session{}, RevokedTokenHashes: []string{}},
+			Value: &store.UserDisabledStateResult{User: currentUser, RevokedSessions: []*model.Session{}},
 			NoOp:  true,
 		}, nil
 	}
@@ -199,9 +199,8 @@ func changeUserDisabledState(
 	}
 
 	result := &store.UserDisabledStateResult{
-		User:               user,
-		RevokedSessions:    []*model.Session{},
-		RevokedTokenHashes: []string{},
+		User:            user,
+		RevokedSessions: []*model.Session{},
 	}
 	if input.Disabled {
 		if err = revokeDisabledUserSessions(ctx, tx, input, plan.revocationReason, result); err != nil {
@@ -312,7 +311,7 @@ func revokeDisabledUserSessions(
 	revocationReason model.SessionRevocationReason,
 	result *store.UserDisabledStateResult,
 ) error {
-	sessionRows, hashes, fenced, err := revokeAllUserSessions(
+	sessionRows, fenced, err := revokeAllUserSessions(
 		ctx,
 		tx,
 		input.ID.String(),
@@ -330,7 +329,6 @@ func revokeDisabledUserSessions(
 	if err != nil {
 		return err
 	}
-	result.RevokedTokenHashes = hashes
 	result.FencedAttempts = fenced
 	return nil
 }

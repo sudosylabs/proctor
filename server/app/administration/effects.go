@@ -39,21 +39,15 @@ func (s *Service) publishRoleBindingChanged(ctx context.Context, binding *model.
 	}
 }
 
-// publishAccessPolicyChanged closes the sessions a replacement revoked, drops
-// the cached authentication of those it shortened, and then tells everyone
-// who may view the policy to refetch it.
+// publishAccessPolicyChanged closes the sessions a replacement revoked and
+// then tells everyone who may view the policy to refetch it.
 func (s *Service) publishAccessPolicyChanged(
 	ctx context.Context,
 	institutionID model.InstitutionID,
 	replacement *store.AccessPolicyReplacementResult,
 ) error {
 	for _, revocation := range replacement.SessionRevocations {
-		s.security.SessionsRevoked(ctx, revocation.UserID, revocation.SessionIDs, revocation.AccessTokenHashes, revocation.FencedAttempts...)
-	}
-	// Shortened sessions stay live, so only their cached authentication is
-	// dropped.
-	for _, deadline := range replacement.SessionDeadlineChanges {
-		s.security.AuthenticationCacheInvalidated(ctx, deadline.UserID, deadline.AccessTokenHashes)
+		s.security.SessionsRevoked(ctx, revocation.UserID, revocation.SessionIDs, revocation.FencedAttempts...)
 	}
 	event, err := realtime.NewAccessPolicyChangedEvent(institutionID, replacement.Snapshot.Policy.Revision)
 	if err != nil {

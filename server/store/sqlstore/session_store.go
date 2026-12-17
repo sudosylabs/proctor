@@ -164,7 +164,8 @@ func (s SQLSessionStore) Save(
 // check of it. The node dated its proof by its own clock, so a proof the node
 // says came after the issuing instant is recorded at that instant: a fresh
 // session must never look authenticated in the future, which the recent
-// authentication and Desktop handover checks would refuse.
+// authentication and Desktop handover checks would refuse. The deadlines come
+// in with the issuing instant, as store.SessionCreation describes.
 func prepareIssuedSession(
 	session *model.Session,
 	credentials []*model.SessionCredential,
@@ -172,20 +173,27 @@ func prepareIssuedSession(
 ) (*model.Session, []*model.SessionCredential, error) {
 	candidate := *session
 	at = UTCTime(at)
+	// The caller measured the deadlines from LastActivityAt by its own clock
+	// (see store.SessionCreation). A clock ahead of the database's would make
+	// every lifetime longer than granted, so the deadlines come in by as much.
+	var shift time.Duration
+	if candidate.LastActivityAt.After(at) {
+		shift = at.Sub(UTCTime(candidate.LastActivityAt))
+		candidate.IdleExpiresAt = UTCTime(candidate.IdleExpiresAt.Add(shift))
+		candidate.ExpiresAt = UTCTime(candidate.ExpiresAt.Add(shift))
+		candidate.LastActivityAt = at
+	}
 	if candidate.AuthenticatedAt.After(at) {
 		candidate.AuthenticatedAt = at
 	}
 	if candidate.MFACompletedAt.Valid && candidate.MFACompletedAt.Time.After(at) {
 		candidate.MFACompletedAt = model.OptionalTimeFrom(at)
 	}
-	if candidate.LastActivityAt.After(at) {
-		candidate.LastActivityAt = at
-	}
 	candidate.PrepareCreate(model.NewSessionID(), at)
 	if err := candidate.Validate(); err != nil {
 		return nil, nil, err
 	}
-	prepared, err := prepareInitialSessionCredentials(&candidate, credentials, at)
+	prepared, err := prepareInitialSessionCredentials(&candidate, credentials, at, shift)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -337,6 +345,7 @@ func prepareInitialSessionCredentials(
 	session *model.Session,
 	credentials []*model.SessionCredential,
 	at time.Time,
+	shift time.Duration,
 ) ([]*model.SessionCredential, error) {
 	if len(credentials) != 2 {
 		return nil, store.NewErrInvalidInput("session", "credentials", len(credentials))
@@ -354,6 +363,7 @@ func prepareInitialSessionCredentials(
 
 		candidate := *credential
 		candidate.SessionID = session.ID
+		candidate.ExpiresAt = UTCTime(candidate.ExpiresAt.Add(shift))
 		candidate.PrepareCreate(model.NewSessionCredentialID(), at)
 		if err := candidate.Validate(); err != nil {
 			return nil, err

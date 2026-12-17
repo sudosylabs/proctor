@@ -396,7 +396,7 @@ func prepareDesktopExchangeSession(
 	credentials, err := prepareInitialSessionCredentials(&candidate, []*model.SessionCredential{
 		{Kind: model.SessionCredentialAccess, TokenHash: input.AccessTokenHash, ExpiresAt: now.Add(input.AccessLifetime)},
 		{Kind: model.SessionCredentialRefresh, TokenHash: input.RefreshTokenHash, ExpiresAt: now.Add(input.RefreshLifetime)},
-	}, now)
+	}, now, 0)
 	if err != nil {
 		return nil, nil, err
 	}

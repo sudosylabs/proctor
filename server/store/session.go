@@ -222,6 +222,14 @@ type SessionCredentialPurge struct {
 // first and the reset revokes it, or the stale proof fails with
 // ErrPasswordCredentialChanged. The login audit completes in the same commit,
 // so no session exists without its success record.
+//
+// Save issues the session at the database's time. The caller measures every
+// deadline (the session's idle and absolute expiry, each credential's expiry)
+// from the session's LastActivityAt, the instant it issued the session by its
+// own clock. When that instant is ahead of the database's, Save pulls every
+// deadline in by the difference, so no lifetime outlasts what the caller
+// granted from issuance; a caller behind the database loses that moment. The
+// saved credentials carry the deadlines as stored.
 type SessionCreation struct {
 	ExternalLoginStateID model.ExternalLoginStateID
 	Session              *model.Session

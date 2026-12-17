@@ -205,9 +205,12 @@ func (s *Service) createSession(
 		return nil, nil, sessionCreationError(command, saveErr)
 	}
 
-	if !hasAccessCredential(credentials) {
+	// The store issues the session at the database's time and moves the
+	// deadlines with it, so the tokens report the expiries it saved.
+	access, refresh := savedCredential(credentials, model.SessionCredentialAccess), savedCredential(credentials, model.SessionCredentialRefresh)
+	if access == nil || refresh == nil {
 		return nil, nil, authenticationUnavailable(
-			errors.New("saved session has no access credential"),
+			errors.New("saved session lacks an access or refresh credential"),
 		)
 	}
 
@@ -215,8 +218,8 @@ func (s *Service) createSession(
 		TokenType:        "Bearer",
 		AccessToken:      accessToken,
 		RefreshToken:     refreshToken,
-		AccessExpiresAt:  accessExpiresAt,
-		RefreshExpiresAt: refreshExpiresAt,
+		AccessExpiresAt:  access.ExpiresAt,
+		RefreshExpiresAt: refresh.ExpiresAt,
 	}, nil
 }
 
@@ -259,13 +262,13 @@ func sessionCreationError(command sessionIssuance, saveErr error) error {
 	return authenticationUnavailable(saveErr)
 }
 
-func hasAccessCredential(credentials []*model.SessionCredential) bool {
-	for _, savedCredential := range credentials {
-		if savedCredential.Kind == model.SessionCredentialAccess {
-			return true
+func savedCredential(credentials []*model.SessionCredential, kind model.SessionCredentialKind) *model.SessionCredential {
+	for _, credential := range credentials {
+		if credential != nil && credential.Kind == kind {
+			return credential
 		}
 	}
-	return false
+	return nil
 }
 
 func sessionDeadline(now time.Time, lifetime time.Duration, absoluteExpiresAt time.Time) time.Time {

@@ -188,4 +188,17 @@ func testSessionIssuedByTheDatabaseClock(t *testing.T, ss store.Store) {
 	principal := sessionPrincipal(stored, savedCredentials[0])
 	require.True(t, principal.IsRecentlyAuthenticated(after, time.Minute),
 		"a session issued a moment ago is not recently authenticated by the database clock")
+
+	// Every deadline keeps the lifetime the node granted from its issuing
+	// instant; none outlasts it because the node's clock was ahead.
+	require.Equal(t, session.IdleExpiresAt.Sub(nodeNow), stored.IdleExpiresAt.Sub(stored.CreatedAt), "idle lifetime")
+	require.Equal(t, session.ExpiresAt.Sub(nodeNow), stored.ExpiresAt.Sub(stored.CreatedAt), "absolute lifetime")
+	granted := map[model.SessionCredentialKind]time.Duration{}
+	for _, credential := range credentials {
+		granted[credential.Kind] = credential.ExpiresAt.Sub(nodeNow)
+	}
+	require.Len(t, savedCredentials, 2)
+	for _, credential := range savedCredentials {
+		require.Equal(t, granted[credential.Kind], credential.ExpiresAt.Sub(stored.CreatedAt), "%s lifetime", credential.Kind)
+	}
 }

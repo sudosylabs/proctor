@@ -506,7 +506,10 @@ func TestExternalIdentityAdmissionMode(t *testing.T, ss store.Store, mode model.
 		require.NoError(t, getErr)
 		period, getErr := ss.AcademicPeriod().Get(ctx, invitation.AcademicPeriodID)
 		require.NoError(t, getErr)
-		existingIssue := studentClassInvitationIssueFixture(t, ss, existingUser, class, period, model.NowUTC())
+		// A student class invitation is created at the instant it is issued
+		// with, and claiming it checks that instant against the Store's clock,
+		// so it is issued by that clock: the host's may run ahead of it.
+		existingIssue := studentClassInvitationIssueFixture(t, ss, existingUser, class, period, DatabaseNow(t, ss))
 		existingIssue.Invitation.TargetEmail = existingUser.Email
 		require.NoError(t, existingIssue.Invitation.Validate())
 		existingIssueResult, issueErr := ss.Invitation().IssueStudentClass(ctx, existingIssue, nil)

@@ -618,9 +618,7 @@ func (s SQLBrowserAuthenticationStore) CreateInvitation(
 		}
 
 		now = model.TimeUTC(now)
-		if invitation.State != model.InvitationPending ||
-			!now.Before(invitation.ExpiresAt) ||
-			(invitation.IntendedEndsAt.Valid && !now.Before(invitation.IntendedEndsAt.Time)) {
+		if !invitation.IsPendingAt(now) {
 			return nil, store.NewErrConflict("invitation", "browser_handoff_invalid", nil)
 		}
 

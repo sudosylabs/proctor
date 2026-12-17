@@ -79,9 +79,7 @@ func (s SQLInvitationStore) AcceptScopedRole(
 			return nil, err
 		}
 
-		if invitation.State != model.InvitationPending ||
-			!databaseNow.Before(invitation.ExpiresAt) ||
-			(invitation.IntendedEndsAt.Valid && !databaseNow.Before(invitation.IntendedEndsAt.Time)) {
+		if !invitation.IsPendingAt(databaseNow) {
 			return nil, store.NewErrConflict("invitation", "invitation_not_pending", nil)
 		}
 
@@ -1188,9 +1186,7 @@ func lockInvitationRowByClaim(ctx context.Context, tx *sqlxTxWrapper, claimHash 
 
 // requirePendingInvitation rejects an invitation that is no longer pending or whose admission window has closed.
 func requirePendingInvitation(invitation *model.Invitation, databaseNow time.Time) error {
-	if invitation.State != model.InvitationPending ||
-		!databaseNow.Before(invitation.ExpiresAt) ||
-		(invitation.IntendedEndsAt.Valid && !databaseNow.Before(invitation.IntendedEndsAt.Time)) {
+	if !invitation.IsPendingAt(databaseNow) {
 		return store.NewErrConflict("invitation", "invitation_not_pending", nil)
 	}
 

@@ -448,7 +448,7 @@ func (i *Invitation) Accept(userID UserID, affiliationID AffiliationID, classMem
 	}
 
 	at = TimeUTC(at)
-	if at.Before(i.CreatedAt) || !i.claimOpenAt(at) {
+	if at.Before(i.CreatedAt) || !i.ClaimOpenAt(at) {
 		return invalidModelError("Invitation.Accept", "invitation", "", "invitation cannot be accepted at this time", "")
 	}
 
@@ -492,7 +492,7 @@ func (i *Invitation) AcceptTeacherAcademicUnit(
 	}
 
 	at = TimeUTC(at)
-	if at.Before(i.CreatedAt) || !i.claimOpenAt(at) {
+	if at.Before(i.CreatedAt) || !i.ClaimOpenAt(at) {
 		return invalidModelError(
 			"Invitation.AcceptTeacherAcademicUnit",
 			"invitation",
@@ -525,7 +525,7 @@ func (i *Invitation) AcceptScopedRole(userID UserID, bindingID RoleBindingID, at
 	}
 
 	at = TimeUTC(at)
-	if at.Before(i.CreatedAt) || !i.claimOpenAt(at) {
+	if at.Before(i.CreatedAt) || !i.ClaimOpenAt(at) {
 		return invalidModelError("Invitation.AcceptScopedRole", "invitation", "", "scoped Role invitation cannot be accepted at this time", "")
 	}
 
@@ -562,7 +562,7 @@ func (i *Invitation) Expire(at time.Time) error {
 		return invalidModelError("Invitation.Expire", "invitation", "", "invitation cannot be expired", "")
 	}
 	at = TimeUTC(at)
-	elapsed := !i.claimOpenAt(at)
+	elapsed := !i.ClaimOpenAt(at)
 	if at.Before(i.CreatedAt) || !elapsed {
 		return invalidModelError("Invitation.Expire", "invitation", "", "invitation cannot be expired at this time", "")
 	}
@@ -581,7 +581,7 @@ func (i *Invitation) Resend(claimHash string, at time.Time) error {
 	}
 
 	at = TimeUTC(at)
-	if at.Before(i.CreatedAt) || !i.claimOpenAt(at) {
+	if at.Before(i.CreatedAt) || !i.ClaimOpenAt(at) {
 		return invalidModelError("Invitation.Resend", "invitation", "", "invitation cannot be resent at this time", "")
 	}
 
@@ -638,7 +638,7 @@ func (i *Invitation) terminalizeAdministratively(state InvitationState, at time.
 	}
 
 	at = TimeUTC(at)
-	if at.Before(i.CreatedAt) || !i.claimOpenAt(at) {
+	if at.Before(i.CreatedAt) || !i.ClaimOpenAt(at) {
 		return invalidModelError(
 			"Invitation.terminalizeAdministratively",
 			"invitation",
@@ -668,13 +668,16 @@ func (i *Invitation) EffectiveStartsAt(acceptedAt time.Time) time.Time {
 // at: the invitation is pending and its claim window is open. It does not
 // replace rechecking policy or the package.
 func (i *Invitation) IsPendingAt(at time.Time) bool {
-	return i != nil && i.State == InvitationPending && i.claimOpenAt(TimeUTC(at))
+	return i != nil && i.State == InvitationPending && i.ClaimOpenAt(TimeUTC(at))
 }
 
-// claimOpenAt reports whether an invitation can still be acted on at at: its
+// ClaimOpenAt reports whether an invitation can still be acted on at at: its
 // claim lifetime has not run out, and the relationship it packages has not
-// already ended. Accepting, resending and expiring all read this one window.
-func (i *Invitation) claimOpenAt(at time.Time) bool {
+// already ended. Accepting, resending, expiring and the stores' pre-checks all
+// read it. The expiry sweep's SQL (invitation_administration_store.go) states
+// its complement and must change with it.
+func (i *Invitation) ClaimOpenAt(at time.Time) bool {
+	at = TimeUTC(at)
 	return at.Before(i.ExpiresAt) && (!i.IntendedEndsAt.Valid || at.Before(i.IntendedEndsAt.Time))
 }
 

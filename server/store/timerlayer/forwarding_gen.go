@@ -86,6 +86,7 @@ const (
 	methodCommitCopy                               methodName = "commit_copy"
 	methodCommitMailRecipient                      methodName = "commit_mail_recipient"
 	methodCommitOnboardingImport                   methodName = "commit_onboarding_import"
+	methodCommitted                                methodName = "committed"
 	methodComplete                                 methodName = "complete"
 	methodCompleteCall                             methodName = "complete_call"
 	methodCompleteDelivery                         methodName = "complete_delivery"
@@ -423,6 +424,7 @@ const (
 	methodReplaceFile                              methodName = "replace_file"
 	methodReplaceRecoveryCodes                     methodName = "replace_recovery_codes"
 	methodReplaceRekeyTarget                       methodName = "replace_rekey_target"
+	methodReplay                                   methodName = "replay"
 	methodReplayAdministration                     methodName = "replay_administration"
 	methodReplayCopy                               methodName = "replay_copy"
 	methodReplayIssue                              methodName = "replay_issue"
@@ -3264,6 +3266,18 @@ func (s *timedAuditExportStore) BeginPurgeBatch(arg0 context.Context, arg1 int) 
 func (s *timedAuditExportStore) CompletePurge(arg0 context.Context, arg1 store.AuditExportArtifact) error {
 	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateAuditExport, methodCompletePurge), func(callCtx context.Context) error {
 		return s.next.CompletePurge(callCtx, arg1)
+	})
+}
+
+func (s *timedExamResourceStore) Committed(arg0 context.Context, arg1 *store.CommandIdempotency) (bool, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodCommitted), func(callCtx context.Context) (bool, error) {
+		return s.next.Committed(callCtx, arg1)
+	})
+}
+
+func (s *timedExamResourceStore) Replay(arg0 context.Context, arg1 store.ExamDraftContentChange, arg2 *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodReplay), func(callCtx context.Context) (*store.ExamResourceReceipt, error) {
+		return s.next.Replay(callCtx, arg1, arg2)
 	})
 }
 

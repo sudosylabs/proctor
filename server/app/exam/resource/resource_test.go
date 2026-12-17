@@ -133,6 +133,7 @@ type storeFake struct {
 	updateResult     *store.ExamResourceReceipt
 	reserveCalls     int
 	finalizeCalls    int
+	replayCalls      int
 	replayAfterFirst bool
 	committed        *store.ExamResourceReceipt
 	idempotency      *store.CommandIdempotency
@@ -170,6 +171,21 @@ func (s *storeFake) FinalizeUpload(_ context.Context, in *store.ExamResourceUplo
 		s.committed = &receipt
 	}
 	return &receipt, nil
+}
+
+// Committed reports the command the fake committed first when replayAfterFirst
+// is set; Replay returns its receipt as a replay.
+func (s *storeFake) Committed(context.Context, *store.CommandIdempotency) (bool, error) {
+	s.f.order = append(s.f.order, "committed")
+	return s.replayAfterFirst && s.committed != nil, nil
+}
+func (s *storeFake) Replay(_ context.Context, _ store.ExamDraftContentChange, command *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
+	s.f.order = append(s.f.order, "replay")
+	s.replayCalls++
+	s.idempotency = command
+	replay := *s.committed
+	replay.Replayed = true
+	return &replay, nil
 }
 func (s *storeFake) UpdateMetadata(_ context.Context, input *store.ExamResourceMetadataUpdate, command *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
 	s.updateCalls++
@@ -265,6 +281,7 @@ func draftUpdated(t *testing.T, examID model.ExamID, draftRevision int64) realti
 type contentFake struct {
 	f               *fixture
 	storeCalls      int
+	removed         []model.FileRevisionID
 	storeErr        error
 	openedRevision  model.FileRevisionID
 	openedRendition model.FileRenditionID
@@ -283,7 +300,8 @@ func (c *contentFake) OpenExamResource(_ context.Context, revision model.FileRev
 	c.openedRevision, c.openedRendition = revision, rendition
 	return io.NopCloser(strings.NewReader("protected")), nil
 }
-func (c *contentFake) RemoveExamResource(context.Context, model.FileRevisionID, model.FileRenditionID) error {
+func (c *contentFake) RemoveExamResource(_ context.Context, revision model.FileRevisionID, _ model.FileRenditionID) error {
+	c.removed = append(c.removed, revision)
 	return nil
 }
 func testRecord(examID model.ExamID, resourceID model.ExamResourceID, entryID model.FileEntryID, revisionID model.FileRevisionID, draftRevision int64) store.ExamResourceRecord {

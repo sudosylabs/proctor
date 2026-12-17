@@ -162,6 +162,16 @@ func (s *examResourceLedger) FinalizeUpload(_ context.Context, input *store.Exam
 	return &store.ExamResourceReceipt{ResourceID: input.Resource.ID, DraftRevision: revision, Changed: true}, nil
 }
 
+// Committed finds nothing: the ledger keeps no command outcomes, so every
+// upload reaches FinalizeUpload.
+func (s *examResourceLedger) Committed(context.Context, *store.CommandIdempotency) (bool, error) {
+	return false, nil
+}
+
+func (s *examResourceLedger) Replay(context.Context, store.ExamDraftContentChange, *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
+	return nil, errors.New("the exam resource ledger keeps no command outcomes")
+}
+
 func (s *examResourceLedger) List(_ context.Context, examID model.ExamID) ([]store.ExamResourceRecord, error) {
 	var listed []store.ExamResourceRecord
 	for _, record := range s.records {

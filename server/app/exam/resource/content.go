@@ -85,6 +85,10 @@ func (s *Service) CreateExamResource(
 	if err != nil {
 		return store.ExamResourceReceipt{}, err
 	}
+	receipt, replayed, err := s.replayUpload(ctx, inv, authorization, command.ExamID, command.ExpectedDraftRevision, commandIdempotency, "add")
+	if replayed || err != nil {
+		return receipt, err
+	}
 
 	items, err := s.resources.List(ctx, command.ExamID)
 	if err != nil {
@@ -187,6 +191,10 @@ func (s *Service) ReplaceExamResourceContent(
 	if err != nil {
 		return store.ExamResourceReceipt{}, err
 	}
+	receipt, replayed, err := s.replayUpload(ctx, inv, authorization, command.ExamID, command.ExpectedDraftRevision, commandIdempotency, "replace_content")
+	if replayed || err != nil {
+		return receipt, err
+	}
 
 	current, err := s.resources.Get(ctx, command.ExamID, command.ResourceID)
 	if err != nil {
@@ -250,6 +258,37 @@ func (s *Service) ReplaceExamResourceContent(
 	)
 }
 
+// replayUpload returns the receipt of an upload already committed under this
+// key, with replayed set; with nothing committed it returns neither a receipt
+// nor an error. It runs before anything is reserved or stored, so a retry
+// whose reply was lost depends neither on the resource as it is now (another
+// editor may have removed it since) nor on storing the bytes again. The caller
+// has already authorized this submission to change the exam's resources.
+func (s *Service) replayUpload(
+	ctx context.Context,
+	inv invocation.Invocation,
+	authorization authorizationDecision,
+	examID model.ExamID,
+	expected int64,
+	commandIdempotency *store.CommandIdempotency,
+	operation string,
+) (store.ExamResourceReceipt, bool, error) {
+	committed, err := s.resources.Committed(ctx, commandIdempotency)
+	if err != nil {
+		return store.ExamResourceReceipt{}, false, storeErrors.Translate(err)
+	}
+	if !committed {
+		return store.ExamResourceReceipt{}, false, nil
+	}
+	change, err := s.beginChange(ctx, inv, authorization, examID, expected, operation, map[string]any{})
+	if err != nil {
+		return store.ExamResourceReceipt{}, false, err
+	}
+	receipt, err := s.resources.Replay(ctx, change, commandIdempotency)
+	result, err := s.finishChange(ctx, change, receipt, err)
+	return result, err == nil, err
+}
+
 func (s *Service) finalizeUpload(
 	ctx context.Context,
 	inv invocation.Invocation,
@@ -275,6 +314,11 @@ func (s *Service) finalizeUpload(
 		LeaseID:                leaseID,
 		Rendition:              rendition,
 	}, commandIdempotency)
+	if err == nil && result != nil && result.Replayed {
+		// A submission of the same command committed while this one was
+		// uploading; these bytes never became visible.
+		_ = s.content.RemoveExamResource(ctx, rendition.RevisionID, rendition.ID)
+	}
 	return s.finishChange(ctx, change, result, err)
 }
 

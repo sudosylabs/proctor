@@ -391,6 +391,36 @@ func replayExamResourceCommand(
 	return outcome.receipt(true), nil
 }
 
+func (s SQLExamResourceStore) Committed(ctx context.Context, command *store.CommandIdempotency) (bool, error) {
+	if !isPlainCommand(command) {
+		return false, store.NewErrInvalidInput("exam_resource", "command", nil)
+	}
+	return runSQLTransaction(ctx, s.GetMaster().Begin, "exam resource command lookup", func(
+		ctx context.Context,
+		tx *sqlxTxWrapper,
+	) (bool, error) {
+		if err := lockCommandIdempotency(ctx, tx, command); err != nil {
+			return false, err
+		}
+		earlier, err := findCommandOutcome(ctx, tx, command)
+		return earlier != nil, err
+	})
+}
+
+// Replay goes through changeResources so that it replays under the same lock
+// and audit as every other resource command. Its change runs only when nothing
+// committed under the key, which Committed has just ruled out.
+func (s SQLExamResourceStore) Replay(
+	ctx context.Context,
+	input store.ExamDraftContentChange,
+	command *store.CommandIdempotency,
+) (*store.ExamResourceReceipt, error) {
+	return s.changeResources(ctx, "replay", input, command,
+		func(context.Context, *sqlxTxWrapper, time.Time) (examResourceChange, error) {
+			return examResourceChange{}, store.NewErrConflict("command_outcome", "command_outcome_missing", nil)
+		})
+}
+
 func (o examResourceOutcome) receipt(replayed bool) *store.ExamResourceReceipt {
 	return &store.ExamResourceReceipt{ResourceID: o.ResourceID, DraftRevision: o.DraftRevision, Changed: o.Changed, Replayed: replayed}
 }

@@ -94,14 +94,23 @@ type ExamResourceReceipt struct {
 
 // ExamResourceStore persists draft resources, uploaded in two phases.
 // ReserveUpload stores only pending file metadata and deliberately ignores the
-// exam and draft, so a retry can still reach its stored outcome after the
-// original advanced the draft. FinalizeUpload rechecks the active exam, draft
+// exam and draft. FinalizeUpload rechecks the active exam, draft
 // revision, the caller's authority, lease, purpose and rendition, then
 // atomically publishes the file revision, selects it, advances the draft and
 // completes the audit. The other mutations recheck the same things.
 // RestoreContent selects the file revision a published revision froze for
 // the resource; it refuses a resource that revision lacks.
+//
+// Committed and Replay let an upload find its committed outcome before it
+// reserves or stores anything, so a retry depends neither on the resource as
+// it is now (it may have been removed since) nor on storing the bytes again.
+// Committed waits for a submission of the same command still in flight and
+// refuses a key reused for a different request. Replay returns the committed
+// receipt and completes this submission's audit as its replay; with nothing
+// committed under the key it is a conflict.
 type ExamResourceStore interface {
+	Committed(context.Context, *CommandIdempotency) (bool, error)
+	Replay(context.Context, ExamDraftContentChange, *CommandIdempotency) (*ExamResourceReceipt, error)
 	ReserveUpload(context.Context, *ExamResourceUploadReservation) (*FileUpload, error)
 	FinalizeUpload(context.Context, *ExamResourceUploadFinalization, *CommandIdempotency) (*ExamResourceReceipt, error)
 	List(context.Context, model.ExamID) ([]ExamResourceRecord, error)

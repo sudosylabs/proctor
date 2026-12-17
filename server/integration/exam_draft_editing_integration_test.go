@@ -46,6 +46,7 @@ type draftEditing struct {
 	handler     http.Handler
 	persistence *sqlstore.SQLStore
 	replies     *losingDraftEditReplies
+	uploads     *losingUploadReplies
 	cluster     *userSettingsRecordingCluster
 	institution model.InstitutionID
 	admin       model.UserID
@@ -55,13 +56,15 @@ type draftEditing struct {
 }
 
 // draftEditingStore is the real Store, except that a test can lose the reply
-// to a draft edit.
+// to a draft edit or to a resource upload.
 type draftEditingStore struct {
 	store.Store
 	authoring *losingDraftEditReplies
+	uploads   *losingUploadReplies
 }
 
 func (s *draftEditingStore) ExamAuthoring() store.ExamAuthoringStore { return s.authoring }
+func (s *draftEditingStore) ExamResource() store.ExamResourceStore   { return s.uploads }
 
 // losingDraftEditReplies commits a draft edit and then, when lose is set,
 // reports a broken connection instead of the receipt. The server cannot tell
@@ -79,6 +82,25 @@ func (s *losingDraftEditReplies) EditDraft(ctx context.Context, edit *store.Exam
 	return receipt, err
 }
 
+// losingUploadReplies commits a resource upload and then, when lose is set,
+// reports a broken connection instead of the receipt.
+type losingUploadReplies struct {
+	store.ExamResourceStore
+	lose atomic.Bool
+}
+
+func (s *losingUploadReplies) FinalizeUpload(
+	ctx context.Context,
+	input *store.ExamResourceUploadFinalization,
+	command *store.CommandIdempotency,
+) (*store.ExamResourceReceipt, error) {
+	receipt, err := s.ExamResourceStore.FinalizeUpload(ctx, input, command)
+	if err == nil && s.lose.Load() {
+		return nil, errors.New("connection lost after commit")
+	}
+	return receipt, err
+}
+
 const draftEditingPassword = "correct horse battery staple"
 
 func newDraftEditing(t *testing.T) *draftEditing {
@@ -87,7 +109,8 @@ func newDraftEditing(t *testing.T) *draftEditing {
 	persistence := openIsolatedAuthenticationStore(t)
 	recorder := &userSettingsRecordingCluster{nodeID: "draft-editing-node"}
 	replies := &losingDraftEditReplies{ExamAuthoringStore: persistence.ExamAuthoring()}
-	helper := testlib.Setup(t, testlib.WithStore(&draftEditingStore{Store: persistence, authoring: replies}), testlib.WithCluster(recorder))
+	uploads := &losingUploadReplies{ExamResourceStore: persistence.ExamResource()}
+	helper := testlib.Setup(t, testlib.WithStore(&draftEditingStore{Store: persistence, authoring: replies, uploads: uploads}), testlib.WithCluster(recorder))
 	bootstrap, err := helper.App.Identity.BootstrapInstallation(ctx, invocation.Invocation{}, identity.BootstrapInstallationCommand{
 		InstitutionName: "northbridge", InstitutionDisplayName: "Northbridge University",
 		AdministratorUsername: "draft-admin", AdministratorEmail: "draft-admin@example.edu",
@@ -114,7 +137,7 @@ func newDraftEditing(t *testing.T) *draftEditing {
 	require.NoError(t, err)
 
 	fixture := &draftEditing{
-		handler: helper.Handler(), persistence: persistence, replies: replies, cluster: recorder,
+		handler: helper.Handler(), persistence: persistence, replies: replies, uploads: uploads, cluster: recorder,
 		institution: bootstrap.Institution.ID, admin: bootstrap.Administrator.ID, teacher: teacher.ID,
 		token: loginIntegrationUser(t, helper.Handler(), teacher.Username, draftEditingPassword, model.SessionClientCLI, "draft-teacher-cli").Tokens.AccessToken,
 	}

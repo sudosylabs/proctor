@@ -275,3 +275,35 @@ func (t *transactionTestTx) Rollback() error {
 	*t.events = append(*t.events, "rollback")
 	return t.rollbackErr
 }
+
+func TestRehearsedRetryRunsEveryBodyTwiceAndCommitsOnce(t *testing.T) {
+	t.Parallel()
+
+	retrier := &transactionRetrier{policy: TransactionRetry{Attempts: 2, InitialBackoff: time.Millisecond, MaxBackoff: time.Millisecond}, rehearse: true}
+	run := func(once bool) []string {
+		var events []string
+		begin := func(context.Context) (*transactionTestTx, error) {
+			events = append(events, "begin")
+			return &transactionTestTx{events: &events, retry: retrier}, nil
+		}
+		body := func(context.Context, *transactionTestTx) (string, error) {
+			events = append(events, "body")
+			return "done", nil
+		}
+		var result string
+		var err error
+		if once {
+			result, err = runSQLTransactionOnce(context.Background(), begin, "attempt", body)
+		} else {
+			result, err = runSQLTransaction(context.Background(), begin, "attempt", body)
+		}
+		require.NoError(t, err)
+		require.Equal(t, "done", result)
+		return events
+	}
+
+	require.Equal(t, []string{"begin", "body", "rollback", "begin", "body", "commit", "rollback"}, run(false),
+		"the first attempt runs its whole body, then rolls back before commit")
+	require.Equal(t, []string{"begin", "body", "commit", "rollback"}, run(true),
+		"a body that must run once is not rehearsed")
+}

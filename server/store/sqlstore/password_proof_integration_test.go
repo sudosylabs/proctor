@@ -71,6 +71,7 @@ func TestPasswordProofRehashSerializesWithReset(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	persistence, institution, user, password := passwordProofFixture(t, ctx)
+	persistence.runOnce()
 	completion := passwordProofReset(t, ctx, persistence, institution, user)
 	controllerPID, release := pausePasswordProofWrite(t, ctx, persistence, true)
 	resetResult, rehashResult := make(chan error, 1), make(chan error, 1)

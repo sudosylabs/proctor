@@ -26,7 +26,7 @@ func TestDesktopAuthorizationExchangeSerializesWithCompatibilityPolicyReplacemen
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	persistence := openTestStore(t)
+	persistence := openTestStore(t).runOnce()
 	resetTestStore(t, persistence)
 	institution, err := persistence.SeedInstitution(ctx, &model.Institution{
 		Name: "desktop-policy-fence", DisplayName: "Desktop Policy Fence",
@@ -57,7 +57,7 @@ func TestDesktopAuthorizationExchangeSerializesWithCompatibilityPolicyReplacemen
 
 func TestExamAttemptAdmissionSerializesWithCompatibilityPolicyReplacement(t *testing.T) {
 	t.Parallel()
-	persistence := openTestStore(t)
+	persistence := openTestStore(t).runOnce()
 	resetTestStore(t, persistence)
 	storetest.TestExamAttemptCompatibilityPolicySerialization(
 		t,

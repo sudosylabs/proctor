@@ -88,7 +88,7 @@ func executeSQLTransaction[Tx transactionFinalizer, T any](
 ) (T, error) {
 	var delay time.Duration
 	for attempt := 1; ; attempt++ {
-		result, retrier, err := attemptSQLTransaction(ctx, begin, policy, body)
+		result, retrier, err := attemptSQLTransaction(ctx, begin, policy, body, attempt)
 		if err == nil || policy.once {
 			return result, err
 		}
@@ -105,6 +105,7 @@ func attemptSQLTransaction[Tx transactionFinalizer, T any](
 	begin func(context.Context) (Tx, error),
 	policy sqlTransactionPolicy[T],
 	body func(context.Context, Tx) (T, error),
+	attempt int,
 ) (T, *transactionRetrier, error) {
 	var zero T
 	tx, err := begin(ctx)
@@ -116,6 +117,9 @@ func attemptSQLTransaction[Tx transactionFinalizer, T any](
 	result, err := body(ctx, tx)
 	if err != nil {
 		return zero, tx.retrier(), err
+	}
+	if retrier := tx.retrier(); retrier != nil && retrier.rehearse && attempt == 1 && !policy.once {
+		return zero, retrier, rehearsedDeadlock
 	}
 	if !policy.commit {
 		return result, nil, nil

@@ -123,6 +123,12 @@ decides only from the rows it locks needs none of this.
   run once uses `runSQLTransactionOnce`. Statements run outside a transaction
   are not retried. Test stores run every transaction once, so a lock-order
   test still fails on its first deadlock.
+- **Rehearse a retry:** `PROCTOR_TEST_REHEARSE_RETRIES=1` on the sqlstore
+  integration suite fails every first attempt as a deadlock once its body has
+  run, so every body runs twice. Run it after writing or changing a
+  transaction body: a body that keeps state between attempts or acts outside
+  its transaction fails its own tests. A test that pins one interleaving of
+  concurrent transactions opts out with `runOnce()`.
 - **Cache:** no Store read is cached in process. Authorization, roles,
   sessions, credentials, MFA and revocation must never be. Caching any read
   needs its own reviewed design, including how every node learns of a change.

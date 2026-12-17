@@ -81,7 +81,7 @@ func TestAssistantProposalAppliedBeforeSeal(t *testing.T) {
 
 func TestAssistantAttributionLookupFailureKeepsSave(t *testing.T) {
 	t.Parallel()
-	persistence := openTestStore(t)
+	persistence := openTestStore(t).runOnce()
 	resetPristineTestStore(t, persistence)
 	storetest.TestAssistantProposalAttributionStore(t, persistence, func(t *testing.T) {
 		t.Helper()

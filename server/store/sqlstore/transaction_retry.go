@@ -12,7 +12,10 @@ import (
 	"errors"
 	"fmt"
 	"sync/atomic"
+
 	"time"
+
+	"github.com/lib/pq"
 )
 
 // TransactionRetry bounds how often a transaction runs again after
@@ -25,7 +28,8 @@ import (
 //
 // The zero value runs every transaction once. Tests leave it so, which keeps
 // a lock-order test failing on its first deadlock instead of retrying past
-// it.
+// it. To check that bodies really can run twice, run the integration suite
+// with PROCTOR_TEST_REHEARSE_RETRIES set: see rehearsedDeadlock.
 type TransactionRetry struct {
 	// Attempts counts the first run; 1 or less runs once.
 	Attempts       int
@@ -57,7 +61,18 @@ type transactionRetrier struct {
 	policy    TransactionRetry
 	retried   atomic.Uint64
 	exhausted atomic.Uint64
+	// rehearse, for tests only, fails the first attempt of every transaction
+	// as a deadlock once its body has run, so the body runs again on a fresh
+	// transaction: see rehearsedDeadlock.
+	rehearse bool
 }
+
+// rehearsedDeadlock is the failure a rehearsing retrier gives a first
+// attempt. It is what PostgreSQL would report had the deadlock struck as the
+// body finished, the latest moment it can, when the body has done all it
+// would do outside the transaction: a test suite run this way shows whether
+// every body really can run twice.
+var rehearsedDeadlock = &pq.Error{Code: postgresDeadlockDetected, Message: "rehearsed deadlock: the transaction runs again"}
 
 // TransactionRetryCounts is how many transactions this Store ran again, and
 // how many still failed transiently on their last attempt.

@@ -12,7 +12,6 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/sudosylabs/proctor/server/store/localcachelayer"
 	"github.com/sudosylabs/proctor/server/store/timerlayer"
 )
 
@@ -24,15 +23,6 @@ func (m *Module) newStoreAndWebSocketCollectors() {
 			Name:      "operation_duration_seconds",
 			Help:      "Authoritative store operation duration.",
 			Buckets:   prometheus.DefBuckets,
-		},
-		[]string{"operation", "outcome"},
-	)
-	m.storeCache = prometheus.NewCounterVec(
-		prometheus.CounterOpts{
-			Namespace: "proctor",
-			Subsystem: "store_cache",
-			Name:      "requests_total",
-			Help:      "Process-local store cache decisions.",
 		},
 		[]string{"operation", "outcome"},
 	)
@@ -126,9 +116,6 @@ func (m *Module) newStoreAndWebSocketCollectors() {
 func (m *Module) Observe(operation timerlayer.Operation, result timerlayer.Outcome, duration time.Duration) {
 	m.storeDuration.WithLabelValues(operation.String(), string(result)).Observe(duration.Seconds())
 }
-func (m *Module) ObserveStoreCache(operation localcachelayer.Operation, result localcachelayer.Outcome) {
-	m.storeCache.WithLabelValues(operation.String(), string(result)).Inc()
-}
 func (m *Module) ObserveStoreRetry(result string) {
 	if m != nil {
 		m.storeRetries.WithLabelValues(result).Inc()
@@ -186,8 +173,3 @@ func (m *Module) AddWebSocketSubscriptions(delta int) {
 }
 
 var _ timerlayer.Recorder = (*Module)(nil)
-
-// StoreCacheRecorder adapts m to the store cache layer's recorder.
-func (m *Module) StoreCacheRecorder() localcachelayer.Recorder {
-	return localcachelayer.RecorderFunc(m.ObserveStoreCache)
-}

@@ -41,20 +41,27 @@ import (
 type hookStore struct {
 	store.Store
 	pluginSettings store.PluginSettingsStore
-	closed         atomic.Bool
-	pingAttempts   atomic.Int64
-	ping           func(int64) error
-	validateErr    error
-	closedCount    atomic.Int64
-	closeEvents    *hookCloseEvents
-	closeErr       error
+	// onPluginSettings runs when plugin activation asks for its settings.
+	onPluginSettings func()
+	closed           atomic.Bool
+	pingAttempts     atomic.Int64
+	ping             func(int64) error
+	validateErr      error
+	closedCount      atomic.Int64
+	closeEvents      *hookCloseEvents
+	closeErr         error
 }
 
 func (s *hookStore) SystemActivity() store.SystemActivityStore { return nil }
 
-func (s *hookStore) Institution() store.InstitutionStore                 { return hookInstitutionStore{} }
-func (s *hookStore) AccessPolicy() store.AccessPolicyStore               { return hookAccessPolicyStore{} }
-func (s *hookStore) PluginSettings() store.PluginSettingsStore           { return s.pluginSettings }
+func (s *hookStore) Institution() store.InstitutionStore   { return hookInstitutionStore{} }
+func (s *hookStore) AccessPolicy() store.AccessPolicyStore { return hookAccessPolicyStore{} }
+func (s *hookStore) PluginSettings() store.PluginSettingsStore {
+	if s.onPluginSettings != nil {
+		s.onPluginSettings()
+	}
+	return s.pluginSettings
+}
 func (s *hookStore) EnvironmentProfile() store.EnvironmentProfileStore   { return nil }
 func (s *hookStore) AttemptEnvironment() store.AttemptEnvironmentStore   { return nil }
 func (s *hookStore) AttemptRuntimeLease() store.AttemptRuntimeLeaseStore { return nil }
@@ -368,7 +375,6 @@ func (e *hookCloseEvents) snapshot() []string {
 
 type hookCluster struct {
 	platform.Cluster
-	cancel       context.CancelFunc
 	startedCount atomic.Int64
 	closedCount  atomic.Int64
 	closeEvents  *hookCloseEvents
@@ -385,9 +391,6 @@ func (c *hookCluster) Start(context.Context) error {
 }
 func (c *hookCluster) Ping(context.Context) error { return nil }
 func (c *hookCluster) RegisterHandler(event cluster.Event, _ cluster.Handler) error {
-	if c.cancel != nil {
-		c.cancel()
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.registrations = append(c.registrations, event)
@@ -624,7 +627,9 @@ func TestCancellationBetweenAcquisitionPhasesUnwindsCurrentOwner(t *testing.T) {
 	cache.closeEvents = events
 	mailer.closeEvents = events
 	ctx, cancel := context.WithCancel(context.Background())
-	clusterTransport := &hookCluster{cancel: cancel, closeEvents: events}
+	clusterTransport := &hookCluster{closeEvents: events}
+	// Plugins read their settings in the last acquisition phase; cancel there.
+	persistence.onPluginSettings = cancel
 	filesystem := &hookFilesystem{
 		FileSystem:  memory.New(),
 		closeEvents: events,
@@ -635,7 +640,7 @@ func TestCancellationBetweenAcquisitionPhasesUnwindsCurrentOwner(t *testing.T) {
 	runtime, err := server.NewForTesting(ctx, overrides)
 	require.Nil(t, runtime, "NewForTesting(mid-acquisition cancellation) runtime")
 	require.ErrorIs(t, err, context.Canceled)
-	require.Contains(t, err.Error(), "decorate persistence with local cache")
+	require.Contains(t, err.Error(), "acquire external authentication registry")
 	wantOrder := []string{"cluster", "vfs", "mailer", "cache", "store", "configuration"}
 	got := events.snapshot()
 	require.True(t, slices.Equal(got, wantOrder), "release order = %v, want %v", got, wantOrder)

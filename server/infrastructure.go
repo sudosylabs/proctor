@@ -43,16 +43,10 @@ import (
 	"github.com/sudosylabs/proctor/server/settings"
 	"github.com/sudosylabs/proctor/server/settings/runtime"
 	"github.com/sudosylabs/proctor/server/store"
-	"github.com/sudosylabs/proctor/server/store/localcachelayer"
 	"github.com/sudosylabs/proctor/server/store/retrylayer"
 	"github.com/sudosylabs/proctor/server/store/sqlstore"
 	"github.com/sudosylabs/proctor/server/store/timerlayer"
 	"github.com/sudosylabs/proctor/server/tracing"
-)
-
-const (
-	storeLocalCacheMaxEntries = 1_024
-	storeLocalCacheMaxBytes   = 64 << 20
 )
 
 // schemaPolicy selects how construction treats the database schema.
@@ -191,9 +185,6 @@ func openRuntimeInfrastructure(
 		return result, err
 	}
 	if err = result.acquireCluster(ctx, cfg, environment.ClusterAdvertiseAddress, overrides.AllowLoopbackCluster, metricsModule); err != nil {
-		return result, err
-	}
-	if err = result.decoratePersistenceWithLocalCache(ctx, overrides, metricsModule); err != nil {
 		return result, err
 	}
 	// Plugins activate once metrics exist, so their first calls are
@@ -500,65 +491,6 @@ func (i *ownedInfrastructure) acquireCluster(ctx context.Context, cfg config.Con
 	return checkAcquisitionContext(ctx, "acquire cluster transport")
 }
 
-func (i *ownedInfrastructure) decoratePersistenceWithLocalCache(
-	ctx context.Context,
-	overrides TestingOverrides,
-	metricsModule *metrics.Module,
-) error {
-	storeLocalCache := overrides.StoreLocalCache
-	if storeLocalCache == nil {
-		var err error
-		storeLocalCache, err = newStoreLocalMemoryCache(storeLocalCacheMaxEntries)
-		if err != nil {
-			return fmt.Errorf("construct local store cache: %w", err)
-		}
-	}
-
-	storeCachePolicy := localcachelayer.DefaultPolicy()
-	if overrides.StoreCachePolicy != nil {
-		storeCachePolicy = *overrides.StoreCachePolicy
-	}
-
-	storeCacheMetrics := overrides.StoreCacheMetrics
-	if storeCacheMetrics == nil {
-		if metricsModule != nil {
-			storeCacheMetrics = metricsModule.StoreCacheRecorder()
-		} else {
-			storeCacheMetrics = localcachelayer.NopRecorder{}
-		}
-	}
-
-	cacheInvalidation, err := localcachelayer.NewClusterInvalidation(i.resources.Cluster)
-	if err != nil {
-		return fmt.Errorf("construct local-cache invalidation adapter: %w", err)
-	}
-
-	cachedPersistence, err := localcachelayer.New(
-		i.resources.Persistence,
-		storeLocalCache,
-		storeCachePolicy,
-		storeCacheMetrics,
-		cacheInvalidation,
-	)
-	if err != nil {
-		return fmt.Errorf("construct local-cache store layer: %w", err)
-	}
-
-	i.resources.Persistence = cachedPersistence
-	return checkAcquisitionContext(ctx, "decorate persistence with local cache")
-}
-
-func newStoreLocalMemoryCache(maxEntries int) (localcachelayer.Cache, error) {
-	store, err := memory.New(cache.BytesCodec(), memory.Config{
-		MaxEntries: maxEntries,
-		MaxBytes:   storeLocalCacheMaxBytes,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return localcachelayer.NewCacheAdapter(store)
-}
-
 func checkAcquisitionContext(ctx context.Context, phase string) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("%s: %w", phase, err)
@@ -581,13 +513,6 @@ func logStartupInfrastructure(
 			logging.Int("schema_version", migration.SchemaVersion),
 		)
 	}
-	logger.Info(
-		"store cache ready",
-		logging.String("backend", "memory_lru"),
-		logging.Int("max_entries", storeLocalCacheMaxEntries),
-		logging.Int64("max_bytes", storeLocalCacheMaxBytes),
-		logging.String("invalidation_backend", snapshot.Cluster.Backend),
-	)
 	logger.Info(
 		"metrics configured",
 		logging.Bool("enabled", snapshot.Metrics.Enabled),

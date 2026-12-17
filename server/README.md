@@ -88,7 +88,7 @@ Top-level directories:
 | `operator/` | Offline commands that only read or migrate an installation: validate and show configuration, migrate, list Jobs, inspect the cluster. |
 | `platform/` | Starts, health-checks and closes the shared infrastructure. `externalauth` holds the CAS and OIDC sign-in protocols. |
 | `secretseal/` | Encrypts secrets that are stored in the database, such as MFA secrets and mail payloads. |
-| `store/` | Persistence contracts (interfaces). `sqlstore` implements them on PostgreSQL, `storetest` holds their conformance suites, and `timerlayer`, `retrylayer` and `localcachelayer` are generated wrappers. |
+| `store/` | Persistence contracts (interfaces). `sqlstore` implements them on PostgreSQL, `storetest` holds their conformance suites, and `timerlayer` and `retrylayer` are generated wrappers. |
 | `templates/` | Mail templates: MJML source, generated HTML and plain text. |
 | `testlib/` | Builds the real server for a test (`testlib.Setup`) with in-memory infrastructure. |
 | `tracing/` | Optional OpenTelemetry tracing. |

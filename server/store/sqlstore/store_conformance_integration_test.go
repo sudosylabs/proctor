@@ -22,49 +22,15 @@ import (
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sudosylabs/proctor/packages/cache"
-	memorycache "github.com/sudosylabs/proctor/packages/cache/memory"
 	"github.com/sudosylabs/proctor/packages/vfs"
 	memoryvfs "github.com/sudosylabs/proctor/packages/vfs/memory"
 	"github.com/sudosylabs/proctor/server/filecontent"
-	"github.com/sudosylabs/proctor/server/internal/testdb"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
-	"github.com/sudosylabs/proctor/server/store/localcachelayer"
 	"github.com/sudosylabs/proctor/server/store/retrylayer"
 	"github.com/sudosylabs/proctor/server/store/storetest"
 	"github.com/sudosylabs/proctor/server/store/timerlayer"
 )
-
-// TestLocalCacheLayerConformance runs every Store suite through the local
-// cache, the one decorator that changes read semantics. The retry and timer
-// decorators only forward calls; generated-forwarding checks and their own
-// unit tests cover them, so they are not rerun against the full suite.
-func TestLocalCacheLayerConformance(t *testing.T) {
-	t.Parallel()
-	runLayerConformance(t, newLocalCacheConformanceStore)
-}
-
-func newLocalCacheConformanceStore(t *testing.T, sqlStore *SQLStore) store.Store {
-	t.Helper()
-	storeCache, err := memorycache.New(cache.BytesCodec(), memorycache.Config{
-		MaxEntries: 128,
-		MaxBytes:   64 << 20,
-	})
-	require.NoError(t, err)
-	cache, err := localcachelayer.NewCacheAdapter(storeCache)
-	require.NoError(t, err)
-	cachedStore, err := localcachelayer.New(
-		sqlStore,
-		cache,
-		localcachelayer.DefaultPolicy(),
-		localcachelayer.NopRecorder{},
-		localcachelayer.NopInvalidationFanout{},
-	)
-	require.NoError(t, err)
-	// Fixtures seed beneath the layer, as they would without it.
-	return storetest.Seeded{Store: cachedStore, Seeder: sqlStore}
-}
 
 func newRetryConformanceStore(t *testing.T, sqlStore *SQLStore) store.Store {
 	t.Helper()
@@ -78,157 +44,6 @@ func newTimerConformanceStore(t *testing.T, sqlStore *SQLStore) store.Store {
 	timedStore, err := timerlayer.New(sqlStore, timerlayer.NopRecorder{}, timerlayer.Options{})
 	require.NoError(t, err)
 	return storetest.Seeded{Store: timedStore, Seeder: sqlStore}
-}
-
-// runLayerConformance runs each store's tests through a decorated store, in
-// parallel, each on a database of its own.
-func runLayerConformance(
-	t *testing.T,
-	decorate func(*testing.T, *SQLStore) store.Store,
-) {
-	t.Helper()
-	tests := []struct {
-		name string
-		run  func(t *testing.T, decorated store.Store, sqlStore *SQLStore)
-	}{
-		{"Institution", plain(storetest.TestInstitutionStore)},
-		{"AssistantProfile", plain(storetest.TestAssistantProfileStore)},
-		{"AcademicUnit", plain(storetest.TestAcademicUnitStore)},
-		{"AcademicUnitSummary", plain(storetest.TestAcademicUnitSummaryStore)},
-		{"StructureCount", plain(storetest.TestStructureCountStore)},
-		{"ClassMemberListing", plain(storetest.TestClassMemberListingStore)},
-		{"AuditRepeat", plain(storetest.TestAuditRepeatStore)},
-		{"Programme", plain(storetest.TestProgrammeStore)},
-		{"ProgrammeLevel", plain(storetest.TestProgrammeLevelStore)},
-		{"AcademicPeriod", plain(storetest.TestAcademicPeriodStore)},
-		{"ExamAuthoring", plain(storetest.TestExamAuthoringStore)},
-		{"ExamRevision", plain(storetest.TestExamRevisionStore)},
-		{"ExamSitting", plain(storetest.TestExamSittingStore)},
-		{"ExamAttempt", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestExamAttemptStore(t, decorated)
-		}},
-		{"BrowserActivity", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestBrowserActivityStore(t, decorated, refillDeliveryRate(sqlStore))
-		}},
-		{"ExamAttemptWorkspace", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestExamAttemptWorkspaceStore(t, decorated, decorated.ExamAttemptWorkspace(),
-				examAttemptWorkspaceSQLProbe(t, sqlStore))
-		}},
-		{"ExamSubmission", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			probe := examSubmissionSQLProbe(t, sqlStore)
-			probe.ConcurrentPeer = NewSQLExamSubmissionStore(sqlStore)
-			storetest.TestExamSubmissionStore(t, decorated, decorated.ExamSubmission(), probe)
-		}},
-		{"ExamIntegrityReview", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestExamIntegrityReviewStore(t, decorated, decorated.ExamIntegrityReview(),
-				storetest.ExamIntegrityReviewSQLProbe{ConcurrentPeer: NewSQLExamIntegrityReviewStore(sqlStore)})
-		}},
-		{"RetentionCleanupAuditExpiry", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestRetentionCleanupAuditExpiryStore(t, decorated, retentionExpirySQLProbe(sqlStore))
-		}},
-		{"RetentionAuditUnfinishedExamScope", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestRetentionAuditUnfinishedExamScope(t, decorated, retentionExpirySQLProbe(sqlStore))
-		}},
-		{"RetentionExpiry", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestRetentionExpiryStore(t, decorated, retentionExpirySQLProbe(sqlStore))
-		}},
-		{"RetentionReceiptExpiry", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestRetentionReceiptExpiryStore(t, decorated, retentionSQLProbe(sqlStore), retentionExpirySQLProbe(sqlStore))
-		}},
-		{"Retention", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestRetentionStore(t, decorated, retentionSQLProbe(sqlStore))
-		}},
-		{"ExamRecords", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestExamRecordsStore(t, decorated, examRecordsSQLProbe(sqlStore, sqlStore))
-		}},
-		{"ExamResource", plain(storetest.TestExamResourceStore)},
-		{"ExamCorrection", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestExamCorrectionStore(t, decorated, examCorrectionSQLProbe(t, sqlStore))
-		}},
-		{"ExamStarterWorkspace", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestExamStarterWorkspaceStore(t, decorated, starterWorkspaceSQLProbe(sqlStore))
-		}},
-		{"Class", plain(storetest.TestClassStore)},
-		{"User", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestUserStore(t, decorated, userRegistrationSQLProbe(sqlStore))
-		}},
-		{"UserSettings", plain(storetest.TestUserSettingsStore)},
-		{"File", plain(storetest.TestFileStore)},
-		{"Job", plain(storetest.TestJobStore)},
-		{"DomainEvent", plain(storetest.TestDomainEventStore)},
-		{"Notification", plain(storetest.TestNotificationStore)},
-		{"Mail", plain(storetest.TestMailStore)},
-		{"ExternalIdentity", plain(storetest.TestExternalIdentityStore)},
-		{"ExternalLoginState", plain(storetest.TestExternalLoginStateStore)},
-		{"DesktopAuthorization", plain(func(t *testing.T, persistence store.Store) {
-			storetest.TestBrowserAuthenticationStore(t, persistence)
-		})},
-		{"BrowserAuthenticationMaintenance", plain(storetest.TestBrowserAuthenticationMaintenance)},
-		{"PasswordCredential", plain(storetest.TestPasswordCredentialStore)},
-		{"UserToken", plain(storetest.TestUserTokenStore)},
-		{"Invitation", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestInvitationStore(t, decorated)
-		}},
-		{"PersonalAccessToken", plain(storetest.TestPersonalAccessTokenStore)},
-		{"MFA", plain(storetest.TestMFAStore)},
-		{"Session", plain(storetest.TestSessionStores)},
-		{"DesktopRegistration", plain(storetest.TestDesktopRegistrationStore)},
-		{"ClusterDiscovery", plain(storetest.TestClusterDiscoveryStore)},
-		{"Affiliation", plain(storetest.TestAffiliationStore)},
-		{"AcademicUnitMember", plain(storetest.TestAcademicUnitMemberStore)},
-		{"ClassMember", plain(storetest.TestClassMemberStore)},
-		{"Role", plain(storetest.TestRoleStore)},
-		{"RoleBinding", plain(storetest.TestRoleBindingStore)},
-		{"Audit", plain(storetest.TestAuditStore)},
-		{"Installation", plain(storetest.TestInstallationStore)},
-		{"AdministratorMFAReset", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestAdministratorMFAResetStore(t, decorated, administratorMFAResetSQLProbe(sqlStore))
-		}},
-		{"AdministratorMFAResetExternal", plain(storetest.TestAdministratorMFAResetExternalStore)},
-		{"AccessPolicy", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestAccessPolicyStore(t, decorated)
-		}},
-		{"AttemptEnvironment", plain(storetest.TestAttemptEnvironmentStore)},
-		{"AccessPolicyRoleHolderMFA", plain(storetest.TestAccessPolicyRoleHolderMFAStore)},
-		{"AccessPolicySessionLength", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestAccessPolicySessionLengthStore(t, decorated)
-		}},
-		{"DesktopCompatibilityPolicy", plain(storetest.TestDesktopCompatibilityPolicyStore)},
-		{"PluginSettings", plain(storetest.TestPluginSettingsStore)},
-		{"EnvironmentProfile", plain(storetest.TestEnvironmentProfileStore)},
-		{"RetentionPolicy", plain(storetest.TestRetentionPolicyStore)},
-		{"CommandOutcome", plain(storetest.TestCommandOutcomeStore)},
-		{"Search", plain(storetest.TestSearchStore)},
-		{"RecentItem", plain(storetest.TestRecentItemStore)},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			sqlStore := openStore(t, testdb.Isolated(t, migrateTemplate), &TestClockOffset{})
-			switch test.name {
-			case "AssistantProfile", "Installation", "AdministratorMFAReset", "AdministratorMFAResetExternal", "AccessPolicy", "AccessPolicyRoleHolderMFA", "AccessPolicySessionLength", "DesktopCompatibilityPolicy", "PluginSettings", "EnvironmentProfile", "RetentionPolicy", "RetentionExpiry", "RetentionCleanupAuditExpiry":
-				resetPristineTestStore(t, sqlStore)
-			case "PasswordCredential":
-				resetPristineTestStore(t, sqlStore)
-				seedTestAuthenticationPolicy(t, sqlStore, map[string]model.ProviderAdmissionMode{
-					"campus-cas": model.ProviderAdmissionLinkedOnly,
-				})
-			case "ExternalIdentity":
-				resetPristineTestStore(t, sqlStore)
-				seedTestAuthenticationPolicy(t, sqlStore, map[string]model.ProviderAdmissionMode{
-					"campus-cas": model.ProviderAdmissionAutoProvision,
-				})
-			default:
-				resetTestStore(t, sqlStore)
-			}
-			test.run(t, decorate(t, sqlStore), sqlStore)
-		})
-	}
-}
-
-// plain adapts a storetest entry point that needs no SQL probe.
-func plain(run func(*testing.T, store.Store)) func(*testing.T, store.Store, *SQLStore) {
-	return func(t *testing.T, decorated store.Store, _ *SQLStore) { run(t, decorated) }
 }
 
 func TestBrowserAuthenticationStore(t *testing.T) {

@@ -29,7 +29,6 @@ func TestAcademicArchiveTimestamps(t *testing.T) {
 		new  func(*testing.T, *SQLStore) store.Store
 	}{
 		{name: "sql", new: func(_ *testing.T, s *SQLStore) store.Store { return s }},
-		{name: "local-cache", new: newLocalCacheConformanceStore},
 		{name: "retry", new: newRetryConformanceStore},
 		{name: "timer", new: newTimerConformanceStore},
 	}
@@ -79,7 +78,7 @@ func TestAcademicLifecycleRevisionConformance(t *testing.T) {
 		new  func(*testing.T, *SQLStore) store.Store
 	}{
 		{"sql", func(_ *testing.T, s *SQLStore) store.Store { return s }},
-		{"local-cache", newLocalCacheConformanceStore}, {"retry", newRetryConformanceStore}, {"timer", newTimerConformanceStore},
+		{"retry", newRetryConformanceStore}, {"timer", newTimerConformanceStore},
 	} {
 		t.Run(adapter.name, func(t *testing.T) {
 			resetTestStore(t, persistence)

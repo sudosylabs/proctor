@@ -69,7 +69,6 @@ type Module struct {
 	httpRequestBytes       *prometheus.HistogramVec
 	httpResponseBytes      *prometheus.HistogramVec
 	storeDuration          *prometheus.HistogramVec
-	storeCache             *prometheus.CounterVec
 	storeRetries           *prometheus.CounterVec
 	websocketConnections   prometheus.Gauge
 	websocketTransitions   *prometheus.CounterVec
@@ -226,7 +225,6 @@ func (m *Module) registerCollectors(registry *prometheus.Registry, build BuildIn
 		m.httpRequestBytes,
 		m.httpResponseBytes,
 		m.storeDuration,
-		m.storeCache,
 		m.storeRetries,
 		m.websocketConnections,
 		m.websocketTransitions,

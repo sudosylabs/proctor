@@ -119,6 +119,51 @@ func testCommandAuthorityFollowsActionInheritance(t *testing.T, ss store.Store) 
 	})
 }
 
+// testRoleBindingGrantRechecksTheGrantor grants a role as a single command,
+// with no idempotency key, after the grantor's own authority ended. The
+// application decided before the end committed; the grant must still be
+// refused, so once a grantor's binding has ended nothing more is granted on
+// its strength.
+func testRoleBindingGrantRechecksTheGrantor(t *testing.T, ss store.Store) {
+	ctx := context.Background()
+	institution := saveInstitution(t, ctx, ss)
+	suffix := model.NewID()
+	actor := saveUser(t, ctx, ss)
+	principal := commandAuthoritySessionPrincipal(t, ctx, ss, actor)
+	at := model.NowUTC().Add(-time.Minute)
+	authority, err := SaveRole(ctx, ss, &model.Role{Name: "grantor-" + suffix, DisplayName: "Grantor",
+		Permissions: []string{string(model.ActionRoleBindingManage), string(model.ActionUserManage)}})
+	require.NoError(t, err)
+	granted, err := SaveRole(ctx, ss, &model.Role{Name: "granted-" + suffix, DisplayName: "Granted",
+		Permissions: []string{string(model.ActionUserManage)}})
+	require.NoError(t, err)
+	binding, err := SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: actor.ID, RoleID: authority.ID,
+		ScopeType: model.RoleScopeInstitution, ScopeID: institution.ID.String(), StartsAt: at.Add(-time.Second)})
+	require.NoError(t, err)
+
+	grant := func() error {
+		grantee := saveUser(t, ctx, ss)
+		audit, auditErr := ss.Audit().Save(ctx, &model.AuditEvent{Action: string(model.ActionRoleBindingManage),
+			Resource: model.Resource{Type: model.ResourceInstitution, ID: institution.ID.String()}, ScopeType: model.RoleScopeInstitution,
+			ScopeID: institution.ID.String(), Status: model.AuditStatusAttempt, NodeID: "test-node"})
+		require.NoError(t, auditErr)
+		_, saveErr := ss.RoleBinding().Save(ctx, &store.RoleBindingCreation{
+			Binding: &model.RoleBinding{UserID: grantee.ID, RoleID: granted.ID, ScopeType: model.RoleScopeInstitution,
+				ScopeID: institution.ID.String(), StartsAt: at, GrantedByUserID: actor.ID, GrantedVia: model.RoleBindingGrantedManually},
+			ExpectedRoleUpdatedAt: granted.UpdatedAt, ExpectedRolePermissions: append([]string(nil), granted.Permissions...),
+			Authority: &store.CommandAuthorization{Principal: principal, ScopeType: model.RoleScopeInstitution, ScopeID: institution.ID.String(),
+				Actions: []model.Action{model.ActionRoleBindingManage}, DelegatedActions: []model.Action{model.ActionUserManage}},
+			AuditEventID: audit.ID, AuditAt: at,
+		})
+		return saveErr
+	}
+
+	require.NoError(t, grant(), "a current grantor grants")
+	_, err = EndRoleBinding(ctx, ss, binding.ID, DatabaseNow(t, ss))
+	require.NoError(t, err)
+	requireCommandAuthorityRefused(t, grant())
+}
+
 // testCommandAuthorityAppliesTokenCeiling runs academic unit membership and
 // affiliation batch commands under personal access tokens. A token with an
 // academic unit ceiling acts only on resources within that unit

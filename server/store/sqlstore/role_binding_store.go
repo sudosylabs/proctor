@@ -100,6 +100,7 @@ func (s SQLRoleBindingStore) Save(
 		input.Binding == nil ||
 		!input.Binding.ID.IsZero() ||
 		input.ExpectedRoleUpdatedAt.IsZero() ||
+		!validCommandAuthorization(input.Authority) ||
 		!input.AuditEventID.IsValid() ||
 		input.AuditAt.IsZero() {
 		return nil, store.NewErrInvalidInput("role_binding", "creation", nil)
@@ -138,6 +139,11 @@ func (s SQLRoleBindingStore) Save(
 	}
 
 	execute := func(ctx context.Context, tx *sqlxTxWrapper) (*roleBindingMutationResult, error) {
+		// The grantor's authority comes first, as a batch item's does when the
+		// command takes its locks; a replay does not reach it.
+		if err := lockCommandAuthorization(ctx, tx, input.Authority); err != nil {
+			return nil, err
+		}
 		// The grant tuple may take the class lifecycle lock and the insert takes
 		// the attempt admission fence; both follow the user row.
 		if err := lockCandidateUser(ctx, tx, candidate.UserID.String()); err != nil {

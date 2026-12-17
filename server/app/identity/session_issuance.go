@@ -144,9 +144,9 @@ func (s *Service) createSession(
 		mfaCompletedAt = 0
 	}
 
-	enrollmentRequired, err := s.mfaEnrollmentRequired(ctx, account.ID, clientType, strength)
+	mfaEnforceable, err := s.accessPolicy.EnforcesRoleHolderMFA(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, authenticationUnavailable(err)
 	}
 
 	settings := s.sessionPolicy
@@ -162,7 +162,6 @@ func (s *Service) createSession(
 		UserID:                   account.ID,
 		AuthenticationGeneration: command.AuthenticationGeneration,
 		MFARecoveryRequired:      command.MFARecoveryRequired,
-		MFAEnrollmentRequired:    enrollmentRequired,
 		ClientType:               clientType,
 		DeviceID:                 command.DeviceID,
 		DeviceName:               command.DeviceName,
@@ -196,9 +195,10 @@ func (s *Service) createSession(
 					ExpiresAt: refreshExpiresAt,
 				},
 			},
-			MaximumActive: settings.MaximumPerUser,
-			AuditEventID:  command.AuditEventID,
-			AuditAt:       now,
+			MaximumActive:  settings.MaximumPerUser,
+			MFAEnforceable: mfaEnforceable,
+			AuditEventID:   command.AuditEventID,
+			AuditAt:        now,
 		},
 	)
 	if saveErr != nil {
@@ -230,31 +230,12 @@ func (s *Service) sessionLifetimes(ctx context.Context) (sessionLifetimes, error
 	return lifetimes, nil
 }
 
-// mfaEnrollmentRequired reports whether a new single-factor session must be
-// restricted to MFA enrollment. Only a web session can carry the restriction;
-// any other client is refused and sent to the browser.
-func (s *Service) mfaEnrollmentRequired(
-	ctx context.Context,
-	userID model.UserID,
-	clientType model.SessionClientType,
-	strength model.AuthenticationStrength,
-) (bool, error) {
-	if strength == model.AuthenticationMultiFactor {
-		return false, nil
-	}
-
-	required, err := s.accessPolicy.RequiresMFA(ctx, userID)
-	if err != nil {
-		return false, authenticationUnavailable(err)
-	}
-	if required && clientType != model.SessionClientWeb {
-		return false, mfaEnrollmentRequiredAppError()
-	}
-
-	return required, nil
-}
-
 func sessionCreationError(command sessionIssuance, saveErr error) error {
+	// The role holder MFA rule covers a single-factor client that cannot
+	// carry the enrollment restriction; it is sent to the browser.
+	if errors.Is(saveErr, store.ErrMFAEnrollmentRequired) {
+		return mfaEnrollmentRequiredAppError()
+	}
 	if errors.Is(saveErr, store.ErrAuthenticationMethodDisabled) ||
 		errors.Is(saveErr, store.ErrPasswordCredentialChanged) ||
 		errors.Is(saveErr, store.ErrAuthenticationGenerationChanged) ||

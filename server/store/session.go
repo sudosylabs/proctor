@@ -228,8 +228,14 @@ type SessionCreation struct {
 	Credentials          []*model.SessionCredential
 	MaximumActive        int
 	PasswordProof        PasswordCredentialProof
-	AuditEventID         model.AuditEventID
-	AuditAt              time.Time
+	// MFAEnforceable says the deployment enables MFA, so the access policy's
+	// role holder rule applies. Save decides the rule itself, under the policy
+	// row lock: a single-factor web session it covers is restricted to MFA
+	// enrollment, and any other single-factor client is refused with
+	// ErrMFAEnrollmentRequired. Session.MFAEnrollmentRequired is ignored.
+	MFAEnforceable bool
+	AuditEventID   model.AuditEventID
+	AuditAt        time.Time
 }
 
 type SessionRotation struct {

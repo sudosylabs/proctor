@@ -104,6 +104,11 @@ type authenticationStoreFake struct {
 	withdrawalFencedAttempts []model.SessionFencedAttempt
 	userGetErr               error
 	rotationInput            *store.SessionRefreshRotation
+	// roleHolderMFA plays the access policy rule Save reads under its lock:
+	// a covered single-factor session is restricted on the web and refused
+	// elsewhere, provided the caller says MFA is enforceable.
+	roleHolderMFA map[model.UserID]bool
+	saveInput     *store.SessionCreation
 }
 
 func (authenticationDesktopRegistrationLookupFake) Get(context.Context, model.DesktopRegistrationID) (*model.DesktopRegistration, error) {
@@ -381,7 +386,15 @@ func (s authenticationSessionStore) Save(
 			return nil, nil, store.NewErrConflict("session", "sessions_maximum_per_user", errors.New("max"))
 		}
 	}
+	s.root.saveInput = input
 	cloned := *session
+	cloned.MFAEnrollmentRequired = false
+	if input.MFAEnforceable && cloned.AuthenticationStrength != model.AuthenticationMultiFactor && s.root.roleHolderMFA[cloned.UserID] {
+		if cloned.ClientType != model.SessionClientWeb {
+			return nil, nil, store.ErrMFAEnrollmentRequired
+		}
+		cloned.MFAEnrollmentRequired = true
+	}
 	now := cloned.LastActivityAt
 	if now.IsZero() {
 		now = model.NowUTC()

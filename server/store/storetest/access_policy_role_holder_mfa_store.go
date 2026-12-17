@@ -120,6 +120,7 @@ func TestAccessPolicyRoleHolderMFAStore(t *testing.T, ss store.Store) {
 	coveredLater, err := ss.AccessPolicy().HasRoleHolderMFARequirement(ctx, future, now.Add(2*time.Hour))
 	require.NoError(t, err)
 	require.True(t, coveredLater, "a binding covers its User once it starts")
+	testRoleHolderMFAAtIssuance(t, ctx, ss, administrator, learner)
 
 	// The directory reads two-step state before the administrator enrolls below.
 	testRoleHolderDirectoryMatchesPreflight(t, ctx, ss, bootstrap.Role.ID, bootstrap.Institution.ID)
@@ -153,6 +154,52 @@ func TestAccessPolicyRoleHolderMFAStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.False(t, rotation.Session.MFAEnrollmentRequired, "a multi-factor Session is never restricted")
 
+}
+
+// testRoleHolderMFAAtIssuance proves Save decides the role holder rule itself,
+// under the policy row lock, with the rule now on. Each candidate says it is
+// unrestricted, as a node that judged the rule before the policy committed
+// would; Save must restrict a covered single-factor web session and refuse a
+// covered client that cannot carry the restriction.
+func testRoleHolderMFAAtIssuance(t *testing.T, ctx context.Context, ss store.Store, holder, other model.UserID) {
+	t.Helper()
+	for _, test := range []struct {
+		name        string
+		userID      model.UserID
+		client      model.SessionClientType
+		strength    model.AuthenticationStrength
+		enforceable bool
+		restricted  bool
+		refused     bool
+	}{
+		{name: "covered web single factor", userID: holder, client: model.SessionClientWeb, strength: model.AuthenticationSingleFactor, enforceable: true, restricted: true},
+		{name: "covered CLI single factor", userID: holder, client: model.SessionClientCLI, strength: model.AuthenticationSingleFactor, enforceable: true, refused: true},
+		{name: "covered web multi factor", userID: holder, client: model.SessionClientWeb, strength: model.AuthenticationMultiFactor, enforceable: true},
+		{name: "covered web while MFA is disabled", userID: holder, client: model.SessionClientWeb, strength: model.AuthenticationSingleFactor},
+		{name: "uncovered web single factor", userID: other, client: model.SessionClientWeb, strength: model.AuthenticationSingleFactor, enforceable: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			candidate, credentials, _ := newSession(test.userID.String())
+			candidate.ClientType = test.client
+			candidate.AuthenticationStrength = test.strength
+			if test.strength == model.AuthenticationMultiFactor {
+				candidate.MFACompletedAt = model.OptionalTimeFrom(candidate.AuthenticatedAt)
+			}
+			candidate.MFAEnrollmentRequired = false
+			creation := testSessionCreation(t, ctx, ss, candidate, credentials, 10)
+			creation.MFAEnforceable = test.enforceable
+			saved, _, err := SaveSession(ctx, ss, creation)
+			if test.refused {
+				require.ErrorIs(t, err, store.ErrMFAEnrollmentRequired)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, test.restricted, saved.MFAEnrollmentRequired)
+			stored, err := ss.Session().Get(ctx, saved.ID)
+			require.NoError(t, err)
+			require.Equal(t, test.restricted, stored.MFAEnrollmentRequired, "the decision is the stored one")
+		})
+	}
 }
 
 // testRoleHolderDirectoryMatchesPreflight proves the user directory's
@@ -255,4 +302,44 @@ func roleHolderMFARotation(refresh string, required bool) *store.SessionRefreshR
 		AccessTTL: 15 * time.Minute, RefreshTTL: 24 * time.Hour, IdleTTL: time.Hour,
 		MFARequiredByPolicy: required,
 	}
+}
+
+// RoleHolderMFAPolicyChangeProbe runs issue while a policy change that turns
+// the role holder rule on holds the policy row, uncommitted. It returns once
+// issue has blocked on that row, the change has committed and issue has
+// finished, with issue's error.
+type RoleHolderMFAPolicyChangeProbe func(t *testing.T, ctx context.Context, issue func() error) error
+
+// TestRoleHolderMFAIssuanceSerialization proves a sign-in that starts while a
+// policy change turning the role holder rule on is in flight waits for it and
+// then honors the rule it committed. The candidate says it is unrestricted,
+// as the node judged before the change; Save must restrict it anyway. It
+// needs a pristine installation.
+func TestRoleHolderMFAIssuanceSerialization(t *testing.T, ss store.Store, whilePolicyChanges RoleHolderMFAPolicyChangeProbe) {
+	t.Helper()
+	require.NotNil(t, whilePolicyChanges, "the policy change probe is required")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	bootstrap, err := ss.Installation().Bootstrap(ctx, testInstallationBootstrap(303))
+	require.NoError(t, err)
+	holder := bootstrap.Administrator.ID
+	snapshot, err := ss.AccessPolicy().Get(ctx, 0)
+	require.NoError(t, err)
+	require.False(t, snapshot.Policy.RoleHolderMFARequired, "the rule starts off")
+
+	candidate, credentials, _ := newSession(holder.String())
+	candidate.MFAEnrollmentRequired = false
+	creation := testSessionCreation(t, ctx, ss, candidate, credentials, 10)
+	creation.MFAEnforceable = true
+	var saved *model.Session
+	err = whilePolicyChanges(t, ctx, func() error {
+		var saveErr error
+		saved, _, saveErr = SaveSession(ctx, ss, creation)
+		return saveErr
+	})
+	require.NoError(t, err)
+	require.True(t, saved.MFAEnrollmentRequired, "a sign-in that waited for the policy change issued an unrestricted session")
+	stored, err := ss.Session().Get(ctx, saved.ID)
+	require.NoError(t, err)
+	require.True(t, stored.MFAEnrollmentRequired, "the restriction is durable")
 }

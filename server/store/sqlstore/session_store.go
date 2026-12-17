@@ -192,6 +192,29 @@ func prepareIssuedSession(
 	return &candidate, prepared, nil
 }
 
+// applyRoleHolderMFA decides whether the access policy's role holder MFA
+// rule covers a new single-factor session. The caller holds the policy row
+// FOR SHARE and the user's session lock, so a policy change that commits
+// first is seen here, and one that commits later waits and then finds this
+// session for its sweep. A role granted meanwhile is caught at the session's
+// next refresh, as for a user already signed in. A web session carries the
+// enrollment restriction; any other client cannot and is refused.
+func applyRoleHolderMFA(ctx context.Context, tx *sqlxTxWrapper, session *model.Session, enforceable bool) error {
+	session.MFAEnrollmentRequired = false
+	if !enforceable || session.AuthenticationStrength == model.AuthenticationMultiFactor {
+		return nil
+	}
+	required, err := roleHolderMFARequired(ctx, tx, session.UserID, session.CreatedAt)
+	if err != nil || !required {
+		return err
+	}
+	if session.ClientType != model.SessionClientWeb {
+		return store.ErrMFAEnrollmentRequired
+	}
+	session.MFAEnrollmentRequired = true
+	return nil
+}
+
 func saveSession(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -216,7 +239,7 @@ func saveSession(
 	return &sessionSaveTransactionResult{session: candidate, credentials: prepared}, nil
 }
 
-// requireSessionIssuance rechecks the authentication method, recovery, password proof, attempt lock and external identity under the session lock.
+// requireSessionIssuance rechecks the authentication method, recovery, password proof, attempt lock and external identity under the session lock, and decides the role holder MFA rule.
 func requireSessionIssuance(ctx context.Context, tx *sqlxTxWrapper, input *store.SessionCreation, candidate *model.Session) error {
 	if err := requireCurrentAuthenticationMethod(
 		ctx, tx, candidate.AuthenticationMethod, candidate.AuthenticationProviderID,
@@ -224,6 +247,9 @@ func requireSessionIssuance(ctx context.Context, tx *sqlxTxWrapper, input *store
 		return err
 	}
 	if err := lockUserSessions(ctx, tx, candidate.UserID.String()); err != nil {
+		return err
+	}
+	if err := applyRoleHolderMFA(ctx, tx, candidate, input.MFAEnforceable); err != nil {
 		return err
 	}
 	if err := requireSessionIssuanceRecovery(ctx, tx, candidate, input.ExternalLoginStateID); err != nil {

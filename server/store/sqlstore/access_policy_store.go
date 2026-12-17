@@ -201,7 +201,15 @@ func (s SQLAccessPolicyStore) HasRoleHolderMFARequirement(ctx context.Context, u
 	if !userID.IsValid() || at.IsZero() {
 		return false, store.NewErrInvalidInput("access_policy", "has_role_holder_mfa_requirement", nil)
 	}
-	required, err := getOne[bool](ctx, s.GetMaster(), "access_policy", "", `SELECT EXISTS (
+	return roleHolderMFARequired(ctx, s.GetMaster(), userID, at)
+}
+
+// roleHolderMFARequired reads the role holder MFA rule for one user at one
+// instant. Session issuance calls it inside its transaction, after taking
+// the policy row FOR SHARE, so a sign-in racing a policy change sees the rule
+// that change committed.
+func roleHolderMFARequired(ctx context.Context, executor sqlxExecutor, userID model.UserID, at time.Time) (bool, error) {
+	required, err := getOne[bool](ctx, executor, "access_policy", "", `SELECT EXISTS (
 			SELECT 1
 			FROM access_policies p
 			JOIN users u ON u.id = ?

@@ -37,6 +37,7 @@ func roleHolderMFALoginFixture(t *testing.T, covered bool) (*Service, *authentic
 	policy := allowAllAccessPolicyTerms()
 	policy.roleHolderMFA = map[model.UserID]bool{user.ID: covered}
 	service.accessPolicy = policy.reader(t)
+	persistence.roleHolderMFA = map[model.UserID]bool{user.ID: covered}
 	return service, persistence, user
 }
 
@@ -52,11 +53,12 @@ func TestLoginRestrictsSingleFactorWebSessionOfRoleHolderToMFAEnrollment(t *test
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			service, _, user := roleHolderMFALoginFixture(t, test.covered)
+			service, persistence, user := roleHolderMFALoginFixture(t, test.covered)
 			result, err := service.Login(context.Background(), invocation.Invocation{}, LoginCommand{
 				LoginID: user.Email, Password: roleHolderMFATestPassword, ClientType: model.SessionClientWeb, Source: "192.0.2.10",
 			})
 			require.NoError(t, err)
+			require.True(t, persistence.saveInput.MFAEnforceable, "the Store decides the rule only if told MFA is enforceable")
 			require.Equal(t, test.restricted, result.Session.MFAEnrollmentRequired)
 			principal, err := service.authenticateAccess(context.Background(), result.Tokens.AccessToken)
 			require.NoError(t, err)
@@ -149,7 +151,7 @@ func TestDesktopAuthorizationRefusesSingleFactorProofOfRoleHolder(t *testing.T) 
 
 }
 
-func TestDesktopExchangeCarriesRoleHolderMFARequirementToTheStore(t *testing.T) {
+func TestDesktopExchangeLetsTheStoreDecideRoleHolderMFA(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 11, 9, 9, 0, 0, 0, time.UTC)
 	userID := model.NewUserID()
@@ -160,7 +162,7 @@ func TestDesktopExchangeCarriesRoleHolderMFARequirementToTheStore(t *testing.T) 
 	_, err := service.ExchangeDesktopAuthorization(context.Background(), invocation.Invocation{}, command)
 	require.True(t, apperror.Is(err, "authentication.mfa.enrollment_required"), "err=%v", err)
 	require.NotNil(t, persistence.exchanged)
-	require.True(t, persistence.exchanged.MFARequiredByPolicy)
+	require.True(t, persistence.exchanged.MFAEnforceable, "the Store decides the rule only if told MFA is enforceable")
 }
 
 func TestMFAChallengeAdmitsEnrollmentRestrictionButNotRecovery(t *testing.T) {

@@ -98,7 +98,7 @@ func (s *Service) ExchangeDesktopAuthorization(
 		return nil, apperror.New("authentication.desktop_authorization.unavailable").Wrap(err)
 	}
 
-	mfaRequired, err := s.accessPolicy.RequiresMFA(ctx, resolved.UserID)
+	mfaEnforceable, err := s.accessPolicy.EnforcesRoleHolderMFA(ctx)
 	if err != nil {
 		return nil, apperror.New("authentication.desktop_authorization.unavailable").Wrap(err)
 	}
@@ -140,7 +140,7 @@ func (s *Service) ExchangeDesktopAuthorization(
 		AbsoluteLifetime:                   lifetimes.Absolute,
 		MaximumActive:                      s.sessionPolicy.MaximumPerUser,
 		Capabilities:                       AccessDeploymentCapabilities(s.capabilities.Snapshot()),
-		MFARequiredByPolicy:                mfaRequired,
+		MFAEnforceable:                     mfaEnforceable,
 		AuditEventID:                       audit.ID,
 		AuditAt:                            at,
 	})

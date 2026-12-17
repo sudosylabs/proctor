@@ -238,9 +238,20 @@ func requireDesktopExchangeAuthentication(
 	}
 	// A desktop session cannot carry the MFA enrollment restriction, so a
 	// user the access policy requires to use two-step verification must
-	// have proved a second factor in the browser.
-	if input.MFARequiredByPolicy && transaction.AuthenticationStrength != model.AuthenticationMultiFactor {
-		return nil, store.ErrMFAEnrollmentRequired
+	// have proved a second factor in the browser. The rule is read here,
+	// under the policy row lock, for the reason applyRoleHolderMFA gives.
+	if input.MFAEnforceable && transaction.AuthenticationStrength != model.AuthenticationMultiFactor {
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		required, err := roleHolderMFARequired(ctx, tx, transaction.UserID, at)
+		if err != nil {
+			return nil, err
+		}
+		if required {
+			return nil, store.ErrMFAEnrollmentRequired
+		}
 	}
 
 	if transaction.AuthenticationMethod == "password" {

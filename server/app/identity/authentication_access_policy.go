@@ -142,28 +142,40 @@ func (p *currentAuthenticationAccessPolicy) AvailableExternalProviders(
 // MFA the requirement pauses: nobody could satisfy it, and enforcing it would
 // leave no administrator able to change the policy.
 func (p *currentAuthenticationAccessPolicy) RequiresMFA(ctx context.Context, userID model.UserID) (bool, error) {
-	if !p.deps.live.MFAEnabled(p.deps.MFAEnabled) {
-		policy, err := p.current(ctx)
-		if err != nil {
-			return false, err
-		}
-
-		if policy.RoleHolderMFARequired {
-			p.pausedWarning.Do(func() {
-				p.deps.Diagnostics.WarnContext(
-					ctx,
-					"role holder two-step verification is paused",
-					logging.Err(
-						errors.New("the access policy requires two-step verification of role holders, but the deployment configuration disables MFA"),
-					),
-				)
-			})
-		}
-
-		return false, nil
+	enforceable, err := p.EnforcesRoleHolderMFA(ctx)
+	if err != nil || !enforceable {
+		return false, err
 	}
 
 	return p.deps.Policies.HasRoleHolderMFARequirement(ctx, userID, model.TimeUTC(p.deps.Now()))
+}
+
+// EnforcesRoleHolderMFA reports whether the deployment enables MFA, so that
+// the policy's role holder rule applies. Session issuance passes it to the
+// Store, which reads the rule itself under the policy row lock.
+func (p *currentAuthenticationAccessPolicy) EnforcesRoleHolderMFA(ctx context.Context) (bool, error) {
+	if p.deps.live.MFAEnabled(p.deps.MFAEnabled) {
+		return true, nil
+	}
+
+	policy, err := p.current(ctx)
+	if err != nil {
+		return false, err
+	}
+
+	if policy.RoleHolderMFARequired {
+		p.pausedWarning.Do(func() {
+			p.deps.Diagnostics.WarnContext(
+				ctx,
+				"role holder two-step verification is paused",
+				logging.Err(
+					errors.New("the access policy requires two-step verification of role holders, but the deployment configuration disables MFA"),
+				),
+			)
+		})
+	}
+
+	return false, nil
 }
 
 // SessionLifetimes reads the policy on every call; activity updates reach it

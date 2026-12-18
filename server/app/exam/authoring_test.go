@@ -221,19 +221,18 @@ type membershipsFake struct {
 	order       *[]string
 	items       []*model.AcademicUnitMember
 	itemsByUser map[string][]*model.AcademicUnitMember
-	lookup      func(string, time.Time) ([]*model.AcademicUnitMember, error)
 	err         error
 }
 
-func (f *membershipsFake) ListActiveByUser(_ context.Context, userID model.UserID, at time.Time) ([]*model.AcademicUnitMember, error) {
+func (f *membershipsFake) IsCurrentMember(_ context.Context, userID model.UserID, unitID model.AcademicUnitID) (bool, error) {
 	*f.order = append(*f.order, "membership")
-	if f.lookup != nil {
-		return f.lookup(userID.String(), at)
+	items, ok := f.itemsByUser[userID.String()]
+	if !ok {
+		items = f.items
 	}
-	if items, ok := f.itemsByUser[userID.String()]; ok {
-		return items, f.err
-	}
-	return f.items, f.err
+	return slices.ContainsFunc(items, func(item *model.AcademicUnitMember) bool {
+		return item != nil && item.AcademicUnitID == unitID
+	}), f.err
 }
 
 type usersFake struct {

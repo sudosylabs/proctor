@@ -9,7 +9,6 @@ package workspace
 
 import (
 	"context"
-	"time"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/manageraccess"
@@ -43,12 +42,7 @@ func (s *Service) authorizeExam(
 		managerAction = model.ActionExamManage
 	}
 
-	var at time.Time
-	if examAccess.ActorIsManager {
-		at = model.TimeUTC(s.now())
-	}
-
-	action, err := manageraccess.SelectAction(ctx, s.academicUnitMembers, principal.UserID, examAccess, at, managerAction)
+	action, err := manageraccess.SelectAction(ctx, s.academicUnitMembers, principal.UserID, examAccess, managerAction)
 	if err != nil {
 		return authorizationDecision{}, apperror.New("exam.starter_workspace.unavailable").Wrap(err)
 	}

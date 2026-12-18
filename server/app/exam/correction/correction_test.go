@@ -175,12 +175,9 @@ type correctionMembershipFake struct {
 	err   error
 }
 
-func (m *correctionMembershipFake) ListActiveByUser(context.Context, model.UserID, time.Time) ([]*model.AcademicUnitMember, error) {
+func (m *correctionMembershipFake) IsCurrentMember(_ context.Context, userID model.UserID, unitID model.AcademicUnitID) (bool, error) {
 	m.f.order = append(m.f.order, "membership")
-	if m.empty {
-		return nil, m.err
-	}
-	return []*model.AcademicUnitMember{{AcademicUnitID: m.f.unitID, UserID: m.f.userID}}, m.err
+	return !m.empty && userID == m.f.userID && unitID == m.f.unitID, m.err
 }
 
 // decisions describes each recorded authorization decision as

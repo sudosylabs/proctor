@@ -277,6 +277,26 @@ func (s SQLAcademicUnitMemberStore) ListByAcademicUnit(
 	return s.selectMembers(ctx, query.OrderBy("academic_unit_members.user_id", "academic_unit_members.id"))
 }
 
+// IsCurrentMember tests the exact unit at the same clock that starts and
+// ends immediate memberships. This read takes no row locks.
+func (s SQLAcademicUnitMemberStore) IsCurrentMember(ctx context.Context, userID model.UserID, unitID model.AcademicUnitID) (bool, error) {
+	if !userID.IsValid() || !unitID.IsValid() {
+		return false, store.NewErrInvalidInput("academic_unit_member", "identity", nil)
+	}
+	db := s.GetMaster()
+	var current bool
+	err := db.Get(ctx, &current, `WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
+		SELECT EXISTS (
+			SELECT 1 FROM academic_unit_members m CROSS JOIN decision
+			WHERE m.user_id = ? AND m.academic_unit_id = ? AND m.archived_at IS NULL
+			  AND m.start_at <= decision.at AND (m.end_at IS NULL OR decision.at < m.end_at)
+		)`, db.clock().offsetMicroseconds(), userID.String(), unitID.String())
+	if err != nil {
+		return false, fmt.Errorf("check current academic unit membership: %w", err)
+	}
+	return current, nil
+}
+
 // ListActiveByUser returns the unarchived academic unit memberships of userID
 // that are active at at.
 func (s SQLAcademicUnitMemberStore) ListActiveByUser(

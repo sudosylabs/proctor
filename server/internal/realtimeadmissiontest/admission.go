@@ -439,11 +439,8 @@ type admissionMemberships struct {
 	userID model.UserID
 }
 
-func (s admissionMemberships) ListActiveByUser(_ context.Context, userID model.UserID, _ time.Time) ([]*model.AcademicUnitMember, error) {
-	if userID != s.userID {
-		return nil, nil
-	}
-	return []*model.AcademicUnitMember{{AcademicUnitID: s.unitID, UserID: userID}}, nil
+func (s admissionMemberships) IsCurrentMember(_ context.Context, userID model.UserID, unitID model.AcademicUnitID) (bool, error) {
+	return userID == s.userID && unitID == s.unitID, nil
 }
 
 func (*admissionSessions) DatabaseNow(context.Context) (time.Time, error) { return model.NowUTC(), nil }

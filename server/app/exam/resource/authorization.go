@@ -9,7 +9,6 @@ package resource
 
 import (
 	"context"
-	"time"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/manageraccess"
@@ -38,17 +37,12 @@ func (s *Service) authorizeExam(
 		return authorizationDecision{}, storeErrors.Translate(err)
 	}
 
-	var at time.Time
-	if examAccess.ActorIsManager {
-		at = s.now()
-	}
-
 	managerAction := model.ActionExamView
 	if manage {
 		managerAction = model.ActionExamManage
 	}
 
-	action, err := manageraccess.SelectAction(ctx, s.academicUnitMembers, principal.UserID, examAccess, at, managerAction)
+	action, err := manageraccess.SelectAction(ctx, s.academicUnitMembers, principal.UserID, examAccess, managerAction)
 	if err != nil {
 		return authorizationDecision{}, apperror.New("exam.resource.unavailable").Wrap(err)
 	}

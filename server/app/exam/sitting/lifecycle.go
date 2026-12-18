@@ -75,7 +75,6 @@ func (s *Service) CancelExamSitting(
 		inv,
 		command.ExamID,
 		resource,
-		at,
 		model.ActionExamSittingManage,
 	)
 	if err != nil {
@@ -265,7 +264,6 @@ func (s *Service) ExtendExamSitting(
 		inv,
 		command.ExamID,
 		resource,
-		at,
 		model.ActionExamSittingManage,
 	)
 	if err != nil {
@@ -362,7 +360,6 @@ func (s *Service) runManagerTransition(
 		inv,
 		command.ExamID,
 		resource,
-		at,
 		model.ActionExamSittingManage,
 	)
 	if err != nil {

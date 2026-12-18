@@ -238,8 +238,8 @@ type fakeMemberships struct {
 	err    error
 }
 
-func (f fakeMemberships) ListActiveByUser(context.Context, model.UserID, time.Time) ([]*model.AcademicUnitMember, error) {
-	return []*model.AcademicUnitMember{{AcademicUnitID: f.unitID}}, f.err
+func (f fakeMemberships) IsCurrentMember(_ context.Context, _ model.UserID, unitID model.AcademicUnitID) (bool, error) {
+	return unitID == f.unitID, f.err
 }
 
 // attemptValue decodes the value the one recorded mutation attempt stored.

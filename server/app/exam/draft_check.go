@@ -78,7 +78,6 @@ func (p *Publication) CheckExamDraft(
 		p.academicUnitMembers,
 		principal.UserID,
 		examAccess,
-		model.TimeUTC(p.now()),
 		model.ActionExamPublish,
 	)
 	if err != nil {

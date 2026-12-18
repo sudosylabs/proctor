@@ -10,11 +10,9 @@ package exam
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
-	"github.com/sudosylabs/proctor/server/app/exam/manageraccess"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -71,7 +69,7 @@ func (a *Authoring) CreateExam(ctx context.Context, inv invocation.Invocation, c
 		return View{}, apperror.Invalid("exam.invalid", "manager").Wrap(err)
 	}
 
-	ordinary, err := manageraccess.HasCurrentMembership(ctx, a.academicUnitMembers, principal.UserID, command.AcademicUnitID, at)
+	ordinary, err := a.academicUnitMembers.IsCurrentMember(ctx, principal.UserID, command.AcademicUnitID)
 	if err != nil {
 		return View{}, apperror.New("exam.unavailable").Wrap(err)
 	}
@@ -126,7 +124,7 @@ func (a *Authoring) CreateExam(ctx context.Context, inv invocation.Invocation, c
 	}
 
 	if result.Replayed {
-		return viewOfRepeatedCreation(ctx, a.exams, a.academicUnitMembers, a.authorizer, inv, result.Value, a.now())
+		return viewOfRepeatedCreation(ctx, a.exams, a.academicUnitMembers, a.authorizer, inv, result.Value)
 	}
 	if effectErr := a.publishExamCreated(ctx, result.Value.Exam.ID, result.Value.Exam.AcademicUnitID); effectErr != nil {
 		a.publisher.Report(ctx, "exam_created", effectErr)
@@ -145,9 +143,8 @@ func viewOfRepeatedCreation(
 	authorizer *access.Authorizer,
 	inv invocation.Invocation,
 	exam *store.ExamAuthoringSnapshot,
-	now time.Time,
 ) (View, error) {
-	if err := authorizeExamView(ctx, exams, members, authorizer, inv, exam.Exam.ID, now); err != nil {
+	if err := authorizeExamView(ctx, exams, members, authorizer, inv, exam.Exam.ID); err != nil {
 		return View{}, err
 	}
 	return projectView(exam), nil

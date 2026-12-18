@@ -206,7 +206,7 @@ func (a *Authoring) setArchived(
 		return model.Exam{}, examStoreErrors.Translate(err)
 	}
 
-	action, err := a.actionForAccess(ctx, principal.UserID, examAccess, model.TimeUTC(a.now()), model.ActionExamManage)
+	action, err := a.actionForAccess(ctx, principal.UserID, examAccess, model.ActionExamManage)
 	if err != nil {
 		return model.Exam{}, err
 	}

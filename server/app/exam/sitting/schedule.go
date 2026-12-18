@@ -82,7 +82,6 @@ func (s *Service) ScheduleExamSitting(
 		ctx,
 		inv,
 		command.ExamID,
-		at,
 		model.ActionExamSittingCreate,
 	)
 	if err != nil {
@@ -214,7 +213,6 @@ func (s *Service) UpdateExamSittingSchedule(
 		inv,
 		command.ExamID,
 		resource,
-		at,
 		model.ActionExamSittingManage,
 	)
 	if err != nil {

@@ -37,7 +37,6 @@ func TestPublicationPublishesAfterCurrentManagerAuthorizationAndSuppressesReplay
 		Authorizer:        f.access.Authorizer,
 		Auditor:           f.access.Auditor,
 		Publisher:         publisher,
-		Now:               fixedPublicationTime,
 		NewID:             model.NewExamRevisionID,
 		InstitutionOrigin: "https://institution.example",
 	})
@@ -74,7 +73,6 @@ func TestPublicationUsesOverrideForNonManager(t *testing.T) {
 		Authorizer:        f.access.Authorizer,
 		Auditor:           f.access.Auditor,
 		Publisher:         &realtimetest.Publisher{},
-		Now:               fixedPublicationTime,
 		NewID:             model.NewExamRevisionID,
 		InstitutionOrigin: "https://institution.example",
 	})
@@ -99,7 +97,6 @@ func TestPublicationMapsCapacityConflict(t *testing.T) {
 		Authorizer:        f.access.Authorizer,
 		Auditor:           f.access.Auditor,
 		Publisher:         &realtimetest.Publisher{},
-		Now:               fixedPublicationTime,
 		NewID:             model.NewExamRevisionID,
 		InstitutionOrigin: "https://institution.example",
 	})

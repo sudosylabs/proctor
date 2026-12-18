@@ -235,6 +235,8 @@ type AcademicUnitMemberStore interface {
 	// CountCurrentByAcademicUnits counts each listed unit's current members in
 	// one read; every listed unit has an entry, zero when it has no member.
 	CountCurrentByAcademicUnits(context.Context, AcademicUnitMemberCountOptions) ([]AcademicUnitMemberCount, error)
+	// IsCurrentMember uses the database clock for decisions about this unit now.
+	IsCurrentMember(ctx context.Context, userID model.UserID, unitID model.AcademicUnitID) (bool, error)
 	// ListActiveByUser compares at UTC microsecond precision over [start, end)
 	// and excludes archived memberships.
 	ListActiveByUser(context.Context, model.UserID, time.Time) ([]*model.AcademicUnitMember, error)

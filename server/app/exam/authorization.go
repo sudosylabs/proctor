@@ -9,7 +9,6 @@ package exam
 
 import (
 	"context"
-	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
@@ -23,10 +22,9 @@ func (a *Authoring) actionForAccess(
 	ctx context.Context,
 	userID model.UserID,
 	examAccess *store.ExamAccessSnapshot,
-	at time.Time,
 	managerAction model.Action,
 ) (model.Action, error) {
-	action, err := manageraccess.SelectAction(ctx, a.academicUnitMembers, userID, examAccess, at, managerAction)
+	action, err := manageraccess.SelectAction(ctx, a.academicUnitMembers, userID, examAccess, managerAction)
 	if err != nil {
 		return "", apperror.New("exam.unavailable").Wrap(err)
 	}
@@ -47,14 +45,13 @@ func authorizeExamView(
 	authorizer *access.Authorizer,
 	inv invocation.Invocation,
 	examID model.ExamID,
-	now time.Time,
 ) error {
 	userID := inv.Principal().UserID
 	examAccess, err := exams.Access(ctx, examID, userID)
 	if err != nil {
 		return examStoreErrors.Translate(err)
 	}
-	action, err := manageraccess.SelectAction(ctx, members, userID, examAccess, model.TimeUTC(now), model.ActionExamView)
+	action, err := manageraccess.SelectAction(ctx, members, userID, examAccess, model.ActionExamView)
 	if err != nil {
 		return apperror.New("exam.unavailable").Wrap(err)
 	}

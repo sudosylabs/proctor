@@ -10,7 +10,6 @@ package manageraccess
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -25,7 +24,6 @@ func SelectAction(
 	memberships store.AcademicUnitMemberStore,
 	userID model.UserID,
 	access *store.ExamAccessSnapshot,
-	at time.Time,
 	action model.Action,
 ) (model.Action, error) {
 	override, found := model.ExamOverride(action)
@@ -33,7 +31,7 @@ func SelectAction(
 		return "", fmt.Errorf("%q is not an exam manager's action", action)
 	}
 	if access.ActorIsManager {
-		ordinary, err := HasCurrentMembership(ctx, memberships, userID, access.Exam.AcademicUnitID, at)
+		ordinary, err := memberships.IsCurrentMember(ctx, userID, access.Exam.AcademicUnitID)
 		if err != nil {
 			return "", err
 		}
@@ -43,27 +41,4 @@ func SelectAction(
 	}
 
 	return override, nil
-}
-
-// HasCurrentMembership reports whether userID is an active member of exactly
-// unitID at at. It implies no role permission and no manager relationship.
-func HasCurrentMembership(
-	ctx context.Context,
-	memberships store.AcademicUnitMemberStore,
-	userID model.UserID,
-	unitID model.AcademicUnitID,
-	at time.Time,
-) (bool, error) {
-	items, err := memberships.ListActiveByUser(ctx, userID, model.TimeUTC(at))
-	if err != nil {
-		return false, err
-	}
-
-	for _, item := range items {
-		if item != nil && item.AcademicUnitID == unitID {
-			return true, nil
-		}
-	}
-
-	return false, nil
 }

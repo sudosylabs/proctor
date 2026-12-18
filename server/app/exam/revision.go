@@ -77,7 +77,6 @@ func (p *Publication) PublishExamRevision(
 		p.academicUnitMembers,
 		principal.UserID,
 		examAccess,
-		model.TimeUTC(p.now()),
 		model.ActionExamPublish,
 	)
 	if err != nil {
@@ -226,7 +225,6 @@ func (p *Publication) authorizeView(ctx context.Context, inv invocation.Invocati
 		p.academicUnitMembers,
 		principal.UserID,
 		examAccess,
-		model.TimeUTC(p.now()),
 		model.ActionExamView,
 	)
 	if err != nil {

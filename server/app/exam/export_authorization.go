@@ -40,7 +40,6 @@ func (s *Exports) authorizeExport(
 		s.academicUnitMembers,
 		inv.Principal().UserID,
 		examAccess,
-		model.TimeUTC(s.now()),
 		model.ActionExamRecordsExport,
 	)
 	if err != nil {

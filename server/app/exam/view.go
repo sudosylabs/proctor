@@ -37,7 +37,7 @@ func (a *Authoring) GetExam(ctx context.Context, inv invocation.Invocation, id m
 		return View{}, apperror.Invalid("exam.invalid", "exam_id")
 	}
 
-	if err := authorizeExamView(ctx, a.exams, a.academicUnitMembers, a.authorizer, inv, id, a.now()); err != nil {
+	if err := authorizeExamView(ctx, a.exams, a.academicUnitMembers, a.authorizer, inv, id); err != nil {
 		return View{}, err
 	}
 
@@ -58,7 +58,7 @@ func (a *Authoring) AuthorizeExamView(ctx context.Context, inv invocation.Invoca
 		return apperror.Invalid("exam.invalid", "exam_id")
 	}
 
-	return authorizeExamView(ctx, a.exams, a.academicUnitMembers, a.authorizer, inv, examID, a.now())
+	return authorizeExamView(ctx, a.exams, a.academicUnitMembers, a.authorizer, inv, examID)
 }
 
 func projectView(snapshot *store.ExamAuthoringSnapshot) View {

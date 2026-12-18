@@ -49,13 +49,11 @@ func (s *Service) GetExamSitting(
 		return store.ExamSittingSnapshot{}, apperror.Invalid("exam.sitting.invalid", "identity")
 	}
 
-	at := model.TimeUTC(s.now())
 	if _, err := s.authorizeManagerAction(
 		ctx,
 		inv,
 		examID,
 		model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()},
-		at,
 		model.ActionExamSittingView,
 	); err != nil {
 		return store.ExamSittingSnapshot{}, err
@@ -86,8 +84,7 @@ func (s *Service) ListExamSittings(ctx context.Context, inv invocation.Invocatio
 	if err != nil {
 		return Page{}, err
 	}
-	at := model.TimeUTC(s.now())
-	if _, err = s.authorizeExam(ctx, inv, query.ExamID, at, model.ActionExamView); err != nil {
+	if _, err = s.authorizeExam(ctx, inv, query.ExamID, model.ActionExamView); err != nil {
 		return Page{}, err
 	}
 	options.Limit++

@@ -10,7 +10,6 @@ package sitting
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
@@ -45,7 +44,6 @@ func (s *Service) AuthorizeSittingView(ctx context.Context, inv invocation.Invoc
 		inv,
 		value.Sitting.ExamID,
 		model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()},
-		model.TimeUTC(s.now()),
 		model.ActionExamSittingView,
 	)
 	return err
@@ -201,7 +199,6 @@ func (s *Service) authorizeSubmission(
 		inv,
 		examID,
 		model.Resource{Type: model.ResourceSubmission, ID: submissionID.String()},
-		model.TimeUTC(s.now()),
 		action,
 	)
 	if err != nil {
@@ -255,7 +252,6 @@ func (s *Service) authorizeSittingAction(
 		inv,
 		snapshot.Sitting.ExamID,
 		model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()},
-		model.TimeUTC(s.now()),
 		action,
 	)
 }
@@ -270,7 +266,6 @@ func (s *Service) authorizeExam(
 	ctx context.Context,
 	inv invocation.Invocation,
 	examID model.ExamID,
-	at time.Time,
 	managerAction model.Action,
 ) (authorizationDecision, error) {
 	return s.authorizeManagerAction(
@@ -278,7 +273,6 @@ func (s *Service) authorizeExam(
 		inv,
 		examID,
 		model.Resource{Type: model.ResourceExam, ID: examID.String()},
-		at,
 		managerAction,
 	)
 }
@@ -288,7 +282,6 @@ func (s *Service) authorizeManagerAction(
 	inv invocation.Invocation,
 	examID model.ExamID,
 	resource model.Resource,
-	at time.Time,
 	managerAction model.Action,
 ) (authorizationDecision, error) {
 	principal := inv.Principal()
@@ -301,7 +294,7 @@ func (s *Service) authorizeManagerAction(
 		return authorizationDecision{}, storeErrors.Translate(err)
 	}
 
-	action, err := manageraccess.SelectAction(ctx, s.academicUnitMembers, principal.UserID, examAccess, at, managerAction)
+	action, err := manageraccess.SelectAction(ctx, s.academicUnitMembers, principal.UserID, examAccess, managerAction)
 	if err != nil {
 		return authorizationDecision{}, apperror.New("exam.sitting.unavailable").Wrap(err)
 	}
@@ -339,14 +332,13 @@ func (s *Service) AuthorizeSittingSubmissions(
 	if err != nil {
 		return SittingSubmissionsAuthorization{}, err
 	}
-	at := model.TimeUTC(s.now())
-	decision, err := s.authorizeManagerAction(ctx, inv, examID, resource, at,
+	decision, err := s.authorizeManagerAction(ctx, inv, examID, resource,
 		model.ActionSubmissionView)
 	if err != nil {
 		return SittingSubmissionsAuthorization{}, err
 	}
 	authorization := SittingSubmissionsAuthorization{AcademicUnitID: decision.unitID}
-	_, err = s.authorizeManagerAction(ctx, inv, examID, resource, at,
+	_, err = s.authorizeManagerAction(ctx, inv, examID, resource,
 		model.ActionSubmissionReview)
 	switch {
 	case err == nil:
@@ -370,7 +362,7 @@ func (s *Service) AuthorizeSittingRelease(
 	if err != nil {
 		return store.ExamAuthority{}, "", err
 	}
-	decision, err := s.authorizeManagerAction(ctx, inv, examID, resource, model.TimeUTC(s.now()),
+	decision, err := s.authorizeManagerAction(ctx, inv, examID, resource,
 		model.ActionSubmissionRelease)
 	if err != nil {
 		return store.ExamAuthority{}, "", err
@@ -394,12 +386,11 @@ func (s *Service) AuthorizeLiveEvidence(
 	if err != nil {
 		return "", err
 	}
-	at := model.TimeUTC(s.now())
-	if _, err = s.authorizeManagerAction(ctx, inv, examID, resource, at,
+	if _, err = s.authorizeManagerAction(ctx, inv, examID, resource,
 		model.ActionExamSittingManage); err != nil {
 		return "", err
 	}
-	decision, err := s.authorizeManagerAction(ctx, inv, examID, resource, at,
+	decision, err := s.authorizeManagerAction(ctx, inv, examID, resource,
 		model.ActionSubmissionView)
 	if err != nil {
 		return "", err
@@ -470,7 +461,7 @@ func (s *Service) CanManageSitting(ctx context.Context, userID model.UserID, sit
 	if err != nil {
 		return false, storeErrors.Translate(err)
 	}
-	action, err := manageraccess.SelectAction(ctx, s.academicUnitMembers, userID, examAccess, model.TimeUTC(s.now()),
+	action, err := manageraccess.SelectAction(ctx, s.academicUnitMembers, userID, examAccess,
 		model.ActionExamSittingManage)
 	if err != nil {
 		return false, apperror.New("exam.sitting.unavailable").Wrap(err)

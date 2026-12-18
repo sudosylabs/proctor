@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -424,12 +425,12 @@ type membershipsFake struct {
 	store.AcademicUnitMemberStore
 	items []*model.AcademicUnitMember
 	err   error
-	at    time.Time
 }
 
-func (f *membershipsFake) ListActiveByUser(_ context.Context, _ model.UserID, at time.Time) ([]*model.AcademicUnitMember, error) {
-	f.at = at
-	return f.items, f.err
+func (f *membershipsFake) IsCurrentMember(_ context.Context, _ model.UserID, unitID model.AcademicUnitID) (bool, error) {
+	return slices.ContainsFunc(f.items, func(item *model.AcademicUnitMember) bool {
+		return item != nil && item.AcademicUnitID == unitID
+	}), f.err
 }
 
 // scheduleCalls are the calls of a schedule change to a Sitting without

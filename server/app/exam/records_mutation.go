@@ -60,7 +60,6 @@ func (r *Records) authorizeScope(
 			r.academicUnitMembers,
 			principal.UserID,
 			examAccess,
-			model.TimeUTC(r.now()),
 			action,
 		)
 		if err != nil {

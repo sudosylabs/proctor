@@ -103,11 +103,10 @@ func TestAddManagerChecksEligibilityBeforeAuditedAtomicMutation(t *testing.T) {
 	}, fixture.publisher.Calls())
 }
 
-func TestAddManagerUsesNativeMembershipDecisionAndMutationTime(t *testing.T) {
+func TestAddManagerUsesCurrentMembershipAndKeepsTheNoticeTime(t *testing.T) {
 	fixture := newAuthoringFixture(t)
-	decisionAt := time.Date(2026, 9, 5, 12, 0, 0, 123700789, time.FixedZone("offset", 3600))
-	boundary := model.TimeUTC(decisionAt)
-	fixture.service.now = func() time.Time { return decisionAt }
+	noticeAt := time.Date(2026, 9, 5, 12, 0, 0, 123700789, time.FixedZone("offset", 3600))
+	fixture.service.now = func() time.Time { return noticeAt }
 	fixture.persistence.actorIsManager = true
 	target := model.NewUserID()
 	fixture.users.user = activeTestUser(target)
@@ -115,20 +114,10 @@ func TestAddManagerUsesNativeMembershipDecisionAndMutationTime(t *testing.T) {
 		fixture.userID.String(): activeTestUser(fixture.userID),
 		target.String():         fixture.users.user,
 	}
-	memberships := map[string]*model.AcademicUnitMember{
-		fixture.userID.String(): {
-			AcademicUnitID: fixture.unitID, UserID: fixture.userID,
-			StartsAt: boundary.Add(-time.Hour), EndsAt: model.OptionalTimeFrom(boundary),
-		},
-		target.String(): {AcademicUnitID: fixture.unitID, UserID: target, StartsAt: boundary},
-	}
-	checked := make(map[string]time.Time)
-	fixture.memberships.lookup = func(userID string, at time.Time) ([]*model.AcademicUnitMember, error) {
-		checked[userID] = at
-		if membership := memberships[userID]; membership != nil && membership.IsActiveAt(at) {
-			return []*model.AcademicUnitMember{membership}, nil
-		}
-		return nil, nil
+	// The actor's membership has ended and the target's is current.
+	fixture.memberships.itemsByUser = map[string][]*model.AcademicUnitMember{
+		fixture.userID.String(): {},
+		target.String():         {{AcademicUnitID: fixture.unitID, UserID: target}},
 	}
 
 	_, err := fixture.service.AddExamManager(context.Background(), fixture.inv, ManagerChangeCommand{
@@ -138,14 +127,11 @@ func TestAddManagerUsesNativeMembershipDecisionAndMutationTime(t *testing.T) {
 	value := fixture.attemptValue(t)
 	require.Equal(t, []string{decided(model.ActionExamManageOverride, fixture.examResource(), model.AuditStatusSuccess)}, fixture.decisions(), "expired actor/new target authorization = %#v", value)
 	require.Equal(t, true, value["target_eligible"], "expired actor/new target authorization = %#v", value)
-	require.Len(t, checked, 2, "membership decision times")
-	require.Equal(t, boundary, checked[fixture.userID.String()], "membership decision times")
-	require.Equal(t, boundary, checked[target.String()], "membership decision times")
 	mutation := fixture.persistence.managerMutation
 	require.NotNil(t, mutation, "mutation times")
 	require.Equal(t, model.ActionExamManageOverride, mutation.Authority.Action)
 	require.Len(t, fixture.mail.requests, 1)
-	require.Equal(t, boundary, fixture.mail.requests[0].ActionAt)
+	require.Equal(t, model.TimeUTC(noticeAt), fixture.mail.requests[0].ActionAt)
 }
 
 func TestAddManagerRejectsInactiveOrUnrelatedTargetBeforeAudit(t *testing.T) {

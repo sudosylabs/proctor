@@ -80,7 +80,6 @@ func draftCheckService(t *testing.T, f authoringFixture, revisions *revisionStor
 		Authorizer:        f.access.Authorizer,
 		Auditor:           f.access.Auditor,
 		Publisher:         &realtimetest.Publisher{},
-		Now:               fixedPublicationTime,
 		NewID:             model.NewExamRevisionID,
 		InstitutionOrigin: "https://institution.example",
 	})

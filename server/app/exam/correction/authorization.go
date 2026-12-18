@@ -10,7 +10,6 @@ package correction
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/manageraccess"
@@ -43,17 +42,11 @@ func (s *Service) authorizeSitting(
 		return authorizationDecision{}, apperror.New("exam.sitting.correction.unavailable").Wrap(errors.New("missing access"))
 	}
 
-	var at time.Time
-	if examAccess.ActorIsManager {
-		at = s.now()
-	}
-
 	action, err := manageraccess.SelectAction(
 		ctx,
 		s.academicUnitMembers,
 		p.UserID,
 		examAccess,
-		at,
 		model.ActionExamSittingManage,
 	)
 	if err != nil {

@@ -70,7 +70,7 @@ func (a *Authoring) EditDraft(ctx context.Context, inv invocation.Invocation, co
 	if err != nil {
 		return EditedDraft{}, examStoreErrors.Translate(err)
 	}
-	action, err := a.actionForAccess(ctx, principal.UserID, examAccess, model.TimeUTC(a.now()), model.ActionExamManage)
+	action, err := a.actionForAccess(ctx, principal.UserID, examAccess, model.ActionExamManage)
 	if err != nil {
 		return EditedDraft{}, err
 	}

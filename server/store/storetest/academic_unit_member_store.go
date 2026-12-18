@@ -158,11 +158,23 @@ func testAcademicUnitMemberImmediateEnd(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	institution := saveInstitution(t, ctx, ss)
 	unit := saveAcademicUnit(t, ctx, ss, institution.ID.String(), "", "immediate-end-unit")
+	otherUnit := saveAcademicUnit(t, ctx, ss, institution.ID.String(), "", "other-unit")
+	otherUser := saveUser(t, ctx, ss)
+	members := ss.AcademicUnitMember()
+	check := func(userID model.UserID, unitID model.AcademicUnitID, want bool) {
+		t.Helper()
+		current, err := members.IsCurrentMember(ctx, userID, unitID)
+		require.NoError(t, err)
+		require.Equal(t, want, current)
+	}
 	for name, skew := range map[string]time.Duration{"node ahead": 2 * time.Second, "node behind": -2 * time.Second} {
 		user := saveUser(t, ctx, ss)
 		member, err := seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{AcademicUnitID: unit.ID, UserID: user.ID,
 			StartsAt: DatabaseNow(t, ss).Add(-time.Hour)})
 		require.NoError(t, err, name)
+		check(user.ID, unit.ID, true)
+		check(user.ID, otherUnit.ID, false)
+		check(otherUser.ID, unit.ID, false)
 		requestedAt := DatabaseNow(t, ss).Add(skew)
 		before := DatabaseNow(t, ss)
 		ended, err := ss.AcademicUnitMember().End(ctx, &store.AcademicUnitMemberEnd{ID: member.ID, ExpectedRevision: member.Revision,
@@ -172,7 +184,11 @@ func testAcademicUnitMemberImmediateEnd(t *testing.T, ss store.Store) {
 		after := DatabaseNow(t, ss)
 		require.False(t, ended.EndsAt.Time.Before(before), "%s: the membership ended before it was decided", name)
 		require.False(t, ended.EndsAt.Time.After(after), "%s: the membership ends by the database's clock", name)
-		current, err := ss.AcademicUnitMember().ListActiveByUser(ctx, user.ID, after)
+		check(user.ID, unit.ID, false)
+		historical, err := members.ListActiveByUser(ctx, user.ID, member.StartsAt)
+		require.NoError(t, err, name)
+		require.Len(t, historical, 1, "ending a membership must not hide its history")
+		current, err := members.ListActiveByUser(ctx, user.ID, after)
 		require.NoError(t, err, name)
 		require.Empty(t, current, "%s: a removed member is no longer current", name)
 	}

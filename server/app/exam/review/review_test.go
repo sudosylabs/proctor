@@ -337,11 +337,8 @@ type reviewMembershipsFake struct {
 	f *reviewFixture
 }
 
-func (s reviewMembershipsFake) ListActiveByUser(_ context.Context, userID model.UserID, _ time.Time) ([]*model.AcademicUnitMember, error) {
-	if userID != s.f.userID {
-		return nil, nil
-	}
-	return []*model.AcademicUnitMember{{AcademicUnitID: s.f.unitID, UserID: userID}}, nil
+func (s reviewMembershipsFake) IsCurrentMember(_ context.Context, userID model.UserID, unitID model.AcademicUnitID) (bool, error) {
+	return userID == s.f.userID && unitID == s.f.unitID, nil
 }
 
 // reviewSittingStoreFake is the fixture's Sitting, read by the result-release

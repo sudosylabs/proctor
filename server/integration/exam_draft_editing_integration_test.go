@@ -345,6 +345,31 @@ func (d draftEditingDraft) parts() map[string]string {
 	return parts
 }
 
+// A manager needs current membership in this exact unit. Only the Store's
+// clock advances; the HTTP server's local clock never crosses either boundary.
+func TestExamViewUsesCurrentMembershipAtDatabaseTime(t *testing.T) {
+	t.Parallel()
+	f := newDraftEditing(t)
+	ctx := t.Context()
+	path := "/api/v1/exams/" + f.examID
+	view := func() *httptest.ResponseRecorder {
+		return performJSONRequest(t, f.handler, http.MethodGet, path, nil, f.token)
+	}
+	start := storetest.DatabaseNow(t, f.persistence).Add(time.Minute)
+	end := start.Add(time.Minute)
+	result, err := f.persistence.GetMaster().Exec(ctx, `UPDATE academic_unit_members SET start_at = ?, end_at = ? WHERE user_id = ?`, start, end, f.teacher.String())
+	require.NoError(t, err)
+	count, err := result.RowsAffected()
+	require.NoError(t, err)
+	require.EqualValues(t, 1, count)
+	assertProblemCode(t, view(), "resource.not_found")
+	storetest.AdvanceClockPast(t, f.persistence, start)
+	response := view()
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	storetest.AdvanceClockPast(t, f.persistence, end)
+	assertProblemCode(t, view(), "resource.not_found")
+}
+
 func TestDraftEditChangesOnlyItsOwnPart(t *testing.T) {
 	t.Parallel()
 	f := newDraftEditing(t)

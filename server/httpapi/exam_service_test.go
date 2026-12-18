@@ -125,7 +125,7 @@ func newExamFixture(t *testing.T, caller model.Principal, actions ...model.Actio
 	f.publication, err = exam.NewPublication(exam.PublicationDependencies{
 		Persistence: f.revisions, Access: f.exams, Memberships: f.members, Content: f.revisionFiles,
 		Authorizer: f.access.Authorizer, Auditor: f.access.Auditor, Publisher: f.publisher,
-		Now: time.Now, NewID: model.NewExamRevisionID, InstitutionOrigin: "https://institution.example",
+		NewID: model.NewExamRevisionID, InstitutionOrigin: "https://institution.example",
 	})
 	require.NoError(t, err)
 	f.records, err = exam.NewRecords(exam.RecordsDependencies{
@@ -406,12 +406,8 @@ func (s *examUnitMembers) join(userID model.UserID, unitID model.AcademicUnitID)
 	s.units[userID] = append(s.units[userID], unitID)
 }
 
-func (s *examUnitMembers) ListActiveByUser(_ context.Context, userID model.UserID, _ time.Time) ([]*model.AcademicUnitMember, error) {
-	members := make([]*model.AcademicUnitMember, 0, len(s.units[userID]))
-	for _, unitID := range s.units[userID] {
-		members = append(members, &model.AcademicUnitMember{AcademicUnitID: unitID, UserID: userID})
-	}
-	return members, nil
+func (s *examUnitMembers) IsCurrentMember(_ context.Context, userID model.UserID, unitID model.AcademicUnitID) (bool, error) {
+	return slices.Contains(s.units[userID], unitID), nil
 }
 
 // examSittingRecords resolves every Sitting to the fixture's Exam, and an

@@ -238,6 +238,7 @@ const (
 	methodHeartbeat                                methodName = "heartbeat"
 	methodInspectKeyState                          methodName = "inspect_key_state"
 	methodInventory                                methodName = "inventory"
+	methodIsCurrentMember                          methodName = "is_current_member"
 	methodIssue                                    methodName = "issue"
 	methodIssueCode                                methodName = "issue_code"
 	methodIssueDesktopReauthenticationCode         methodName = "issue_desktop_reauthentication_code"
@@ -4820,6 +4821,12 @@ func (s *timedAcademicUnitMemberStore) CountPageByAcademicUnit(arg0 context.Cont
 func (s *timedAcademicUnitMemberStore) CountCurrentByAcademicUnits(arg0 context.Context, arg1 store.AcademicUnitMemberCountOptions) ([]store.AcademicUnitMemberCount, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAcademicUnitMember, methodCountCurrentByAcademicUnits), func(callCtx context.Context) ([]store.AcademicUnitMemberCount, error) {
 		return s.next.CountCurrentByAcademicUnits(callCtx, arg1)
+	})
+}
+
+func (s *timedAcademicUnitMemberStore) IsCurrentMember(ctx context.Context, userID model.UserID, unitID model.AcademicUnitID) (bool, error) {
+	return timeStoreCall1(ctx, s.layer, storeOperation(aggregateAcademicUnitMember, methodIsCurrentMember), func(callCtx context.Context) (bool, error) {
+		return s.next.IsCurrentMember(callCtx, userID, unitID)
 	})
 }
 

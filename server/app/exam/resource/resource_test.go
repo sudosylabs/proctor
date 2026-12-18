@@ -10,6 +10,7 @@ package resource
 import (
 	"context"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -246,12 +247,14 @@ type membershipFake struct {
 	err   error
 }
 
-func (m *membershipFake) ListActiveByUser(context.Context, model.UserID, time.Time) ([]*model.AcademicUnitMember, error) {
+func (m *membershipFake) IsCurrentMember(_ context.Context, userID model.UserID, unitID model.AcademicUnitID) (bool, error) {
 	m.f.order = append(m.f.order, "membership")
 	if m.items == nil {
-		return []*model.AcademicUnitMember{{AcademicUnitID: m.f.unitID, UserID: m.f.userID}}, m.err
+		return userID == m.f.userID && unitID == m.f.unitID, m.err
 	}
-	return m.items, m.err
+	return slices.ContainsFunc(m.items, func(item *model.AcademicUnitMember) bool {
+		return item != nil && item.AcademicUnitID == unitID
+	}), m.err
 }
 
 // auditBegan reports whether the auditor recorded a mutation attempt.

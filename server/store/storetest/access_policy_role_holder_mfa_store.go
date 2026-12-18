@@ -41,9 +41,8 @@ func TestAccessPolicyRoleHolderMFAStore(t *testing.T, ss store.Store) {
 		ScopeType: model.RoleScopeInstitution, ScopeID: bootstrap.Institution.ID.String(), StartsAt: model.NowUTC().Add(time.Hour)})
 	require.NoError(t, err)
 
-	now := model.NowUTC()
 	for _, userID := range []model.UserID{administrator, learner, future} {
-		covered, coveredErr := ss.AccessPolicy().HasRoleHolderMFARequirement(ctx, userID, now)
+		covered, coveredErr := ss.AccessPolicy().HasRoleHolderMFARequirement(ctx, userID)
 		require.NoError(t, coveredErr)
 		require.False(t, covered, "the initial policy covers nobody")
 	}
@@ -108,18 +107,14 @@ func TestAccessPolicyRoleHolderMFAStore(t *testing.T, ss store.Store) {
 		require.False(t, kept.RevokedAt.Valid, "Session %s was revoked", id)
 	}
 
-	now = model.NowUTC()
 	for _, test := range []struct {
 		userID  model.UserID
 		covered bool
 	}{{administrator, true}, {learner, false}, {future, false}} {
-		covered, coveredErr := ss.AccessPolicy().HasRoleHolderMFARequirement(ctx, test.userID, now)
+		covered, coveredErr := ss.AccessPolicy().HasRoleHolderMFARequirement(ctx, test.userID)
 		require.NoError(t, coveredErr)
 		require.Equal(t, test.covered, covered, "user %s", test.userID)
 	}
-	coveredLater, err := ss.AccessPolicy().HasRoleHolderMFARequirement(ctx, future, now.Add(2*time.Hour))
-	require.NoError(t, err)
-	require.True(t, coveredLater, "a binding covers its User once it starts")
 	testRoleHolderMFAAtIssuance(t, ctx, ss, administrator, learner)
 
 	// The directory reads two-step state before the administrator enrolls below.
@@ -154,6 +149,16 @@ func TestAccessPolicyRoleHolderMFAStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.False(t, rotation.Session.MFAEnrollmentRequired, "a multi-factor Session is never restricted")
 
+	// An immediate grant starts by the database's clock, the one the rule is
+	// read by, so it covers its User as soon as it commits.
+	immediateResult, err := ss.User().Create(ctx, testUserCreation(newUser(), &model.PasswordCredential{PasswordHash: "encoded-password"}))
+	require.NoError(t, err)
+	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: immediateResult.User.ID, RoleID: bootstrap.Role.ID,
+		ScopeType: model.RoleScopeInstitution, ScopeID: bootstrap.Institution.ID.String()})
+	require.NoError(t, err)
+	coveredAtOnce, err := ss.AccessPolicy().HasRoleHolderMFARequirement(ctx, immediateResult.User.ID)
+	require.NoError(t, err)
+	require.True(t, coveredAtOnce, "an immediate grant covers its User once it commits")
 }
 
 // testRoleHolderMFAAtIssuance proves Save decides the role holder rule itself,
@@ -294,13 +299,13 @@ func roleHolderMFACommand(actorID model.UserID, name string) *store.CommandIdemp
 		Fingerprint: sha256.Sum256([]byte("access-policy-role-holder-mfa-command-" + name)), Retention: time.Hour, Wait: time.Second}
 }
 
-func roleHolderMFARotation(refresh string, required bool) *store.SessionRefreshRotation {
+func roleHolderMFARotation(refresh string, enforceable bool) *store.SessionRefreshRotation {
 	return &store.SessionRefreshRotation{
 		TokenHash: model.HashToken(refresh),
 		Access:    &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())},
 		Refresh:   &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())},
 		AccessTTL: 15 * time.Minute, RefreshTTL: 24 * time.Hour, IdleTTL: time.Hour,
-		MFARequiredByPolicy: required,
+		MFAEnforceable: enforceable,
 	}
 }
 

@@ -354,7 +354,7 @@ func (s *identityAccessPolicy) Get(context.Context, int) (*store.AccessPolicySna
 	return &store.AccessPolicySnapshot{Policy: s.policy}, nil
 }
 
-func (s *identityAccessPolicy) HasRoleHolderMFARequirement(context.Context, model.UserID, time.Time) (bool, error) {
+func (s *identityAccessPolicy) HasRoleHolderMFARequirement(context.Context, model.UserID) (bool, error) {
 	return false, nil
 }
 

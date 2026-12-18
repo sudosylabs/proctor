@@ -233,7 +233,6 @@ func (s *Service) constructSessionAuthentication(deps Dependencies, mfa *mfaMech
 		Policies:   deps.Store.AccessPolicy(),
 		MFAEnabled: deps.MFA.Enabled, live: deps.LiveAuthentication,
 		Diagnostics: deps.AuthenticationDiagnostics,
-		Now:         time.Now,
 	})
 	if err != nil {
 		return err

@@ -223,12 +223,15 @@ type SessionCredentialPurge struct {
 // ErrPasswordCredentialChanged. The login audit completes in the same commit,
 // so no session exists without its success record.
 //
-// Save issues the session at the database's time. The caller measures every
+// Save issues the session at the database's time, read after every lock the
+// issuance waits for, so a wait never dates the session before it was
+// decided. The caller measures every
 // deadline (the session's idle and absolute expiry, each credential's expiry)
 // from the session's LastActivityAt, the instant it issued the session by its
 // own clock. When that instant is ahead of the database's, Save pulls every
 // deadline in by the difference, so no lifetime outlasts what the caller
-// granted from issuance; a caller behind the database loses that moment. The
+// granted from issuance; a caller behind the database, or an issuance that
+// waited, loses that moment. The
 // saved credentials carry the deadlines as stored.
 type SessionCreation struct {
 	ExternalLoginStateID model.ExternalLoginStateID
@@ -238,9 +241,12 @@ type SessionCreation struct {
 	PasswordProof        PasswordCredentialProof
 	// MFAEnforceable says the deployment enables MFA, so the access policy's
 	// role holder rule applies. Save decides the rule itself, under the policy
-	// row lock: a single-factor web session it covers is restricted to MFA
-	// enrollment, and any other single-factor client is refused with
-	// ErrMFAEnrollmentRequired. Session.MFAEnrollmentRequired is ignored.
+	// row lock and after locking the user's row, at the session's issuing
+	// instant, the database's time read once nothing more can wait: a role
+	// granted or ended while the issuance waited counts. A single-factor web
+	// session it covers is restricted to MFA enrollment, and any other
+	// single-factor client is refused with ErrMFAEnrollmentRequired.
+	// Session.MFAEnrollmentRequired is ignored.
 	MFAEnforceable bool
 	AuditEventID   model.AuditEventID
 	AuditAt        time.Time
@@ -279,9 +285,15 @@ type SessionRefreshRotation struct {
 	AccessTTL  time.Duration
 	RefreshTTL time.Duration
 	IdleTTL    time.Duration
-	// MFARequiredByPolicy restricts a single-factor web session to MFA
-	// enrollment as it rotates; a multi-factor session is unchanged.
-	MFARequiredByPolicy bool
+	// MFAEnforceable says the deployment enables MFA, so the access policy's
+	// role holder rule applies. RotateRefresh decides the rule itself, after
+	// locking the user's row and session, at the database's time read then:
+	// a role granted or ended before the rotation counts, whatever the
+	// caller's clock says. A single-factor web session it covers is
+	// restricted to MFA enrollment as it rotates, and any other single-factor
+	// session is refused with ErrMFAEnrollmentRequired. A multi-factor
+	// session is unchanged, and a restriction already set is kept.
+	MFAEnforceable bool
 	// RetryGrace, when positive, answers a refresh token presented again
 	// within this long of its rotation as a retry of a lost reply rather than
 	// as reuse, provided nothing it was rotated into has been used. The retry

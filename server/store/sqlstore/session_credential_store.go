@@ -158,8 +158,13 @@ func (s SQLSessionCredentialStore) RotateRefresh(ctx context.Context, input *sto
 }
 
 // rotateRefreshCredential restricts a single-factor web session to MFA
-// enrollment when the access policy requires two-step verification, and
-// refuses any other single-factor session with store.ErrMFAEnrollmentRequired.
+// enrollment when the access policy requires two-step verification of the
+// role holder its user is, and refuses any other single-factor session with
+// store.ErrMFAEnrollmentRequired. It decides at now, read after locking the
+// user's row, which every role binding change locks first: a change that
+// committed before is seen, and one that commits later waits for this
+// rotation and applies at the next. A policy change that commits later finds
+// this session for its sweep, as at issuance.
 func rotateRefreshCredential(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -213,7 +218,12 @@ func rotateRefreshCredential(
 		return nil, store.NewErrConflict("session_credential", "session_credentials_inactive", nil)
 	}
 
-	restrict := input.MFARequiredByPolicy && session.AuthenticationStrength != model.AuthenticationMultiFactor
+	restrict := false
+	if input.MFAEnforceable && session.AuthenticationStrength != model.AuthenticationMultiFactor {
+		if restrict, err = roleHolderMFARequired(ctx, tx, session.UserID, now); err != nil {
+			return nil, err
+		}
+	}
 	if restrict && session.ClientType != model.SessionClientWeb {
 		return nil, store.ErrMFAEnrollmentRequired
 	}

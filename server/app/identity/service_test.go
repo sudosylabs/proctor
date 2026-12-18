@@ -197,7 +197,7 @@ func (s *accessPolicyStoreFake) Preflight(_ context.Context, input *store.Access
 	return &store.AccessPolicyPreflightResult{Blockers: append([]store.AccessPolicyBlocker(nil), s.blockers...)}, nil
 }
 
-func (s *accessPolicyStoreFake) HasRoleHolderMFARequirement(_ context.Context, userID model.UserID, _ time.Time) (bool, error) {
+func (s *accessPolicyStoreFake) HasRoleHolderMFARequirement(_ context.Context, userID model.UserID) (bool, error) {
 	return s.roleHolderMFAUsers[userID], s.roleHolderMFAErr
 }
 

@@ -144,15 +144,7 @@ func (s SQLSessionStore) Save(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*sessionSaveTransactionResult, error) {
-		at, err := databaseWallTime(ctx, tx)
-		if err != nil {
-			return nil, err
-		}
-		candidate, prepared, err := prepareIssuedSession(session, credentials, at)
-		if err != nil {
-			return nil, err
-		}
-		return saveSession(ctx, tx, input, candidate, prepared, maximumActive)
+		return saveSession(ctx, tx, input, session, credentials, maximumActive)
 	})
 	if err != nil {
 		return nil, nil, err
@@ -201,12 +193,15 @@ func prepareIssuedSession(
 }
 
 // applyRoleHolderMFA decides whether the access policy's role holder MFA
-// rule covers a new single-factor session. The caller holds the policy row
-// FOR SHARE and the user's session lock, so a policy change that commits
-// first is seen here, and one that commits later waits and then finds this
-// session for its sweep. A role granted meanwhile is caught at the session's
-// next refresh, as for a user already signed in. A web session carries the
-// enrollment restriction; any other client cannot and is refused.
+// rule covers a new single-factor session at its issuing instant. The caller
+// holds the policy row FOR SHARE, the user's session lock and the user's row,
+// and read that instant after taking them. A policy change that commits first
+// is seen here, and one that commits later waits and then finds this session
+// for its sweep. Every role binding change locks its user's row first, so one
+// that committed while the issuance waited is seen too, starting or ending by
+// then; one that commits later waits for this session, and the session's next
+// refresh applies it, as for a user already signed in. A web session carries
+// the enrollment restriction; any other client cannot and is refused.
 func applyRoleHolderMFA(ctx context.Context, tx *sqlxTxWrapper, session *model.Session, enforceable bool) error {
 	session.MFAEnrollmentRequired = false
 	if !enforceable || session.AuthenticationStrength == model.AuthenticationMultiFactor {
@@ -223,18 +218,32 @@ func applyRoleHolderMFA(ctx context.Context, tx *sqlxTxWrapper, session *model.S
 	return nil
 }
 
+// saveSession issues the session at the database's time read after every
+// lock the issuance can wait for, so the session limit, the lifetimes and the
+// role holder MFA rule are all judged at the instant the session is decided.
 func saveSession(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.SessionCreation,
-	candidate *model.Session,
-	prepared []*model.SessionCredential,
+	session *model.Session,
+	credentials []*model.SessionCredential,
 	maximumActive int,
 ) (*sessionSaveTransactionResult, error) {
-	if err := requireSessionIssuance(ctx, tx, input, candidate); err != nil {
+	if err := requireSessionIssuance(ctx, tx, input, session); err != nil {
 		return nil, err
 	}
-	if err := insertIssuedSession(ctx, tx, candidate, prepared, maximumActive); err != nil {
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	candidate, prepared, err := prepareIssuedSession(session, credentials, at)
+	if err != nil {
+		return nil, err
+	}
+	if err = applyRoleHolderMFA(ctx, tx, candidate, input.MFAEnforceable); err != nil {
+		return nil, err
+	}
+	if err = insertIssuedSession(ctx, tx, candidate, prepared, maximumActive); err != nil {
 		return nil, err
 	}
 	encoded, err := model.EncodeAuditData(candidate.Auditable())
@@ -247,7 +256,10 @@ func saveSession(
 	return &sessionSaveTransactionResult{session: candidate, credentials: prepared}, nil
 }
 
-// requireSessionIssuance rechecks the authentication method, recovery, password proof, attempt lock and external identity under the session lock, and decides the role holder MFA rule.
+// requireSessionIssuance rechecks the authentication method, recovery,
+// password proof, attempt lock and external identity under the session lock,
+// and last locks the user's row, which every role binding change locks first.
+// The checks read the requested session, not its issuing instant.
 func requireSessionIssuance(ctx context.Context, tx *sqlxTxWrapper, input *store.SessionCreation, candidate *model.Session) error {
 	if err := requireCurrentAuthenticationMethod(
 		ctx, tx, candidate.AuthenticationMethod, candidate.AuthenticationProviderID,
@@ -255,9 +267,6 @@ func requireSessionIssuance(ctx context.Context, tx *sqlxTxWrapper, input *store
 		return err
 	}
 	if err := lockUserSessions(ctx, tx, candidate.UserID.String()); err != nil {
-		return err
-	}
-	if err := applyRoleHolderMFA(ctx, tx, candidate, input.MFAEnforceable); err != nil {
 		return err
 	}
 	if err := requireSessionIssuanceRecovery(ctx, tx, candidate, input.ExternalLoginStateID); err != nil {
@@ -275,7 +284,23 @@ func requireSessionIssuance(ctx context.Context, tx *sqlxTxWrapper, input *store
 	if activeAttempt {
 		return store.NewErrConflict("session", "active_attempt_session_lock", nil)
 	}
-	return requireExactExternalIdentity(ctx, tx, candidate.UserID, candidate.AuthenticationProviderID, candidate.ExternalIdentityID)
+	if err = requireExactExternalIdentity(ctx, tx, candidate.UserID, candidate.AuthenticationProviderID, candidate.ExternalIdentityID); err != nil {
+		return err
+	}
+	return lockIssuingUser(ctx, tx, candidate.UserID)
+}
+
+// lockIssuingUser locks an active user's row as the login update below will,
+// a lock a role binding change's FOR SHARE on the same row waits for, or
+// makes this issuance wait for.
+func lockIssuingUser(ctx context.Context, tx *sqlxTxWrapper, userID model.UserID) error {
+	var id string
+	if err := tx.Get(ctx, &id, `SELECT id FROM users
+		WHERE id = ? AND archived_at IS NULL AND disabled_at IS NULL
+		FOR NO KEY UPDATE`, userID.String()); err != nil {
+		return translateError("user", userID.String(), err)
+	}
+	return nil
 }
 
 // insertIssuedSession enforces the per-user session limit at the session's

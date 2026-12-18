@@ -79,17 +79,13 @@ func (s *Service) RefreshSession(
 		return nil, nil, access.InvalidTokenAppError()
 	}
 
-	mfaRequired := false
-	if session.AuthenticationStrength != model.AuthenticationMultiFactor {
-		// A user who became a role holder mid-session, or whose session predates
-		// the policy, is restricted here; a desktop session is refused instead.
-		mfaRequired, err = s.accessPolicy.RequiresMFA(ctx, session.UserID)
-		if err != nil {
-			return nil, nil, authenticationUnavailable(err)
-		}
-		if mfaRequired && session.ClientType != model.SessionClientWeb {
-			return nil, nil, mfaEnrollmentRequiredAppError()
-		}
+	// A user who became a role holder mid-session, or whose session predates
+	// the policy, is restricted as the store rotates; a session that cannot
+	// carry the restriction is refused. The store decides under its locks, by
+	// its clock, so the rule only needs to know whether MFA can be enforced.
+	mfaEnforceable, err := s.accessPolicy.EnforcesRoleHolderMFA(ctx)
+	if err != nil {
+		return nil, nil, authenticationUnavailable(err)
 	}
 
 	settings := s.sessionPolicy
@@ -112,8 +108,8 @@ func (s *Service) RefreshSession(
 			Access:    &model.SessionCredential{TokenHash: model.HashToken(accessToken)},
 			Refresh:   &model.SessionCredential{TokenHash: model.HashToken(refreshToken)},
 			AccessTTL: settings.AccessTTL, RefreshTTL: settings.RefreshTTL, IdleTTL: lifetimes.Idle,
-			MFARequiredByPolicy: mfaRequired,
-			RetryGrace:          retryGrace,
+			MFAEnforceable: mfaEnforceable,
+			RetryGrace:     retryGrace,
 		},
 	)
 	if err != nil {

@@ -198,7 +198,9 @@ func lockIssuedDesktopAuthorization(
 	return transaction, nil
 }
 
-// requireDesktopExchangeAuthentication rechecks the policy, authentication path, MFA recovery and proof behind the code and locks the active user.
+// requireDesktopExchangeAuthentication rechecks the policy, authentication
+// path, MFA recovery and proof behind the code, locks the active user and
+// then decides the role holder MFA rule.
 func requireDesktopExchangeAuthentication(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -236,24 +238,6 @@ func requireDesktopExchangeAuthentication(
 	if recovery.ResetAt.Valid && transaction.CreatedAt.Before(recovery.ResetAt.Time) {
 		return nil, store.ErrAuthenticationGenerationChanged
 	}
-	// A desktop session cannot carry the MFA enrollment restriction, so a
-	// user the access policy requires to use two-step verification must
-	// have proved a second factor in the browser. The rule is read here,
-	// under the policy row lock, for the reason applyRoleHolderMFA gives.
-	if input.MFAEnforceable && transaction.AuthenticationStrength != model.AuthenticationMultiFactor {
-		at, err := databaseWallTime(ctx, tx)
-		if err != nil {
-			return nil, err
-		}
-		required, err := roleHolderMFARequired(ctx, tx, transaction.UserID, at)
-		if err != nil {
-			return nil, err
-		}
-		if required {
-			return nil, store.ErrMFAEnrollmentRequired
-		}
-	}
-
 	if transaction.AuthenticationMethod == "password" {
 		if err := requireCurrentPasswordProof(
 			ctx,
@@ -283,6 +267,25 @@ func requireDesktopExchangeAuthentication(
 			AND disabled_at IS NULL
 		FOR UPDATE`, transaction.UserID.String()); err != nil {
 		return nil, translateError("user", transaction.UserID.String(), err)
+	}
+
+	// A desktop session cannot carry the MFA enrollment restriction, so a
+	// user the access policy requires to use two-step verification must
+	// have proved a second factor in the browser. The rule is read under the
+	// policy row lock and after the user's row, at a time read then, for the
+	// reasons applyRoleHolderMFA gives.
+	if input.MFAEnforceable && transaction.AuthenticationStrength != model.AuthenticationMultiFactor {
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		required, err := roleHolderMFARequired(ctx, tx, transaction.UserID, at)
+		if err != nil {
+			return nil, err
+		}
+		if required {
+			return nil, store.ErrMFAEnrollmentRequired
+		}
 	}
 
 	return recovery, nil

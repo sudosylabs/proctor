@@ -195,11 +195,16 @@ const roleHolderSingleFactorSessionPredicate = `s.archived_at IS NULL
 		AND s.idle_expires_at > ?
 		AND s.authentication_strength <> 'multi_factor'`
 
-// HasRoleHolderMFARequirement reports whether the current access policy requires
-// two-step verification of role holders and the user is a role holder at the given instant.
-func (s SQLAccessPolicyStore) HasRoleHolderMFARequirement(ctx context.Context, userID model.UserID, at time.Time) (bool, error) {
-	if !userID.IsValid() || at.IsZero() {
+// HasRoleHolderMFARequirement reports whether the current access policy
+// requires two-step verification of role holders and the user is a role
+// holder now, by the database's clock.
+func (s SQLAccessPolicyStore) HasRoleHolderMFARequirement(ctx context.Context, userID model.UserID) (bool, error) {
+	if !userID.IsValid() {
 		return false, store.NewErrInvalidInput("access_policy", "has_role_holder_mfa_requirement", nil)
+	}
+	at, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
+		return false, err
 	}
 	return roleHolderMFARequired(ctx, s.GetMaster(), userID, at)
 }

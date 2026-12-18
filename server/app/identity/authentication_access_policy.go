@@ -50,7 +50,6 @@ type currentAuthenticationAccessPolicyDependencies struct {
 	// restricting everyone it covers.
 	MFAEnabled  bool
 	Diagnostics *logging.Logger
-	Now         func() time.Time
 }
 
 // currentAuthenticationAccessPolicy answers the sign-in entry points from the
@@ -66,9 +65,6 @@ type currentAuthenticationAccessPolicy struct {
 func newCurrentAuthenticationAccessPolicy(deps currentAuthenticationAccessPolicyDependencies) (*currentAuthenticationAccessPolicy, error) {
 	if deps.Policies == nil {
 		return nil, errors.New("authentication access policy store is required")
-	}
-	if deps.Now == nil {
-		return nil, errors.New("authentication access policy clock is required")
 	}
 	if deps.Diagnostics == nil {
 		return nil, errors.New("authentication access policy diagnostics are required")
@@ -137,8 +133,10 @@ func (p *currentAuthenticationAccessPolicy) AvailableExternalProviders(
 }
 
 // RequiresMFA reports whether the user holds a role binding that the policy
-// says needs two-step verification. Nothing is cached, so a new role or policy
-// change applies to the next sign-in or refresh. While the deployment disables
+// says needs two-step verification, by the database's clock. Nothing is
+// cached, so a new role or policy change applies to the next sign-in or
+// refresh. It is a check without locks: sign-in and refresh decide the rule
+// in the store, under the locks a grant serializes with. While the deployment disables
 // MFA the requirement pauses: nobody could satisfy it, and enforcing it would
 // leave no administrator able to change the policy.
 func (p *currentAuthenticationAccessPolicy) RequiresMFA(ctx context.Context, userID model.UserID) (bool, error) {
@@ -147,12 +145,12 @@ func (p *currentAuthenticationAccessPolicy) RequiresMFA(ctx context.Context, use
 		return false, err
 	}
 
-	return p.deps.Policies.HasRoleHolderMFARequirement(ctx, userID, model.TimeUTC(p.deps.Now()))
+	return p.deps.Policies.HasRoleHolderMFARequirement(ctx, userID)
 }
 
 // EnforcesRoleHolderMFA reports whether the deployment enables MFA, so that
-// the policy's role holder rule applies. Session issuance passes it to the
-// Store, which reads the rule itself under the policy row lock.
+// the policy's role holder rule applies. Session issuance and refresh pass it
+// to the Store, which reads the rule itself under its locks.
 func (p *currentAuthenticationAccessPolicy) EnforcesRoleHolderMFA(ctx context.Context) (bool, error) {
 	if p.deps.live.MFAEnabled(p.deps.MFAEnabled) {
 		return true, nil

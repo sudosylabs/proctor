@@ -113,6 +113,60 @@ func TestRoleHolderMFAPolicyRestrictsSignInUntilEnrollment(t *testing.T) {
 	require.Contains(t, disabled.Body.String(), `"code":"mfa.required_by_policy"`)
 }
 
+// A user given a role while signed in on one factor is restricted to setting
+// up two-step verification at the next web refresh, and a CLI session that
+// cannot carry the restriction is refused. The grant starts by the database's
+// clock, and so does the refresh's decision, whatever this node's clock says.
+func TestRoleHolderMFAAppliesAtTheRefreshAfterAGrant(t *testing.T) {
+	ctx := context.Background()
+	persistence := openAuthenticationStore(t, requireAuthenticationDatabase(t))
+	helper := testlib.Setup(t, testlib.WithStore(persistence), testlib.WithConfig(func(cfg *config.Config) {
+		cfg.Server.ListenAddress = "127.0.0.1:0"
+		cfg.Authentication.MFA.Enabled = true
+		cfg.Authentication.MFA.EncryptionKey = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{31}, 32))
+	}))
+	const adminPassword = "amber walrus ledger tidal frost"
+	bootstrap := performJSONRequest(t, helper.Handler(), http.MethodPost, "/api/v1/bootstrap", map[string]any{
+		"bootstrap_secret": testlib.BootstrapSecret,
+		"institution":      map[string]any{"name": "refresh-rule", "display_name": "Refresh Rule"},
+		"administrator":    map[string]any{"username": "refresh-rule-admin", "email": "refresh-rule-admin@example.edu"},
+		"password":         adminPassword,
+	}, "")
+	require.Equal(t, http.StatusCreated, bootstrap.Code, "bootstrap=%d %s", bootstrap.Code, bootstrap.Body.String())
+	_, err := persistence.GetMaster().Exec(ctx, `UPDATE access_policies SET role_holder_mfa_required=true WHERE singleton=1`)
+	require.NoError(t, err)
+
+	const teacherPassword = "cobalt fennel canyon brisk otter"
+	teacher := createIntegrationUser(t, helper, "refresh-rule-teacher", teacherPassword)
+	signIn := func(client model.SessionClientType, source string) *identity.LoginResult {
+		t.Helper()
+		result, loginErr := helper.App.Identity.Login(ctx, invocation.Invocation{}, identity.LoginCommand{LoginID: "refresh-rule-teacher",
+			Password: teacherPassword, ClientType: client, Source: source})
+		require.NoError(t, loginErr)
+		require.False(t, result.Session.MFAEnrollmentRequired, "no role yet, so no restriction")
+		return result
+	}
+	web := signIn(model.SessionClientWeb, "127.0.0.1:1")
+	cli := signIn(model.SessionClientCLI, "127.0.0.1:2")
+
+	role, err := persistence.Role().GetByName(ctx, model.SystemAdministratorRoleName)
+	require.NoError(t, err)
+	institution, err := persistence.Institution().GetSingleton(ctx)
+	require.NoError(t, err)
+	_, err = storetest.SaveRoleBinding(ctx, persistence, &model.RoleBinding{UserID: teacher.ID, RoleID: role.ID,
+		ScopeType: model.RoleScopeInstitution, ScopeID: institution.ID.String()})
+	require.NoError(t, err)
+
+	refreshed, _, err := helper.App.Identity.RefreshSession(ctx, invocation.Invocation{}, identity.RefreshSessionCommand{RefreshToken: web.Tokens.RefreshToken})
+	require.NoError(t, err)
+	require.True(t, refreshed.MFAEnrollmentRequired, "the refresh after the grant restricts the web session")
+	stored, err := persistence.Session().Get(ctx, web.Session.ID)
+	require.NoError(t, err)
+	require.True(t, stored.MFAEnrollmentRequired, "the restriction is the stored one")
+	_, _, err = helper.App.Identity.RefreshSession(ctx, invocation.Invocation{}, identity.RefreshSessionCommand{RefreshToken: cli.Tokens.RefreshToken})
+	require.True(t, apperror.Is(err, "authentication.mfa.enrollment_required"), "CLI refresh error = %v", err)
+}
+
 // Shortening the absolute Session length pulls a running Session in and gives
 // a new Session the shorter length; the deployment default stays the ceiling.
 func TestAccessPolicySessionLengthAppliesToRunningAndNewSessions(t *testing.T) {

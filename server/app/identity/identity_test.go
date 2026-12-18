@@ -104,9 +104,9 @@ type authenticationStoreFake struct {
 	withdrawalFencedAttempts []model.SessionFencedAttempt
 	userGetErr               error
 	rotationInput            *store.SessionRefreshRotation
-	// roleHolderMFA plays the access policy rule Save reads under its lock:
-	// a covered single-factor session is restricted on the web and refused
-	// elsewhere, provided the caller says MFA is enforceable.
+	// roleHolderMFA plays the access policy rule Save and RotateRefresh read
+	// under their locks: a covered single-factor session is restricted on the
+	// web and refused elsewhere, provided the caller says MFA is enforceable.
 	roleHolderMFA map[model.UserID]bool
 	saveInput     *store.SessionCreation
 }
@@ -564,6 +564,15 @@ func (s authenticationSessionCredentialStore) RotateRefresh(_ context.Context, i
 		return nil, errors.New("unused")
 	}
 	result := *s.root.rotation
+	if session := result.Session; session != nil && input.MFAEnforceable &&
+		session.AuthenticationStrength != model.AuthenticationMultiFactor && s.root.roleHolderMFA[session.UserID] {
+		if session.ClientType != model.SessionClientWeb {
+			return nil, store.ErrMFAEnrollmentRequired
+		}
+		restricted := *session
+		restricted.MFAEnrollmentRequired = true
+		result.Session = &restricted
+	}
 	if !result.ReplayDetected {
 		now := model.TimeUTC(s.root.databaseNow())
 		access, refresh := *input.Access, *input.Refresh

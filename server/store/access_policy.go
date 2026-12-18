@@ -104,9 +104,13 @@ type AccessPolicyStore interface {
 	Preflight(context.Context, *AccessPolicyPreflight) (*AccessPolicyPreflightResult, error)
 	Replace(context.Context, *AccessPolicyReplacement, *CommandIdempotency) (*AccessPolicyReplacementResult, error)
 	// HasRoleHolderMFARequirement reports whether the access policy requires
-	// two-step verification of role holders and the active user holds, at the
-	// instant, a current binding of an unarchived role whose scope is live.
-	HasRoleHolderMFARequirement(context.Context, model.UserID, time.Time) (bool, error)
+	// two-step verification of role holders and the active user holds a
+	// current binding of an unarchived role whose scope is live. Current means
+	// at the database's time, the clock role grants start and end by; the
+	// caller's clock plays no part. It takes no lock: an operation that must
+	// not race a grant decides the rule under its own locks instead, as
+	// session issuance and refresh do.
+	HasRoleHolderMFARequirement(context.Context, model.UserID) (bool, error)
 }
 
 type ErrAccessPolicyRevisionConflict struct{ CurrentRevision int64 }

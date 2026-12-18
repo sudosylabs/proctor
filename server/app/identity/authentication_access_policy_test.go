@@ -23,7 +23,7 @@ func TestCurrentAuthenticationAccessPolicyReturnsExactExternalProviderAdmission(
 	policy.ProviderAdmissions["campus"] = model.ProviderAdmissionInvitationRequired
 	reader, err := newCurrentAuthenticationAccessPolicy(currentAuthenticationAccessPolicyDependencies{Policies: &accessPolicyStoreFake{
 		snapshot: &store.AccessPolicySnapshot{Policy: policy},
-	}, Diagnostics: newDiscardLogger(t), Now: time.Now})
+	}, Diagnostics: newDiscardLogger(t)})
 	require.NoError(t, err)
 
 	admission, err := reader.ExternalProviderAdmission(context.Background(), " CAMPUS ")
@@ -55,7 +55,7 @@ func TestCurrentAuthenticationAccessPolicyPausesRoleHolderMFAWithoutMFA(t *testi
 		t.Run(test.name, func(t *testing.T) {
 			diagnostics, logs := newTestLogger(t)
 			reader, err := newCurrentAuthenticationAccessPolicy(currentAuthenticationAccessPolicyDependencies{Policies: policies,
-				MFAEnabled: test.mfaEnabled, Diagnostics: diagnostics, Now: time.Now})
+				MFAEnabled: test.mfaEnabled, Diagnostics: diagnostics})
 			require.NoError(t, err)
 			for range 3 {
 				required, requireErr := reader.RequiresMFA(context.Background(), userID)
@@ -120,7 +120,7 @@ func (p accessPolicyTerms) reader(t testing.TB) *currentAuthenticationAccessPoli
 			snapshot: &store.AccessPolicySnapshot{Policy: policy}, getErr: p.err,
 			roleHolderMFAUsers: p.roleHolderMFA, roleHolderMFAErr: p.err,
 		},
-		MFAEnabled: true, Diagnostics: newDiscardLogger(t), Now: time.Now,
+		MFAEnabled: true, Diagnostics: newDiscardLogger(t),
 	})
 	require.NoError(t, err)
 	return reader

@@ -5273,9 +5273,9 @@ func (s *timedAccessPolicyStore) Replace(arg0 context.Context, arg1 *store.Acces
 	})
 }
 
-func (s *timedAccessPolicyStore) HasRoleHolderMFARequirement(arg0 context.Context, arg1 model.UserID, arg2 time.Time) (bool, error) {
+func (s *timedAccessPolicyStore) HasRoleHolderMFARequirement(arg0 context.Context, arg1 model.UserID) (bool, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAccessPolicy, methodHasRoleHolderMFARequirement), func(callCtx context.Context) (bool, error) {
-		return s.next.HasRoleHolderMFARequirement(callCtx, arg1, arg2)
+		return s.next.HasRoleHolderMFARequirement(callCtx, arg1)
 	})
 }
 

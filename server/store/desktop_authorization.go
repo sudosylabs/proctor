@@ -87,7 +87,8 @@ type DesktopAuthorizationExchange struct {
 	Capabilities                       AccessDeploymentCapabilities
 	// MFAEnforceable says the deployment enables MFA, so the access policy's
 	// role holder rule applies. Exchange decides the rule under the policy
-	// row lock and refuses a single-factor authorization it covers with
+	// row lock, after locking the user's row, at the database's time read
+	// then, and refuses a single-factor authorization it covers with
 	// ErrMFAEnrollmentRequired, because a Desktop session cannot carry the
 	// enrollment restriction.
 	MFAEnforceable bool

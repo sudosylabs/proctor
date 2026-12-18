@@ -13,6 +13,7 @@ package storetest
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"strings"
 	"sync"
@@ -256,6 +257,9 @@ func TestRoleBindingStore(t *testing.T, ss store.Store) {
 	}
 	require.Equal(t, 1, succeeded, "concurrent administrator End() results = success")
 	require.Equal(t, 1, conflicted, "concurrent administrator End() results = success")
+
+	// This case advances the shared Store clock beyond the grant.
+	t.Run("ImmediateGrantWithEnd", func(t *testing.T) { testImmediateGrantWithEnd(t, ss) })
 }
 
 func testRoleBindingActiveIntervalPrecision(t *testing.T, ss store.Store) {
@@ -822,4 +826,52 @@ func testCurrentGrantsPageByAction(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.Len(t, visible, 1)
 	require.Equal(t, last.ID, visible[0].ID)
+}
+
+// An immediate grant can have an explicit end. The request clock neither
+// decides whether the interval is valid nor invalidates an earlier outcome.
+func testImmediateGrantWithEnd(t *testing.T, ss store.Store) {
+	ctx := t.Context()
+	inst := saveInstitution(t, ctx, ss)
+	role, err := SaveRole(ctx, ss, &model.Role{Name: "temporary-reader", DisplayName: "Temporary Reader",
+		Permissions: []string{string(model.ActionClassView)}})
+	require.NoError(t, err)
+	grant := func(t *testing.T, user model.UserID, end, auditAt time.Time) (*model.RoleBinding, bool) {
+		t.Helper()
+		id, _, err := beginFixtureAudit(ctx, ss)
+		require.NoError(t, err)
+		input := &store.RoleBindingCreation{
+			Binding: &model.RoleBinding{UserID: user, RoleID: role.ID, ScopeType: model.RoleScopeInstitution,
+				ScopeID: inst.ID.String(), EndsAt: model.OptionalTimeFrom(end), GrantedByUserID: user, GrantedVia: model.RoleBindingGrantedManually},
+			Immediate: true, ExpectedRoleUpdatedAt: role.UpdatedAt, ExpectedRolePermissions: role.Permissions,
+			AuditEventID: id, AuditAt: auditAt,
+			Command: &store.CommandIdempotency{UserID: user, Operation: "role_binding.create",
+				KeyDigest: sha256.Sum256([]byte("grant")), Fingerprint: sha256.Sum256([]byte(end.String())), Retention: time.Hour, Wait: time.Second},
+		}
+		saved, err := ss.RoleBinding().Save(ctx, input)
+		require.NoError(t, err)
+		return saved, input.Replayed
+	}
+
+	t.Run("end between the two clocks", func(t *testing.T) {
+		user := saveUser(t, ctx, ss)
+		now := DatabaseNow(t, ss)
+		end := now.Add(time.Minute)
+		saved, replayed := grant(t, user.ID, end, now.Add(2*time.Minute))
+		require.False(t, replayed)
+		require.True(t, saved.EndsAt.Time.Equal(end))
+		require.True(t, saved.IsActiveAt(DatabaseNow(t, ss)))
+	})
+	t.Run("retry after expiry", func(t *testing.T) {
+		user := saveUser(t, ctx, ss)
+		now := DatabaseNow(t, ss)
+		end := now.Add(time.Minute)
+		first, replayed := grant(t, user.ID, end, now)
+		require.False(t, replayed)
+		AdvanceClockPast(t, ss, end)
+		retry, replayed := grant(t, user.ID, end, DatabaseNow(t, ss))
+		require.True(t, replayed)
+		require.Equal(t, first, retry)
+		require.False(t, retry.IsActiveAt(DatabaseNow(t, ss)))
+	})
 }

@@ -98,6 +98,10 @@ func (s SQLRoleBindingStore) Save(
 ) (*model.RoleBinding, error) {
 	if input == nil ||
 		input.Binding == nil ||
+		!input.Binding.UserID.IsValid() ||
+		!input.Binding.RoleID.IsValid() ||
+		!input.Binding.ScopeType.IsValid() ||
+		!model.IsValidOpaqueID(input.Binding.ScopeID) ||
 		!input.Binding.ID.IsZero() ||
 		input.ExpectedRoleUpdatedAt.IsZero() ||
 		!validCommandAuthorization(input.Authority) ||
@@ -107,20 +111,9 @@ func (s SQLRoleBindingStore) Save(
 		return nil, store.NewErrInvalidInput("role_binding", "creation", nil)
 	}
 
-	candidate := *input.Binding
 	at := model.TimeUTC(input.AuditAt)
-
-	// The request's instant is the record's creation time, which the audit
-	// and notice share. An explicit start is kept; an immediate grant starts
-	// at the audit time only provisionally, until the transaction reads the
-	// database's time below.
-	candidate.PrepareCreate(model.NewRoleBindingID(), at)
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("role_binding", "value", nil).Wrap(err)
-	}
-
 	allowedCreated := model.MailTemplateAuthorizationScopedRoleAssigned
-	if candidate.ScopeType == model.RoleScopeInstitution {
+	if input.Binding.ScopeType == model.RoleScopeInstitution {
 		allowedCreated = model.MailTemplateAuthorizationInstitutionRoleAssigned
 	}
 
@@ -130,8 +123,8 @@ func (s SQLRoleBindingStore) Save(
 		payloadKeyID, err = validateRelationshipTransitionMail(
 			"role_binding",
 			input.Notice,
-			candidate.UserID,
-			candidate.CreatedAt,
+			input.Binding.UserID,
+			at,
 			allowedCreated,
 		)
 		if err != nil {
@@ -140,6 +133,7 @@ func (s SQLRoleBindingStore) Save(
 	}
 
 	execute := func(ctx context.Context, tx *sqlxTxWrapper) (*roleBindingMutationResult, error) {
+		candidate := *input.Binding
 		// The grantor's authority comes first, as a batch item's does when the
 		// command takes its locks; a replay does not reach it.
 		if err := lockCommandAuthorization(ctx, tx, input.Authority); err != nil {
@@ -156,23 +150,22 @@ func (s SQLRoleBindingStore) Save(
 		if err := lockRoleBindingGrantTuple(ctx, tx, &candidate); err != nil {
 			return nil, err
 		}
+		// A replay can arrive after the grant has ended. Only a new grant
+		// needs a start, and the request clock that dates its audit and mail
+		// cannot decide whether its end is still in the future.
 		if input.Immediate {
-			// After the locks that can wait, as End does for an immediate end:
-			// every authorization check reads this clock, so the committed
-			// grant applies at once and never starts before it was decided.
 			startsAt, err := databaseWallTime(ctx, tx)
 			if err != nil {
 				return nil, err
 			}
 			candidate.StartsAt = startsAt
-			// An explicit end judged against the provisional start may now
-			// fall at or before the real one.
 			if candidate.CanceledBeforeStart() {
 				return nil, store.NewErrInvalidInput("role_binding", "end_at", nil)
 			}
-			if err = candidate.Validate(); err != nil {
-				return nil, store.NewErrInvalidInput("role_binding", "value", nil).Wrap(err)
-			}
+		}
+		candidate.PrepareCreate(model.NewRoleBindingID(), at)
+		if err := candidate.Validate(); err != nil {
+			return nil, store.NewErrInvalidInput("role_binding", "value", nil).Wrap(err)
 		}
 
 		existing, err := findExactRoleBinding(ctx, tx, &candidate)

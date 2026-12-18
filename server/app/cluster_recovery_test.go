@@ -38,18 +38,17 @@ func TestDuplicateSessionRevocationPropagationIsIdempotent(t *testing.T) {
 
 	userID := model.NewID()
 	sessionID := model.NewID()
-	hash := model.HashToken(model.NewCredentialToken())
 	ctx := context.Background()
-	// Seed a cache entry that both propagations must delete.
-	require.NoError(t, cache.SetAlways(ctx, accessCredentialCachePrefix+hash, []byte(`{}`), time.Hour))
+	// Seed a debounced activity entry that both propagations must delete.
+	require.NoError(t, cache.SetAlways(ctx, sessionActivityCachePrefix+sessionID, []byte{1}, time.Hour))
 
-	realtime.SessionsRevoked(ctx, model.UserID(userID), []model.SessionID{model.SessionID(sessionID)}, []string{hash})
-	realtime.SessionsRevoked(ctx, model.UserID(userID), []model.SessionID{model.SessionID(sessionID)}, []string{hash})
+	realtime.SessionsRevoked(ctx, model.UserID(userID), []model.SessionID{model.SessionID(sessionID)})
+	realtime.SessionsRevoked(ctx, model.UserID(userID), []model.SessionID{model.SessionID(sessionID)})
 
 	require.GreaterOrEqual(t, len(sink.sessionCloses), 2, "session closes")
 	require.GreaterOrEqual(t, len(cluster.broadcasts), 2, "cluster broadcasts")
 	// Second delete is a no-op success; cache must remain absent.
-	_, err := cache.Get(ctx, accessCredentialCachePrefix+hash)
+	_, err := cache.Get(ctx, sessionActivityCachePrefix+sessionID)
 	require.ErrorIs(t, err, identity.ErrAuthenticationCacheMiss, "cache after duplicate revocation")
 }
 

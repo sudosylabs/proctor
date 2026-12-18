@@ -94,7 +94,6 @@ func Default() Config {
 			ConnectionMaxIdleTime: Duration{Duration: 10 * time.Minute},
 			ControlConnections:    2,
 			QueryTimeout:          Duration{Duration: 10 * time.Second},
-			MigrationTimeout:      Duration{Duration: 60 * time.Second},
 		},
 		Cache: Cache{
 			Backend:   "memory",

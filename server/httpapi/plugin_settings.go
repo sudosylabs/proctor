@@ -12,7 +12,6 @@ import (
 	"net/http"
 
 	"github.com/sudosylabs/proctor/server/app/administration"
-	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -20,9 +19,9 @@ import (
 // pluginSettingsRequest carries the settings document as JSON text, as the
 // user settings API carries its source, so the server receives it exactly.
 type pluginSettingsRequest struct {
-	ExpectedRevision int64                  `json:"expected_revision"`
-	Enabled          route.Optional[bool]   `json:"enabled"`
-	Settings         route.Optional[string] `json:"settings"`
+	ExpectedRevision int64  `json:"expected_revision"`
+	Enabled          bool   `json:"enabled"`
+	Settings         string `json:"settings"`
 }
 
 type pluginResponse struct {
@@ -118,19 +117,11 @@ func (h pluginAdministrationHandlers) replace(request route.Request) (route.Resu
 	if err = request.DecodeJSON(&body); err != nil {
 		return route.Result{}, err
 	}
-	enabled := body.Enabled.ValuePointer()
-	settings := body.Settings.ValuePointer()
-	switch {
-	case enabled == nil:
-		return route.Result{}, apperror.New("request.invalid").WithField("field", "enabled")
-	case settings == nil:
-		return route.Result{}, apperror.New("request.invalid").WithField("field", "settings")
-	}
 	view, err := h.app.ReplacePluginSettings(request.Context, request.Invocation(), administration.ReplacePluginSettingsCommand{
 		PluginID:         id,
 		ExpectedRevision: body.ExpectedRevision,
-		Enabled:          *enabled,
-		Settings:         json.RawMessage(*settings),
+		Enabled:          body.Enabled,
+		Settings:         json.RawMessage(body.Settings),
 		IdempotencyKey:   request.IdempotencyKey,
 	})
 	if err != nil {

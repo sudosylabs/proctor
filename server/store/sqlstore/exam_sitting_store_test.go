@@ -44,8 +44,21 @@ func TestValidateExamSittingListOptions(t *testing.T) {
 	}
 }
 
+func sittingManagerAuthority() store.ExamAuthority {
+	return store.ExamAuthority{
+		Principal: model.Principal{
+			UserID: model.NewUserID(), SessionID: model.NewSessionID(),
+			CredentialID: model.PrincipalCredentialID(model.NewID()), CredentialType: model.CredentialSessionAccess,
+			AuthenticationMethod: "password", AuthenticationStrength: model.AuthenticationSingleFactor,
+			AuthenticatedAt: model.NowUTC(), ClientType: model.SessionClientWeb,
+		},
+		Action: model.ActionExamSittingManage,
+	}
+}
+
 func TestPrepareExamSittingCancellationBoundsPrivateReason(t *testing.T) {
-	valid := &store.ExamSittingCancellation{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(), ActorUserID: model.NewUserID(),
+	valid := &store.ExamSittingCancellation{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(),
+		Authority:        sittingManagerAuthority(),
 		ExpectedRevision: 1, PrivateReason: "é", AuditEventID: model.NewAuditEventID(), AuditAt: model.NowUTC(),
 		Mail: &store.ExamSittingMailFanout{}}
 	require.NoError(t, prepareExamSittingCancellation(valid))
@@ -110,7 +123,8 @@ func TestValidateExamSittingLifecycleJob(t *testing.T) {
 }
 
 func TestPrepareExamSittingManagerTransitionRequiresPhaseSpecificFinalizeJob(t *testing.T) {
-	base := &store.ExamSittingManagerTransition{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(), ActorUserID: model.NewUserID(),
+	base := &store.ExamSittingManagerTransition{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(),
+		Authority:        sittingManagerAuthority(),
 		ExpectedRevision: 2, PrivateReason: "manager reason", ChangedAt: model.NowUTC(), AuditEventID: model.NewAuditEventID(), AuditAt: model.NowUTC()}
 	require.NoError(t, prepareExamSittingManagerTransition(base, false))
 	require.Error(t, prepareExamSittingManagerTransition(base, true), "early close accepted missing Finalize Job")

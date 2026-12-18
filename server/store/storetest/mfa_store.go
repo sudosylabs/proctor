@@ -97,8 +97,6 @@ func testMFALifecycleAndSessionAssurance(t *testing.T, ss store.Store) {
 	require.Equal(t, model.AuthenticationMultiFactor, activated.Session.AuthenticationStrength)
 	require.False(t, activated.Session.MFACompletedAt.Time.Before(model.TimeUTC(now.Add(-1*time.Millisecond))))
 	require.False(t, activated.Session.MFACompletedAt.Time.After(DatabaseNow(t, ss)))
-	require.Len(t, activated.AccessTokenHashes, 1)
-	require.Equal(t, model.HashToken(raw.access), activated.AccessTokenHashes[0])
 	countSummary, err := ss.MFA().SummarizeRecoveryCodes(ctx, user.ID)
 	require.NoError(t, err)
 	count := countSummary.Remaining
@@ -112,19 +110,41 @@ func testMFALifecycleAndSessionAssurance(t *testing.T, ss store.Store) {
 	// boundary between them and turn the replay into a fresh step.
 	step := DatabaseNow(t, ss).Unix()/30 + 1
 	require.NoError(t, ss.MFA().ConsumeSecondFactor(
-		ctx, &store.MFASecondFactorConsumption{UserID: user.ID, TimeStep: step, RecoveryCodeHash: "", Now: now.Add(1 * time.Millisecond)},
+		ctx, &store.MFASecondFactorConsumption{UserID: user.ID, CredentialID: activated.Credential.ID, TimeStep: step, RecoveryCodeHash: "", VerifiedAt: now.Add(1 * time.Millisecond)},
 	))
 
 	require.True(t, store.IsNotFound(ss.MFA().ConsumeSecondFactor(
-		ctx, &store.MFASecondFactorConsumption{UserID: user.ID, TimeStep: step, RecoveryCodeHash: "", Now: now.Add(2 * time.Millisecond)},
+		ctx, &store.MFASecondFactorConsumption{UserID: user.ID, CredentialID: activated.Credential.ID, TimeStep: step, RecoveryCodeHash: "", VerifiedAt: now.Add(2 * time.Millisecond)},
 	)), "replayed TOTP time step error")
+	// The node checks its own clock; the store allows a step more for skew
+	// between node and database, and no further.
 	require.NoError(t, ss.MFA().ConsumeSecondFactor(
-		ctx, &store.MFASecondFactorConsumption{UserID: user.ID, TimeStep: 0, RecoveryCodeHash: firstHash, Now: now.Add(3 * time.Millisecond)},
+		ctx, &store.MFASecondFactorConsumption{UserID: user.ID, CredentialID: activated.Credential.ID, TimeStep: step + 1, VerifiedAt: now.Add(2 * time.Millisecond)},
+	), "a step the node accepted across a boundary")
+	farErr := ss.MFA().ConsumeSecondFactor(
+		ctx, &store.MFASecondFactorConsumption{UserID: user.ID, CredentialID: activated.Credential.ID, TimeStep: step + 3, VerifiedAt: now.Add(2 * time.Millisecond)},
+	)
+	var far *store.ErrConflict
+	require.ErrorAs(t, farErr, &far, "a step far from the database clock")
+	require.Equal(t, "verification_expired", far.Constraint, "a step far from the database clock")
+	require.NoError(t, ss.MFA().ConsumeSecondFactor(
+		ctx, &store.MFASecondFactorConsumption{UserID: user.ID, CredentialID: activated.Credential.ID, TimeStep: 0, RecoveryCodeHash: firstHash, VerifiedAt: now.Add(3 * time.Millisecond)},
 	))
 
 	require.True(t, store.IsNotFound(ss.MFA().ConsumeSecondFactor(
-		ctx, &store.MFASecondFactorConsumption{UserID: user.ID, TimeStep: 0, RecoveryCodeHash: firstHash, Now: now.Add(4 * time.Millisecond)},
+		ctx, &store.MFASecondFactorConsumption{UserID: user.ID, CredentialID: activated.Credential.ID, TimeStep: 0, RecoveryCodeHash: firstHash, VerifiedAt: now.Add(4 * time.Millisecond)},
 	)), "replayed recovery code error")
+	// A factor verified against a credential the user no longer holds, or
+	// verified far from the database clock, is not consumed.
+	require.True(t, store.IsNotFound(ss.MFA().ConsumeSecondFactor(
+		ctx, &store.MFASecondFactorConsumption{UserID: user.ID, CredentialID: model.NewMFACredentialID(), RecoveryCodeHash: secondHash, VerifiedAt: now.Add(4 * time.Millisecond)},
+	)), "recovery code for another credential error")
+	staleErr := ss.MFA().ConsumeSecondFactor(
+		ctx, &store.MFASecondFactorConsumption{UserID: user.ID, CredentialID: activated.Credential.ID, RecoveryCodeHash: secondHash, VerifiedAt: DatabaseNow(t, ss).Add(-2 * time.Minute)},
+	)
+	var stale *store.ErrConflict
+	require.ErrorAs(t, staleErr, &stale, "stale verification error")
+	require.Equal(t, "verification_expired", stale.Constraint, "stale verification error")
 	countSummary, err = ss.MFA().SummarizeRecoveryCodes(ctx, user.ID)
 	require.NoError(t, err)
 	count = countSummary.Remaining
@@ -153,16 +173,14 @@ func testMFALifecycleAndSessionAssurance(t *testing.T, ss store.Store) {
 	require.Equal(t, 1, summary.Issued, "issued codes after regeneration")
 	require.Equal(t, 1, summary.Remaining, "remaining codes after regeneration")
 	require.True(t, store.IsNotFound(ss.MFA().ConsumeSecondFactor(
-		ctx, &store.MFASecondFactorConsumption{UserID: user.ID, TimeStep: 0, RecoveryCodeHash: secondHash, Now: now.Add(6 * time.Millisecond)},
+		ctx, &store.MFASecondFactorConsumption{UserID: user.ID, CredentialID: activated.Credential.ID, TimeStep: 0, RecoveryCodeHash: secondHash, VerifiedAt: now.Add(6 * time.Millisecond)},
 	)), "superseded recovery code error")
 	disableAudit, disableNotice := mfaSecurityNoticeFixture(t, ctx, ss, user, model.MailTemplateIdentityMFADisabled, now.Add(7*time.Millisecond))
 	disableNotice = suppressedMFASecurityNotice(t, disableNotice, model.TimeUTC(now.Add(7*time.Millisecond)))
-	disabled, err := ss.MFA().Disable(ctx, &store.MFADisablement{Principal: mfaPrincipal(t, ctx, ss, raw.access), RecentAuthenticationTTL: time.Hour, UserID: user.ID, At: now.Add(7 * time.Millisecond),
+	err = ss.MFA().Disable(ctx, &store.MFADisablement{Principal: mfaPrincipal(t, ctx, ss, raw.access), RecentAuthenticationTTL: time.Hour, UserID: user.ID, At: now.Add(7 * time.Millisecond),
 		AuditEventID: disableAudit.ID, AuditAt: now.Add(7 * time.Millisecond), Notice: disableNotice})
 	require.NoError(t, err)
 	requireMFATransitionCommitted(t, ctx, ss, user.ID, disableAudit, model.MailTemplateIdentityMFADisabled, model.MailDeliverySuppressed)
-	require.Len(t, disabled.AccessTokenHashes, 1)
-	require.Equal(t, model.HashToken(raw.access), disabled.AccessTokenHashes[0])
 	gotSession, err := ss.Session().Get(ctx, session.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.AuthenticationSingleFactor, gotSession.AuthenticationStrength)
@@ -231,13 +249,23 @@ func testMFARecoveryCodeConsumptionIsSerialized(t *testing.T, ss store.Store) {
 	codeHash := model.HashToken(model.NewCredentialToken())
 	base := model.TimeUTC(pending.CreatedAt)
 	audit, notice := mfaSecurityNoticeFixture(t, ctx, ss, user, model.MailTemplateIdentityMFAEnabled, base.Add(1*time.Millisecond))
-	_, err := ss.MFA().Activate(ctx, &store.MFAActivationMutation{
-		Principal: mfaPrincipal(t, ctx, ss, raw.access), RecentAuthenticationTTL: time.Hour,
-		CredentialID: pending.ID, UserID: user.ID, TimeStep: DatabaseNow(t, ss).Unix() / 30,
-		RecoveryCodes: []*model.MFARecoveryCode{{CodeHash: codeHash}}, SessionID: session.ID, At: model.TimeUTC(base.Add(1 * time.Millisecond)),
-		AuditEventID: audit.ID, AuditAt: base.Add(1 * time.Millisecond), Notice: notice,
-	})
-	require.NoError(t, err)
+	activation := func(step int64) error {
+		_, err := ss.MFA().Activate(ctx, &store.MFAActivationMutation{
+			Principal: mfaPrincipal(t, ctx, ss, raw.access), RecentAuthenticationTTL: time.Hour,
+			CredentialID: pending.ID, UserID: user.ID, TimeStep: step,
+			RecoveryCodes: []*model.MFARecoveryCode{{CodeHash: codeHash}}, SessionID: session.ID, At: model.TimeUTC(base.Add(1 * time.Millisecond)),
+			AuditEventID: audit.ID, AuditAt: base.Add(1 * time.Millisecond), Notice: notice,
+		})
+		return err
+	}
+	// Activation allows the same node-database skew as a sign-in: a step
+	// the node accepted across a boundary activates, a step further does
+	// not. One step value for both, so a boundary cannot pass between them.
+	step := DatabaseNow(t, ss).Unix() / 30
+	var far *store.ErrConflict
+	require.ErrorAs(t, activation(step+3), &far, "an activation step far from the database clock")
+	require.Equal(t, "verification_expired", far.Constraint, "an activation step far from the database clock")
+	require.NoError(t, activation(step+2), "an activation step the node accepted across a boundary")
 
 	const contenders = 8
 	start := make(chan struct{})
@@ -250,7 +278,7 @@ func testMFARecoveryCodeConsumptionIsSerialized(t *testing.T, ss store.Store) {
 			<-start
 			results <- ss.MFA().ConsumeSecondFactor(
 				ctx,
-				&store.MFASecondFactorConsumption{UserID: user.ID, TimeStep: 0, RecoveryCodeHash: codeHash, Now: base.Add(time.Duration(2+offset) * time.Millisecond)},
+				&store.MFASecondFactorConsumption{UserID: user.ID, CredentialID: pending.ID, TimeStep: 0, RecoveryCodeHash: codeHash, VerifiedAt: base.Add(time.Duration(2+offset) * time.Millisecond)},
 			)
 		}(index)
 	}

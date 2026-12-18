@@ -358,7 +358,7 @@
         }
       },
       "OptionalIdempotencyKey": {
-        "description": "A key you choose for this request. If you retry with the same key and the same body within 24 hours, Proctor returns the result of the first request instead of acting again. Reusing a key with a different body is a conflict. Treat the key as a plain string. The server gives it no other meaning.",
+        "description": "A key you choose for this request. If you retry with the same key and the same body within 24 hours, Proctor returns the result of the first request instead of acting again. Reusing a key with a different body is a conflict. A key can stay in use for longer than 24 hours, so always choose a new one for a new request. Treat the key as a plain string. The server gives it no other meaning.",
         "in": "header",
         "name": "Idempotency-Key",
         "required": false,
@@ -440,7 +440,7 @@
         }
       },
       "RequiredIdempotencyKey": {
-        "description": "A unique key you choose for this request, such as a random UUID. If you retry with the same key and the same input within 24 hours, you get the first result back and the change is not made twice. Reusing a key with different input fails with `idempotency.conflict`.",
+        "description": "A unique key you choose for this request, such as a random UUID. If you retry with the same key and the same input within 24 hours, you get the first result back and the change is not made twice. Reusing a key with different input fails with `idempotency.conflict`. A key can stay in use for longer than 24 hours, so always choose a new one for a new request.",
         "in": "header",
         "name": "Idempotency-Key",
         "required": true,
@@ -6310,6 +6310,22 @@
           }
         }
       },
+      "ExamDraftEdited": {
+        "content": {
+          "application/json": {
+            "example": {
+              "changed": true,
+              "exam_id": "8uk3fh7sw1mxqdbt5yrcg4oz9a",
+              "revision": 3,
+              "updated_at": "2026-08-01T16:45:00Z"
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ExamDraftEditResponse"
+            }
+          }
+        },
+        "description": "The edit was accepted, whether or not it changed the Draft."
+      },
       "ExamExportAccepted": {
         "content": {
           "application/json": {
@@ -7092,38 +7108,6 @@
           }
         }
       },
-      "ExamResourceCreated": {
-        "content": {
-          "application/json": {
-            "example": {
-              "content_revision_id": "d7nq1aowmt3gcz5hxkbr9ypes8",
-              "description_markdown": "Reference formulas for this examination.",
-              "display_name": "Formula sheet",
-              "draft_revision": 4,
-              "id": "m5fb8wq3yxtnkzar1cdjo7ghe4",
-              "media_type": "application/pdf",
-              "position": 1,
-              "sha256": "9c5182f8be1b054637e64ab824df849735c721f43fb168720cb42688bd0e5b38",
-              "size": 2048,
-              "updated_at": "2026-08-01T11:30:00Z",
-              "updated_by": {
-                "display_name": "Owen Hughes",
-                "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
-              },
-              "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
-            },
-            "schema": {
-              "$ref": "#/components/schemas/ExamResourceResponse"
-            }
-          }
-        },
-        "description": "The new Resource.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/NoStore"
-          }
-        }
-      },
       "ExamResourceListOK": {
         "content": {
           "application/json": {
@@ -7177,38 +7161,6 @@
           }
         }
       },
-      "ExamResourceOK": {
-        "content": {
-          "application/json": {
-            "example": {
-              "content_revision_id": "ra9cw4kgdn1tmz7xbqp3yheu5o",
-              "description_markdown": "Reference formulas for this examination.",
-              "display_name": "Formula sheet, revision 2",
-              "draft_revision": 5,
-              "id": "m5fb8wq3yxtnkzar1cdjo7ghe4",
-              "media_type": "application/pdf",
-              "position": 0,
-              "sha256": "882cee600c38b827dd74beae6df9fe27d6457650053774f67301f9f7c7b57c68",
-              "size": 3072,
-              "updated_at": "2026-08-03T14:20:00Z",
-              "updated_by": {
-                "display_name": "Owen Hughes",
-                "id": "c9me3tsk7oyhx1bwuadgz5nqrf"
-              },
-              "updated_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf"
-            },
-            "schema": {
-              "$ref": "#/components/schemas/ExamResourceResponse"
-            }
-          }
-        },
-        "description": "The Resource after the change.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/NoStore"
-          }
-        }
-      },
       "ExamResourceProtectedContent": {
         "content": {
           "*/*": {
@@ -7242,8 +7194,42 @@
           }
         }
       },
-      "ExamResourceRemoved": {
-        "description": "The Resource was removed. There is no response body.",
+      "ExamResourceReceiptCreated": {
+        "content": {
+          "application/json": {
+            "example": {
+              "changed": true,
+              "exam_id": "ybndrfg8ejkmcpqxot1uwisza3",
+              "resource_id": "m5fb8wq3yxtnkzar1cdjo7ghe4",
+              "revision": 4
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ExamResourceReceiptResponse"
+            }
+          }
+        },
+        "description": "The Resource was added to the Draft.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        }
+      },
+      "ExamResourceReceiptOK": {
+        "content": {
+          "application/json": {
+            "example": {
+              "changed": true,
+              "exam_id": "ybndrfg8ejkmcpqxot1uwisza3",
+              "resource_id": "m5fb8wq3yxtnkzar1cdjo7ghe4",
+              "revision": 5
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ExamResourceReceiptResponse"
+            }
+          }
+        },
+        "description": "The change was accepted, whether or not it changed the Draft.",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/NoStore"
@@ -7406,7 +7392,7 @@
               "id": "t1oekp5dqa7nwrzhcx3by9mug4",
               "number": 2,
               "policy_digest": "823412d1eacb67956220e532959f0104603057c88704863ca38e7cd188fda812",
-              "policy_schema_version": 2,
+              "policy_schema_version": 3,
               "publication_kind": "standard",
               "published_at": "2026-08-01T16:45:00Z",
               "published_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf",
@@ -7448,7 +7434,7 @@
                   "id": "t1oekp5dqa7nwrzhcx3by9mug4",
                   "number": 2,
                   "policy_digest": "823412d1eacb67956220e532959f0104603057c88704863ca38e7cd188fda812",
-                  "policy_schema_version": 2,
+                  "policy_schema_version": 3,
                   "publication_kind": "standard",
                   "published_at": "2026-08-01T16:45:00Z",
                   "published_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf",
@@ -7491,7 +7477,7 @@
               "id": "t1oekp5dqa7nwrzhcx3by9mug4",
               "number": 2,
               "policy_digest": "823412d1eacb67956220e532959f0104603057c88704863ca38e7cd188fda812",
-              "policy_schema_version": 2,
+              "policy_schema_version": 3,
               "publication_kind": "standard",
               "published_at": "2026-08-01T16:45:00Z",
               "published_by_user_id": "c9me3tsk7oyhx1bwuadgz5nqrf",
@@ -24337,7 +24323,6 @@
           "exam.delivery.sequence_limit",
           "exam.delivery.summary_rate_limited",
           "exam.delivery.upload_expired",
-          "exam.draft.no_changes",
           "exam.draft.revision_conflict",
           "exam.execution.disabled",
           "exam.execution.profile_unusable",
@@ -24372,7 +24357,6 @@
           "exam.resource.content_invalid",
           "exam.resource.invalid",
           "exam.resource.limit",
-          "exam.resource.no_changes",
           "exam.resource.not_found",
           "exam.resource.not_in_revision",
           "exam.resource.order_invalid",
@@ -24412,7 +24396,6 @@
           "exam.sitting.deadline_reached",
           "exam.sitting.extension_not_later",
           "exam.sitting.invalid",
-          "exam.sitting.no_changes",
           "exam.sitting.not_found",
           "exam.sitting.revision_conflict",
           "exam.sitting.schedule_not_future",
@@ -24426,7 +24409,6 @@
           "exam.starter_workspace.entry_limit",
           "exam.starter_workspace.invalid",
           "exam.starter_workspace.move_conflict",
-          "exam.starter_workspace.no_changes",
           "exam.starter_workspace.not_found",
           "exam.starter_workspace.not_in_revision",
           "exam.starter_workspace.object_conflict",
@@ -24502,6 +24484,7 @@
           "retention_policy.invalid",
           "retention_policy.revision_conflict",
           "retention_policy.unavailable",
+          "role.bound",
           "role.built_in.protected",
           "role.conflict",
           "role.invalid",
@@ -25188,6 +25171,38 @@
           "publishable",
           "draft_revision",
           "problems"
+        ],
+        "type": "object"
+      },
+      "ExamDraftEditResponse": {
+        "additionalProperties": false,
+        "description": "Where an accepted edit left the Draft. Retrying the request with the same idempotency key returns the first answer, even if the Draft has changed again since. Read the Exam to see the Draft's current content.",
+        "properties": {
+          "changed": {
+            "description": "False if the Draft already said what you sent. The Draft then keeps its revision and its time, and no one is told that it changed.",
+            "type": "boolean"
+          },
+          "exam_id": {
+            "description": "The Exam whose Draft was edited.",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The Draft revision this edit left. Send it as expected_revision with your next edit. If someone has edited the Draft since, that edit fails with a conflict.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "updated_at": {
+            "description": "When the Draft last changed, at this revision.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "exam_id",
+          "revision",
+          "changed",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -26381,6 +26396,36 @@
         ],
         "type": "string"
       },
+      "ExamResourceReceiptResponse": {
+        "additionalProperties": false,
+        "description": "What an accepted change did to the Draft's Resources. It describes no Resource content: list or get the Resources to see them as they are now. Retrying the request with the same idempotency key returns the first answer, even if the Draft has changed again since.",
+        "properties": {
+          "changed": {
+            "description": "False if the Draft already said what you sent. The Draft then keeps its revision, and no one is told that it changed.",
+            "type": "boolean"
+          },
+          "exam_id": {
+            "description": "The Exam whose Draft changed.",
+            "type": "string"
+          },
+          "resource_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The Resource the change was about. A new Resource's ID is its ID from now on. Left out for a new order, which is about all of them."
+          },
+          "revision": {
+            "description": "The Draft revision this change left. Send it as expected_revision with your next change. If someone has changed the Draft since, that change fails with a conflict.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "exam_id",
+          "revision",
+          "changed"
+        ],
+        "type": "object"
+      },
       "ExamResourceResponse": {
         "additionalProperties": false,
         "description": "One file attached to the Draft for candidates to read during the Exam.",
@@ -26732,8 +26777,8 @@
             "description": "The SHA-256 digest of the Revision's integrity policy, as lowercase hex. Two Revisions with the same policy have the same digest."
           },
           "policy_schema_version": {
-            "const": 2,
-            "description": "The version of the policy format the Revision was saved in. Always 2 today.",
+            "const": 3,
+            "description": "The version of the policy format the Revision was saved in. Always 3 today.",
             "type": "integer"
           },
           "publication_kind": {
@@ -28242,7 +28287,7 @@
       },
       "ExamSubmissionReceiptResponse": {
         "additionalProperties": false,
-        "description": "The receipt for a sealed Submission. It is safe to show the candidate and is the same every time it is returned.",
+        "description": "The receipt for a sealed Submission. It is safe to show the candidate. Everything the seal bound is the same every time it is returned; `browser_activity` is the current settlement of activity still arriving after the seal, and changes until it is `settled` or `incomplete`.",
         "properties": {
           "assistant_transcript_digest": {
             "description": "The digest of the assistant transcript inventory the seal bound, chained over every record in order. An Attempt that never used the assistant has the empty transcript's digest.",
@@ -37687,7 +37732,7 @@
       },
       "RetentionProposedPolicy": {
         "additionalProperties": false,
-        "description": "Optional settings to preview before saving them, with the same members as the Retention Policy PUT body except `expected_revision`. Every member must be present and not null, or the request is refused with `request.invalid`. The preview counts the current records under these settings and is marked `proposed`.",
+        "description": "Optional settings to preview before saving them, with the same members as the Retention Policy PUT body except `expected_revision`, and the same rules: every retention period must be present and not null, and `candidate_notices` may be left out, which means false, but not sent as null. Otherwise the request is refused with `request.invalid`. The preview counts the current records under these settings and is marked `proposed`.",
         "properties": {
           "audit_retention_days": {
             "minimum": 0,
@@ -37698,6 +37743,7 @@
             "type": "integer"
           },
           "candidate_notices": {
+            "default": false,
             "type": "boolean"
           },
           "deletion_grace_days": {
@@ -37728,8 +37774,7 @@
           "security_operational_retention_days",
           "audit_retention_days",
           "export_retention_days",
-          "deletion_grace_days",
-          "candidate_notices"
+          "deletion_grace_days"
         ],
         "type": "object"
       },
@@ -47709,6 +47754,7 @@
         ],
         "x-proctor-auth": "public",
         "x-proctor-error-codes": [
+          "audit.unavailable",
           "authentication.mfa.enrollment_required",
           "request.invalid",
           "authentication.desktop_authorization.invalid",
@@ -49462,7 +49508,7 @@
     },
     "/api/v1/auth/refresh": {
       "post": {
-        "description": "Replaces the current Session's refresh credential with a new one in a single step and returns a new access and refresh token pair. If the request used the refresh cookie, the new credentials are set as cookies and the body leaves out tokens. A Desktop refresh credential must use the DPoP authorization scheme with a new proof signed by the Desktop's registered key and carrying the server's current nonce. Each refresh credential works once. Sending a used one again is treated as a replay and revokes the Session it belongs to.",
+        "description": "Replaces the current Session's refresh credential with a new one in a single step and returns a new access and refresh token pair. If the request used the refresh cookie, the new credentials are set as cookies and the body leaves out tokens. A Desktop refresh credential must use the DPoP authorization scheme with a new proof signed by the Desktop's registered key and carrying the server's current nonce. Each refresh credential works once. Sending a used one again is treated as a replay and revokes the Session it belongs to. The one exception is a Desktop that never received the reply: within a minute of the refresh, and while the refresh credential that refresh issued has never been used, sending the old one again with a new proof returns a fresh pair and invalidates the pair it never received, access credential included. A refresh credential a retry invalidated this way is reuse if anyone sends it later.",
         "operationId": "refreshSession",
         "responses": {
           "200": {
@@ -53423,7 +53469,7 @@
     },
     "/api/v1/exam-attempts/{exam_attempt_id}/environment/ports/{port}/socket": {
       "get": {
-        "description": "Upgrades to a binary WebSocket carrying one TCP connection to a guest listener. Proctor checks live\ncandidate access and the frozen policy and dials the guest before it upgrades. Each connection goes\nto the execution host from the node handling the request.\n\nThe first byte of each binary message is its type. Clients send `0x01` followed by 1 to 32,768 bytes\nof data, or `0x02` with no payload to close their write side. The server sends `0x81` followed by\nup to 32,768 bytes, `0x82` with no payload for EOF from the guest, or `0x86` followed by a public\nUTF-8 error code. Each direction can close independently. When the guest resets a connection,\nProctor sends `exam.attempt.preview_connection_ended` and closes that WebSocket normally.\n\nProctor rechecks access every 15 seconds. Close code 4003 indicates lost access, a freeze or a seal.\nA connection closes after 10 minutes without bytes in either direction. The local limit is 32\nconnections per Attempt. Candidate content travels only in binary frames.",
+        "description": "Upgrades to a binary WebSocket carrying one TCP connection to a guest listener. Proctor checks live\ncandidate access and the frozen policy and dials the guest before it upgrades. Each connection goes\nto the execution host from the node handling the request.\n\nThe first byte of each binary message is its type. Clients send `0x01` followed by 1 to 32,768 bytes\nof data, or `0x02` with no payload to close their write side. The server sends `0x81` followed by\nup to 32,768 bytes, `0x82` with no payload for EOF from the guest, or `0x86` followed by a public\nUTF-8 error code. Each direction can close independently. When the guest resets a connection,\nProctor sends `exam.attempt.preview_connection_ended` and closes that WebSocket normally.\n\nProctor rechecks access every 15 seconds. Close code 4003 indicates lost access, a freeze or a seal; 1011 indicates a server failure, such as access that could not be checked, and the client may connect again.\nA connection closes after 10 minutes without bytes in either direction. The local limit is 32\nconnections per Attempt. Candidate content travels only in binary frames.",
         "operationId": "connectCandidatePreview",
         "parameters": [
           {
@@ -56915,7 +56961,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/ExamOK"
+            "$ref": "#/components/responses/ExamDraftEdited"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -56965,7 +57011,6 @@
           "exam.invalid",
           "exam.archived",
           "exam.draft.revision_conflict",
-          "exam.draft.no_changes",
           "exam.unavailable",
           "idempotency.key_required",
           "idempotency.key_invalid",
@@ -56990,7 +57035,7 @@
         }
       ],
       "put": {
-        "description": "Replace the assistant policy behind the Draft revision fence. The profile must be active and permit the requested level and budgets. Publication checks installation availability.",
+        "description": "Replace the assistant policy behind the Draft revision fence. The profile must be active and permit the requested level and budgets, even if the Draft already has this policy. Publication checks installation availability.",
         "operationId": "configureExamDraftAssistant",
         "parameters": [
           {
@@ -57031,7 +57076,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/ExamOK"
+            "$ref": "#/components/responses/ExamDraftEdited"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -57081,7 +57126,6 @@
           "exam.invalid",
           "exam.archived",
           "exam.draft.revision_conflict",
-          "exam.draft.no_changes",
           "exam.assistant.profile_unusable",
           "exam.unavailable",
           "idempotency.key_required",
@@ -57119,7 +57163,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/ExamOK"
+            "$ref": "#/components/responses/ExamDraftEdited"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -57169,7 +57213,6 @@
           "exam.invalid",
           "exam.archived",
           "exam.draft.revision_conflict",
-          "exam.draft.no_changes",
           "exam.unavailable",
           "idempotency.key_required",
           "idempotency.key_invalid",
@@ -57261,7 +57304,7 @@
         }
       ],
       "put": {
-        "description": "Replaces the execution policy on the mutable Draft at the expected revision: whether Attempts get an execution environment, the environment profile they are created from, whether terminal input is recorded, how many terminals a candidate may open, and which ports a candidate may preview. An enabled policy must name a profile that exists, is not retired and allows that many terminals, or the change fails with exam.execution.profile_unusable. A disabled policy names no profile, records nothing and opens no terminal. Publication checks the profile again and requires the installation to allow execution.",
+        "description": "Replaces the execution policy on the mutable Draft at the expected revision: whether Attempts get an execution environment, the environment profile they are created from, whether terminal input is recorded, how many terminals a candidate may open, and which ports a candidate may preview. An enabled policy must name a profile that exists, is not retired and allows that many terminals, or the change fails with exam.execution.profile_unusable, even if the Draft already has this policy. A disabled policy names no profile, records nothing and opens no terminal. Publication checks the profile again and requires the installation to allow execution.",
         "operationId": "configureExamDraftExecution",
         "parameters": [
           {
@@ -57299,7 +57342,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/ExamOK"
+            "$ref": "#/components/responses/ExamDraftEdited"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -57349,7 +57392,6 @@
           "exam.invalid",
           "exam.archived",
           "exam.draft.revision_conflict",
-          "exam.draft.no_changes",
           "exam.execution.profile_unusable",
           "exam.unavailable",
           "idempotency.key_required",
@@ -57387,7 +57429,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/ExamOK"
+            "$ref": "#/components/responses/ExamDraftEdited"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -57437,7 +57479,6 @@
           "exam.invalid",
           "exam.archived",
           "exam.draft.revision_conflict",
-          "exam.draft.no_changes",
           "exam.unavailable",
           "idempotency.key_required",
           "idempotency.key_invalid",
@@ -57474,7 +57515,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/ExamOK"
+            "$ref": "#/components/responses/ExamDraftEdited"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -57524,7 +57565,6 @@
           "exam.invalid",
           "exam.archived",
           "exam.draft.revision_conflict",
-          "exam.draft.no_changes",
           "exam.unavailable",
           "idempotency.key_required",
           "idempotency.key_invalid",
@@ -57561,7 +57601,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/ExamOK"
+            "$ref": "#/components/responses/ExamDraftEdited"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -57611,7 +57651,6 @@
           "exam.invalid",
           "exam.archived",
           "exam.draft.revision_conflict",
-          "exam.draft.no_changes",
           "exam.unavailable",
           "idempotency.key_required",
           "idempotency.key_invalid",
@@ -57732,7 +57771,7 @@
         },
         "responses": {
           "201": {
-            "$ref": "#/components/responses/ExamResourceCreated"
+            "$ref": "#/components/responses/ExamResourceReceiptCreated"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -57886,7 +57925,7 @@
         }
       ],
       "put": {
-        "description": "Sets a new order for all of the Draft's Resources. The change is made only if expected_revision still matches the Draft's current revision. List every current Resource ID exactly once. If the list is out of date or incomplete, the request fails and no Resource moves.",
+        "description": "Sets a new order for all of the Draft's Resources. The change is made only if expected_revision still matches the Draft's current revision. List every current Resource ID exactly once. If the list is out of date or incomplete, the request fails and no Resource moves. Sending the order the Draft already has succeeds and leaves its revision as it is.",
         "operationId": "reorderExamDraftResources",
         "parameters": [
           {
@@ -57898,7 +57937,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/ExamResourceListOK"
+            "$ref": "#/components/responses/ExamResourceReceiptOK"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -57954,7 +57993,6 @@
           "idempotency.key_invalid",
           "idempotency.conflict",
           "idempotency.in_progress",
-          "exam.resource.no_changes",
           "exam.resource.order_invalid",
           "authentication.required",
           "authentication.token_invalid",
@@ -57981,8 +58019,8 @@
           "$ref": "#/components/requestBodies/RemoveExamResource"
         },
         "responses": {
-          "204": {
-            "$ref": "#/components/responses/ExamResourceRemoved"
+          "200": {
+            "$ref": "#/components/responses/ExamResourceReceiptOK"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -58059,7 +58097,7 @@
         }
       ],
       "patch": {
-        "description": "Changes the display name, the Markdown description, or both, for one Resource on the Draft. The change is made only if expected_revision still matches the Draft's current revision. The content, its digest and the Resource's position stay the same. A field you leave out stays as it is.",
+        "description": "Changes the display name, the Markdown description, or both, for one Resource on the Draft. The change is made only if expected_revision still matches the Draft's current revision. The content, its digest and the Resource's position stay the same. A field you leave out stays as it is. Sending what the Resource already says succeeds and leaves the Draft's revision as it is.",
         "operationId": "editExamDraftResourceMetadata",
         "parameters": [
           {
@@ -58071,7 +58109,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/ExamResourceOK"
+            "$ref": "#/components/responses/ExamResourceReceiptOK"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -58127,7 +58165,6 @@
           "idempotency.key_invalid",
           "idempotency.conflict",
           "idempotency.in_progress",
-          "exam.resource.no_changes",
           "exam.resource.revision_conflict",
           "authentication.required",
           "authentication.token_invalid",
@@ -58253,7 +58290,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/ExamResourceOK"
+            "$ref": "#/components/responses/ExamResourceReceiptOK"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -58342,7 +58379,7 @@
         }
       ],
       "post": {
-        "description": "Makes the Resource show the file that from_revision_id published for it, with nothing uploaded. The display name, description and position stay as they are. The change is made only if expected_revision still matches the Draft's current revision. A revision without this Resource fails with exam.resource.not_in_revision, and one that already matches with exam.resource.no_changes. A Resource removed from the Draft can't be restored.",
+        "description": "Makes the Resource show the file that from_revision_id published for it, with nothing uploaded. The display name, description and position stay as they are. The change is made only if expected_revision still matches the Draft's current revision. A revision without this Resource fails with exam.resource.not_in_revision. If the Draft already shows that file, the request succeeds and leaves the Draft's revision as it is. A Resource removed from the Draft can't be restored.",
         "operationId": "restoreExamDraftResourceContent",
         "parameters": [
           {
@@ -58354,7 +58391,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/ExamResourceOK"
+            "$ref": "#/components/responses/ExamResourceReceiptOK"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -58410,7 +58447,6 @@
           "idempotency.key_invalid",
           "idempotency.conflict",
           "idempotency.in_progress",
-          "exam.resource.no_changes",
           "exam.resource.not_in_revision",
           "exam.resource.limit",
           "exam.resource.revision_conflict",
@@ -58760,7 +58796,7 @@
         }
       ],
       "patch": {
-        "description": "Renames or moves one file or directory to a new path in a single step. The change is made only if expected_revision still matches the Draft's current revision. The request fails, and nothing changes, if the new parent doesn't exist, the path is taken, a directory would move inside itself, or the path is the same as before.",
+        "description": "Renames or moves one file or directory to a new path in a single step. The change is made only if expected_revision still matches the Draft's current revision. The request fails, and nothing changes, if the new parent doesn't exist, the path is taken, or a directory would move inside itself. Moving an entry to the path it already has succeeds and leaves the Draft's revision as it is.",
         "operationId": "moveExamDraftStarterWorkspaceEntry",
         "parameters": [
           {
@@ -58830,7 +58866,6 @@
           "idempotency.in_progress",
           "exam.starter_workspace.path_conflict",
           "exam.starter_workspace.parent_not_found",
-          "exam.starter_workspace.no_changes",
           "exam.starter_workspace.move_conflict",
           "authentication.required",
           "authentication.token_invalid",
@@ -58854,7 +58889,7 @@
         }
       ],
       "post": {
-        "description": "Gives the file the content from_revision_id published for it, at the file's current path, with nothing uploaded; its content_version is the revision's again. The change is made only if expected_revision still matches the Draft's current revision. A revision without this file fails with exam.starter_workspace.not_in_revision, a directory with exam.starter_workspace.entry_kind, and content that already matches with exam.starter_workspace.no_changes. A file removed from the Draft can't be restored.",
+        "description": "Gives the file the content from_revision_id published for it, at the file's current path, with nothing uploaded; its content_version is the revision's again. The change is made only if expected_revision still matches the Draft's current revision. A revision without this file fails with exam.starter_workspace.not_in_revision, and a directory with exam.starter_workspace.entry_kind. If the file already has that content, the request succeeds and leaves the Draft's revision as it is. A file removed from the Draft can't be restored.",
         "operationId": "restoreExamDraftStarterWorkspaceFile",
         "parameters": [
           {
@@ -58922,7 +58957,6 @@
           "idempotency.key_invalid",
           "idempotency.conflict",
           "idempotency.in_progress",
-          "exam.starter_workspace.no_changes",
           "exam.starter_workspace.not_in_revision",
           "exam.starter_workspace.entry_kind",
           "exam.starter_workspace.object_conflict",
@@ -59330,7 +59364,6 @@
           "idempotency.in_progress",
           "exam.starter_workspace.path_conflict",
           "exam.starter_workspace.parent_not_found",
-          "exam.starter_workspace.no_changes",
           "exam.starter_workspace.move_conflict",
           "authentication.required",
           "authentication.token_invalid",
@@ -61067,7 +61100,7 @@
         }
       ],
       "patch": {
-        "description": "Changes the Exam Revision, Class or schedule of a Sitting that has not opened yet. Send the Sitting's current revision; the request fails if the Sitting changed since you read it. After the Sitting opens, these values can't change here. Use live corrections or the lifecycle operations (pause, resume, extend, close) instead.",
+        "description": "Changes the Exam Revision, Class or schedule of a Sitting that has not opened yet. Send the Sitting's current revision; the request fails if the Sitting changed since you read it. Sending the schedule the Sitting already has succeeds and leaves its revision as it was. After the Sitting opens, these values can't change here. Use live corrections or the lifecycle operations (pause, resume, extend, close) instead.",
         "operationId": "updateExamSittingSchedule",
         "parameters": [
           {
@@ -61131,7 +61164,6 @@
           "exam.sitting.unavailable",
           "exam.archived",
           "exam.sitting.revision_conflict",
-          "exam.sitting.no_changes",
           "exam.sitting.state_conflict",
           "exam.sitting.class_ineligible",
           "exam.sitting.schedule_outside_period",
@@ -70892,7 +70924,7 @@
     },
     "/api/v1/roles/{role_id}": {
       "delete": {
-        "description": "Deletes a custom Role, unless Role Bindings that are kept still depend on it. Built-in Roles can't be deleted, and neither can a Role whose removal would break the record of current grants.",
+        "description": "Deletes a custom Role. A Role that someone holds through a current or future Role Binding is refused with `role.bound`; end those bindings first. Built-in Roles can't be deleted.",
         "operationId": "deleteRole",
         "responses": {
           "204": {
@@ -70954,6 +70986,7 @@
           "audit.unavailable",
           "request.invalid",
           "resource.not_found",
+          "role.bound",
           "role.built_in.protected",
           "role.conflict",
           "administration.unavailable",

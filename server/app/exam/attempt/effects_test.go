@@ -206,9 +206,8 @@ func TestConnectionOpenedEffectRevokesSupersededSessionsBeforeAnnouncingTheConne
 	result := participation.ConnectionResult{
 		Attempt: model.ExamAttempt{ID: model.NewExamAttemptID(), ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(),
 			CandidateUserID: model.NewUserID()},
-		Connection:                model.AttemptConnection{ID: model.NewAttemptConnectionID(), OpenedAt: at},
-		RevokedSessionIDs:         []model.SessionID{model.NewSessionID()},
-		RevokedAccessTokenDigests: []string{"digest"},
+		Connection:        model.AttemptConnection{ID: model.NewAttemptConnectionID(), OpenedAt: at},
+		RevokedSessionIDs: []model.SessionID{model.NewSessionID()},
 	}
 	result.RevokedFencedAttempts = []model.SessionFencedAttempt{{
 		SessionID: result.RevokedSessionIDs[0], CandidateUserID: result.Attempt.CandidateUserID,
@@ -220,8 +219,7 @@ func TestConnectionOpenedEffectRevokesSupersededSessionsBeforeAnnouncingTheConne
 	// announces the new Connection.
 	require.Equal(t, append([]realtimetest.Call{{
 		Method: realtimetest.SessionsRevoked, UserID: result.Attempt.CandidateUserID,
-		SessionIDs: result.RevokedSessionIDs, AccessTokenHashes: result.RevokedAccessTokenDigests,
-		FencedAttempts: result.RevokedFencedAttempts,
+		SessionIDs: result.RevokedSessionIDs, FencedAttempts: result.RevokedFencedAttempts,
 	}}, connectionOpenedCalls(t, result)...), publisher.Calls())
 }
 

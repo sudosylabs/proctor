@@ -184,3 +184,14 @@ func newExamRevisionFixture(t *testing.T, principal model.Principal) *examFixtur
 	}
 	return f
 }
+
+func TestExamRevisionOpenAPIPolicySchemaVersionIsTheModels(t *testing.T) {
+	t.Parallel()
+
+	document := readOpenAPIDocument(t)
+	var version struct {
+		Const int `json:"const"`
+	}
+	require.NoError(t, json.Unmarshal(document.Components.Schemas["ExamRevisionResponse"].Properties["policy_schema_version"], &version))
+	require.Equal(t, model.ExamPolicySchemaVersion, version.Const, "the contract's policy_schema_version must be the one revisions are saved in")
+}

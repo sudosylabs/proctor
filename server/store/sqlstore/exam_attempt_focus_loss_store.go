@@ -823,36 +823,15 @@ func suspendForIntegrityPolicy(
 		return false, fmt.Errorf("construct Focus Loss Suspension: %w", err)
 	}
 
-	result, err := tx.Exec(
-		ctx,
-		`UPDATE exam_attempts
-		SET state = ?, updated_at = GREATEST(updated_at, ?), revision = ?
-		WHERE id = ?
-			AND revision = ?
-			AND state = ?`,
-		attempt.State,
-		attempt.UpdatedAt,
-		attempt.Revision,
-		attempt.ID.String(),
-		row.AttemptRevision,
-		model.ExamAttemptActive,
-	)
-	if err != nil {
-		return false, fmt.Errorf("suspend Exam Attempt for Focus Loss: %w", err)
-	}
-
-	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
-		if rowsErr != nil {
-			return false, fmt.Errorf("inspect Focus Loss Attempt suspension: %w", rowsErr)
-		}
-		return false, store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
+	if err = persistSuspendedAttempt(ctx, tx, attempt, row.AttemptRevision); err != nil {
+		return false, err
 	}
 
 	if err = endParticipation(ctx, tx, participation, model.DeliveryClosedSuspension, participation.EndedAt.Time); err != nil {
 		return false, err
 	}
 
-	result, err = tx.Exec(
+	result, err := tx.Exec(
 		ctx,
 		`UPDATE exam_attempt_connections
 		SET state = ?, closed_at = ?, close_reason = ?

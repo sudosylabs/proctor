@@ -44,10 +44,8 @@ type Sink interface {
 	CloseAll(ConnectionCloseReason)
 }
 
-// AuthenticationInvalidator drops this node's cached authentication when
-// sessions or credentials are invalidated.
+// AuthenticationInvalidator clears the debounced activity of revoked sessions.
 type AuthenticationInvalidator interface {
-	InvalidateAccessCredentials(context.Context, []string)
 	InvalidateSessionActivity(context.Context, []model.SessionID)
 }
 

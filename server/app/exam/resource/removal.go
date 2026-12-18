@@ -9,9 +9,7 @@ package resource
 
 import (
 	"context"
-	"errors"
 
-	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -31,10 +29,10 @@ func (s *Service) RemoveExamResource(
 	ctx context.Context,
 	inv invocation.Invocation,
 	c RemoveCommand,
-) (_ store.ExamResourceRecord, resultErr error) {
+) (_ store.ExamResourceReceipt, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	if !c.ExamID.IsValid() || !c.ResourceID.IsValid() || c.ExpectedDraftRevision < 1 {
-		return store.ExamResourceRecord{}, apperror.Invalid("exam.resource.invalid", "identity")
+		return store.ExamResourceReceipt{}, apperror.Invalid("exam.resource.invalid", "identity")
 	}
 
 	commandIdempotency, err := prepareResourceIdempotency(
@@ -52,54 +50,19 @@ func (s *Service) RemoveExamResource(
 		nil,
 	)
 	if err != nil {
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
 
 	authorization, err := s.authorizeExam(ctx, inv, c.ExamID, true)
 	if err != nil {
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
 
-	at := model.TimeUTC(s.now())
-	action := model.ActionExamManage
-	if authorization.override {
-		action = model.ActionExamManageOverride
-	}
-
-	auditID, err := s.auditor.Begin(ctx, access.Mutation{
-		Invocation: inv,
-		Action:     action,
-		Resource:   model.Resource{Type: model.ResourceExam, ID: c.ExamID.String()},
-		ScopeType:  model.RoleScopeAcademicUnit,
-		ScopeID:    authorization.academicUnitID.String(),
-		Operation:  "remove_resource",
-		Value:      map[string]any{"exam_id": c.ExamID.String(), "exam_resource_id": c.ResourceID.String()},
-	})
+	change, err := s.beginChange(ctx, inv, authorization, c.ExamID, c.ExpectedDraftRevision, "remove_resource",
+		map[string]any{"exam_resource_id": c.ResourceID.String()})
 	if err != nil {
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
-
-	result, err := s.resources.Remove(
-		ctx,
-		&store.ExamResourceRemoval{
-			ExamID:                c.ExamID,
-			ActorUserID:           inv.Principal().UserID,
-			ManagerOverride:       authorization.override,
-			ExpectedDraftRevision: c.ExpectedDraftRevision,
-			ResourceID:            c.ResourceID,
-			ChangedAt:             at,
-			AuditEventID:          auditID,
-			AuditAt:               at,
-		},
-		commandIdempotency,
-	)
-	if err != nil {
-		return store.ExamResourceRecord{}, s.failAudit(ctx, auditID, err)
-	}
-	if result == nil || result.Value == nil {
-		return store.ExamResourceRecord{}, apperror.New("exam.resource.unavailable").Wrap(errors.New("missing removal outcome"))
-	}
-
-	s.publishChanged(ctx, result)
-	return *result.Value, nil
+	result, err := s.resources.Remove(ctx, &store.ExamResourceRemoval{ExamDraftContentChange: change, ResourceID: c.ResourceID}, commandIdempotency)
+	return s.finishChange(ctx, change, result, err)
 }

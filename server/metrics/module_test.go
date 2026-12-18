@@ -33,7 +33,9 @@ func TestModuleServesAuthenticatedNodeMetricsWithoutDebugEndpoints(t *testing.T)
 	settings.Enabled = true
 	settings.ListenAddress = "127.0.0.1:0"
 	settings.BearerToken = strings.Repeat("a", 32)
-	module, err := New(settings, BuildInfo{Version: "test", Commit: "abc", GoVersion: "go-test"}, Sources{})
+	module, err := New(settings, BuildInfo{Version: "test", Commit: "abc", GoVersion: "go-test"}, Sources{
+		StoreRetries: func() StoreRetries { return StoreRetries{Retried: 5, Exhausted: 2} },
+	})
 	require.NoError(t, err)
 	module.ObserveCache("redis", "get", nil, time.Millisecond)
 	module.ObserveVFS("s3", "open", context.DeadlineExceeded, time.Millisecond)
@@ -61,7 +63,6 @@ func TestModuleServesAuthenticatedNodeMetricsWithoutDebugEndpoints(t *testing.T)
 	module.SetMailQueueSnapshotTruncated(true)
 	module.SetMailHealth("mail.healthy")
 	module.RecordOperationalEvent(operational.NewEvent("authentication", "login", nil))
-	module.ObserveStoreRetry("retry")
 	module.ConnectionOpened("success")
 	module.Backpressure()
 	module.ObserveWebSocketMessage("outbound", "event", "success", 32)
@@ -100,6 +101,8 @@ func TestModuleServesAuthenticatedNodeMetricsWithoutDebugEndpoints(t *testing.T)
 	} {
 		require.Contains(t, string(body), name)
 	}
+	require.Contains(t, string(body), `proctor_store_retries_total{outcome="retry"} 5`)
+	require.Contains(t, string(body), `proctor_store_retries_total{outcome="exhausted"} 2`)
 
 	debugRequest := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/debug/pprof/", nil)
 	debugRequest.Header.Set("Authorization", "Bearer "+settings.BearerToken)

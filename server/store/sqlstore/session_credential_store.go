@@ -15,6 +15,7 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -157,8 +158,13 @@ func (s SQLSessionCredentialStore) RotateRefresh(ctx context.Context, input *sto
 }
 
 // rotateRefreshCredential restricts a single-factor web session to MFA
-// enrollment when the access policy requires two-step verification, and
-// refuses any other single-factor session with store.ErrMFAEnrollmentRequired.
+// enrollment when the access policy requires two-step verification of the
+// role holder its user is, and refuses any other single-factor session with
+// store.ErrMFAEnrollmentRequired. It decides at now, read after locking the
+// user's row, which every role binding change locks first: a change that
+// committed before is seen, and one that commits later waits for this
+// rotation and applies at the next. A policy change that commits later finds
+// this session for its sweep, as at issuance.
 func rotateRefreshCredential(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -176,17 +182,26 @@ func rotateRefreshCredential(
 		return nil, err
 	}
 
+	retried := false
 	if current.UsedAt.Valid || !current.ReplacedByID.IsZero() {
-		hashes, fenced, revokeErr := revokeReplayedSession(ctx, tx, session, now)
+		live, retryErr := lockRetriedRefreshCredential(ctx, tx, session, current, now, input.RetryGrace)
+		if retryErr != nil {
+			return nil, retryErr
+		}
+		if live != nil {
+			current, retried = live, true
+		}
+	}
+	if current.UsedAt.Valid || !current.ReplacedByID.IsZero() {
+		fenced, revokeErr := revokeReplayedSession(ctx, tx, session, now)
 		if revokeErr != nil {
 			return nil, revokeErr
 		}
 
 		return &store.SessionRotation{
-			Session:             session,
-			RevokedAccessHashes: hashes,
-			FencedAttempts:      fenced,
-			ReplayDetected:      true,
+			Session:        session,
+			FencedAttempts: fenced,
+			ReplayDetected: true,
 		}, nil
 	}
 
@@ -203,7 +218,12 @@ func rotateRefreshCredential(
 		return nil, store.NewErrConflict("session_credential", "session_credentials_inactive", nil)
 	}
 
-	restrict := input.MFARequiredByPolicy && session.AuthenticationStrength != model.AuthenticationMultiFactor
+	restrict := false
+	if input.MFAEnforceable && session.AuthenticationStrength != model.AuthenticationMultiFactor {
+		if restrict, err = roleHolderMFARequired(ctx, tx, session.UserID, now); err != nil {
+			return nil, err
+		}
+	}
 	if restrict && session.ClientType != model.SessionClientWeb {
 		return nil, store.ErrMFAEnrollmentRequired
 	}
@@ -221,8 +241,7 @@ func rotateRefreshCredential(
 		return nil, err
 	}
 
-	revokedHashes, err := replaceRefreshCredential(ctx, tx, session, current, newAccess, newRefresh, now)
-	if err != nil {
+	if err := replaceRefreshCredential(ctx, tx, session, current, newAccess, newRefresh, now, retried); err != nil {
 		return nil, err
 	}
 	if err := touchRotatedSession(ctx, tx, session, idleExpiresAt, activityAt, restrict); err != nil {
@@ -230,11 +249,67 @@ func rotateRefreshCredential(
 	}
 
 	return &store.SessionRotation{
-		Session:             session,
-		AccessCredential:    newAccess,
-		RefreshCredential:   newRefresh,
-		RevokedAccessHashes: revokedHashes,
+		Session:           session,
+		AccessCredential:  newAccess,
+		RefreshCredential: newRefresh,
 	}, nil
+}
+
+// maximumRefreshRetries bounds how many retries of one refresh are answered.
+const maximumRefreshRetries = 8
+
+// lockRetriedRefreshCredential answers a refresh token presented again within
+// grace of its use, by a client that never received the reply. It follows the
+// rotation from current past every credential an earlier retry superseded
+// (replaced, never used) to the one still live, and returns that live
+// credential for the retry to rotate. It returns nil, making the presentation
+// reuse, when current was not itself used by a rotation, the grace has run,
+// the session's tokens are not key-bound, or any credential on the way was
+// used or revoked: the client did receive a reply and went on with it.
+//
+// A credential superseded by a retry is left replaced and unused, never
+// revoked, so presenting it reaches reuse detection rather than an ordinary
+// refusal: a client still holding it is a second copy of the session.
+func lockRetriedRefreshCredential(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	session *model.Session,
+	current *model.SessionCredential,
+	now time.Time,
+	grace time.Duration,
+) (*model.SessionCredential, error) {
+	if grace <= 0 || !current.UsedAt.Valid || current.ReplacedByID.IsZero() || current.RevokedAt.Valid ||
+		!now.Before(current.UsedAt.Time.Add(grace)) || !model.IsValidDPoPKeyThumbprint(session.DPoPKeyThumbprint) {
+		return nil, nil
+	}
+
+	parent := current
+	for range maximumRefreshRetries {
+		var row sessionCredentialRow
+		err := tx.Get(ctx, &row, `SELECT id, created_at, updated_at, archived_at, session_id, kind,
+				token_hash, family_id, parent_id, replaced_by_id, expires_at, used_at, revoked_at
+			FROM session_credentials
+			WHERE id = ? AND session_id = ? AND kind = ? AND parent_id = ? AND archived_at IS NULL
+			FOR UPDATE`, parent.ReplacedByID.String(), session.ID.String(), string(model.SessionCredentialRefresh), parent.ID.String())
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("lock refresh successor: %w", err)
+		}
+		successor, err := row.model()
+		if err != nil {
+			return nil, err
+		}
+		if successor.UsedAt.Valid || successor.RevokedAt.Valid {
+			return nil, nil
+		}
+		if successor.ReplacedByID.IsZero() {
+			return successor, nil
+		}
+		parent = successor
+	}
+	return nil, nil
 }
 
 // lockRefreshCredentialSession takes the per-user fence, then locks the User,
@@ -332,7 +407,7 @@ func revokeRotatingSession(
 	now time.Time,
 	reason model.SessionRevocationReason,
 ) (*store.SessionRotation, error) {
-	hashes, fenced, revokeErr := revokeOneUserSessionAt(
+	fenced, revokeErr := revokeOneUserSessionAt(
 		ctx,
 		tx,
 		session.ID.String(),
@@ -349,11 +424,10 @@ func revokeRotatingSession(
 	session.RevokedAt = model.OptionalTimeFrom(latestTime(session.CreatedAt, now))
 	session.RevocationReason = reason
 	return &store.SessionRotation{
-		Session:             session,
-		RevokedAccessHashes: hashes,
-		FencedAttempts:      fenced,
-		Expired:             reason == model.SessionRevocationExpired,
-		InactiveUser:        reason == model.SessionRevocationInactiveUser,
+		Session:        session,
+		FencedAttempts: fenced,
+		Expired:        reason == model.SessionRevocationExpired,
+		InactiveUser:   reason == model.SessionRevocationInactiveUser,
 	}, nil
 }
 
@@ -391,19 +465,18 @@ func prepareRotatedSessionCredentials(
 	return &newAccess, &newRefresh, nil
 }
 
-// replaceRefreshCredential revokes the session's access credentials, inserts the replacements and marks the current refresh credential used.
+// replaceRefreshCredential revokes the session's access credentials, inserts
+// the replacements and marks the current refresh credential replaced: used,
+// or, when a retry supersedes a credential its client never received, left
+// unused (see lockRetriedRefreshCredential).
 func replaceRefreshCredential(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	session *model.Session,
 	current, newAccess, newRefresh *model.SessionCredential,
 	now time.Time,
-) ([]string, error) {
-	revokedHashes, err := selectActiveAccessHashes(ctx, tx, session.ID.String())
-	if err != nil {
-		return nil, err
-	}
-
+	superseded bool,
+) error {
 	if _, err := tx.Exec(
 		ctx,
 		`
@@ -418,14 +491,14 @@ func replaceRefreshCredential(
 		session.ID.String(),
 		string(model.SessionCredentialAccess),
 	); err != nil {
-		return nil, fmt.Errorf("revoke replaced access credentials: %w", err)
+		return fmt.Errorf("revoke replaced access credentials: %w", err)
 	}
 
 	if err := insertSessionCredential(ctx, tx, newAccess); err != nil {
-		return nil, err
+		return err
 	}
 	if err := insertSessionCredential(ctx, tx, newRefresh); err != nil {
-		return nil, err
+		return err
 	}
 
 	if _, err := tx.Exec(
@@ -433,18 +506,19 @@ func replaceRefreshCredential(
 		`
 		UPDATE session_credentials
 		   SET updated_at = GREATEST(updated_at, ?),
-		       used_at = GREATEST(created_at, ?),
+		       used_at = CASE WHEN ? THEN NULL ELSE GREATEST(created_at, ?) END,
 		       replaced_by_id = ?
 		 WHERE id = ? AND used_at IS NULL AND replaced_by_id IS NULL`,
 		now,
+		superseded,
 		now,
 		newRefresh.ID.String(),
 		current.ID.String(),
 	); err != nil {
-		return nil, fmt.Errorf("mark refresh credential used: %w", err)
+		return fmt.Errorf("mark refresh credential used: %w", err)
 	}
 
-	return revokedHashes, nil
+	return nil
 }
 
 // touchRotatedSession records the rotation as session activity, extends its
@@ -507,13 +581,8 @@ func revokeReplayedSession(
 	executor *sqlxTxWrapper,
 	session *model.Session,
 	now time.Time,
-) ([]string, []model.SessionFencedAttempt, error) {
-	hashes, err := selectActiveAccessHashes(ctx, executor, session.ID.String())
-	if err != nil {
-		return nil, nil, err
-	}
-
-	if _, err = executor.Exec(
+) ([]model.SessionFencedAttempt, error) {
+	if _, err := executor.Exec(
 		ctx,
 		`
 		UPDATE session_credentials
@@ -523,13 +592,13 @@ func revokeReplayedSession(
 		now,
 		session.ID.String(),
 	); err != nil {
-		return nil, nil, fmt.Errorf("revoke replayed credential family: %w", err)
+		return nil, fmt.Errorf("revoke replayed credential family: %w", err)
 	}
 
 	_, fenced, err := revokeSessionsFencingAttempts(ctx, executor, model.SessionRevocationRefreshReplay, now,
 		"id = ? AND archived_at IS NULL", session.ID.String())
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	if session.UpdatedAt.Before(now) {
@@ -538,32 +607,7 @@ func revokeReplayedSession(
 
 	session.RevokedAt = model.OptionalTimeFrom(latestTime(session.CreatedAt, now))
 	session.RevocationReason = model.SessionRevocationRefreshReplay
-	return hashes, fenced, nil
-}
-
-func selectActiveAccessHashes(
-	ctx context.Context,
-	executor sqlxExecutor,
-	sessionID string,
-) ([]string, error) {
-	hashes := []string{}
-	if err := executor.Select(
-		ctx,
-		&hashes,
-		`
-		SELECT token_hash
-		  FROM session_credentials
-		 WHERE session_id = ?
-		   AND kind = ?
-		   AND archived_at IS NULL
-		   AND revoked_at IS NULL
-		 FOR UPDATE`,
-		sessionID,
-		string(model.SessionCredentialAccess),
-	); err != nil {
-		return nil, fmt.Errorf("select access credential hashes: %w", err)
-	}
-	return hashes, nil
+	return fenced, nil
 }
 
 func newSessionCredentialRow(credential *model.SessionCredential) sessionCredentialRow {

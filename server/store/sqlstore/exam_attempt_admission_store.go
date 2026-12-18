@@ -503,7 +503,7 @@ func (s *SQLExamAttemptParticipationStore) firstAdmission(
 		return zero, fmt.Errorf("insert Attempt Connection: %w", translateError("attempt_connection", input.ConnectionID.String(), err))
 	}
 
-	revokedSessionIDs, revokedTokenHashes, fenced, err := revokeOtherInteractiveSessionsForAttempt(
+	revokedSessionIDs, fenced, err := revokeOtherInteractiveSessionsForAttempt(
 		ctx,
 		tx,
 		input.CandidateUserID.String(),
@@ -515,24 +515,23 @@ func (s *SQLExamAttemptParticipationStore) firstAdmission(
 	}
 
 	outcome := examAttemptConnectOutcome{
-		AttemptID:          input.AttemptID.String(),
-		WorkspaceID:        input.WorkspaceID.String(),
-		ParticipationID:    input.ParticipationID.String(),
-		ConnectionID:       input.ConnectionID.String(),
-		ExamID:             guard.ExamID,
-		SittingID:          input.SittingID.String(),
-		CandidateID:        input.CandidateUserID.String(),
-		RevisionID:         guard.RevisionID,
-		SessionID:          input.SessionID.String(),
-		ClassID:            guard.ClassID,
-		StartedAt:          model.TimeUTC(guard.DatabaseNow),
-		LeaseExpiresAt:     model.TimeUTC(leaseExpires),
-		EntryCount:         len(starter),
-		Generation:         1,
-		FirstAdmission:     true,
-		ConnectionOpened:   true,
-		RevokedSessionIDs:  revokedSessionIDs,
-		RevokedTokenHashes: revokedTokenHashes,
+		AttemptID:         input.AttemptID.String(),
+		WorkspaceID:       input.WorkspaceID.String(),
+		ParticipationID:   input.ParticipationID.String(),
+		ConnectionID:      input.ConnectionID.String(),
+		ExamID:            guard.ExamID,
+		SittingID:         input.SittingID.String(),
+		CandidateID:       input.CandidateUserID.String(),
+		RevisionID:        guard.RevisionID,
+		SessionID:         input.SessionID.String(),
+		ClassID:           guard.ClassID,
+		StartedAt:         model.TimeUTC(guard.DatabaseNow),
+		LeaseExpiresAt:    model.TimeUTC(leaseExpires),
+		EntryCount:        len(starter),
+		Generation:        1,
+		FirstAdmission:    true,
+		ConnectionOpened:  true,
+		RevokedSessionIDs: revokedSessionIDs,
 
 		RevokedFencedAttempts: fenced,
 	}
@@ -690,34 +689,33 @@ func (s *SQLExamAttemptParticipationStore) reconnect(
 		return zero, err
 	}
 
-	var revokedSessionIDs, revokedTokenHashes []string
+	var revokedSessionIDs []string
 	var fenced []model.SessionFencedAttempt
 	if reactivating {
-		revokedSessionIDs, revokedTokenHashes, fenced, err = activateReadyExamAttempt(ctx, tx, input, guard, attemptID)
+		revokedSessionIDs, fenced, err = activateReadyExamAttempt(ctx, tx, input, guard, attemptID)
 		if err != nil {
 			return zero, err
 		}
 	}
 
 	outcome := examAttemptConnectOutcome{
-		AttemptID:          attemptID,
-		WorkspaceID:        workspaceID,
-		ParticipationID:    participation.ID,
-		ConnectionID:       connectionID,
-		ExamID:             guard.ExamID,
-		SittingID:          input.SittingID.String(),
-		CandidateID:        input.CandidateUserID.String(),
-		RevisionID:         admissionRevisionID,
-		SessionID:          input.SessionID.String(),
-		ClassID:            guard.ClassID,
-		StartedAt:          model.TimeUTC(attemptCreatedAt),
-		LeaseExpiresAt:     model.TimeUTC(participation.LeaseExpiresAt),
-		EntryCount:         workspaceEntryCount,
-		Generation:         participation.Generation,
-		FirstAdmission:     false,
-		ConnectionOpened:   connectionOpened,
-		RevokedSessionIDs:  revokedSessionIDs,
-		RevokedTokenHashes: revokedTokenHashes,
+		AttemptID:         attemptID,
+		WorkspaceID:       workspaceID,
+		ParticipationID:   participation.ID,
+		ConnectionID:      connectionID,
+		ExamID:            guard.ExamID,
+		SittingID:         input.SittingID.String(),
+		CandidateID:       input.CandidateUserID.String(),
+		RevisionID:        admissionRevisionID,
+		SessionID:         input.SessionID.String(),
+		ClassID:           guard.ClassID,
+		StartedAt:         model.TimeUTC(attemptCreatedAt),
+		LeaseExpiresAt:    model.TimeUTC(participation.LeaseExpiresAt),
+		EntryCount:        workspaceEntryCount,
+		Generation:        participation.Generation,
+		FirstAdmission:    false,
+		ConnectionOpened:  connectionOpened,
+		RevokedSessionIDs: revokedSessionIDs,
 
 		RevokedFencedAttempts: fenced,
 	}
@@ -872,14 +870,16 @@ func openReconnectConnection(
 }
 
 // activateReadyExamAttempt returns a ready attempt to active and revokes the
-// candidate's other interactive sessions.
+// candidate's other interactive sessions. Ready to active is this guarded
+// UPDATE alone: the attempt is never loaded, and its time may only move
+// forward.
 func activateReadyExamAttempt(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptConnect,
 	guard examAttemptAdmissionGuard,
 	attemptID string,
-) ([]string, []string, []model.SessionFencedAttempt, error) {
+) ([]string, []model.SessionFencedAttempt, error) {
 	// guard.DatabaseNow is read before this attempt is locked, so a re-allow
 	// committed while Connect waited may already carry a later instant.
 	result, updateErr := tx.Exec(ctx, `UPDATE exam_attempts
@@ -887,14 +887,14 @@ func activateReadyExamAttempt(
 		WHERE id = ?
 			AND state = 'ready'`, guard.DatabaseNow, attemptID)
 	if updateErr != nil {
-		return nil, nil, nil, fmt.Errorf("activate ready Exam Attempt: %w", updateErr)
+		return nil, nil, fmt.Errorf("activate ready Exam Attempt: %w", updateErr)
 	}
 
 	if affected, affectedErr := result.RowsAffected(); affectedErr != nil || affected != 1 {
 		if affectedErr != nil {
-			return nil, nil, nil, fmt.Errorf("inspect ready Exam Attempt activation: %w", affectedErr)
+			return nil, nil, fmt.Errorf("inspect ready Exam Attempt activation: %w", affectedErr)
 		}
-		return nil, nil, nil, store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
+		return nil, nil, store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
 	}
 
 	return revokeOtherInteractiveSessionsForAttempt(
@@ -911,7 +911,7 @@ func revokeOtherInteractiveSessionsForAttempt(
 	tx *sqlxTxWrapper,
 	userID, keepSessionID string,
 	at time.Time,
-) ([]string, []string, []model.SessionFencedAttempt, error) {
+) ([]string, []model.SessionFencedAttempt, error) {
 	at = model.TimeUTC(at)
 	sessionIDs := []string{}
 	if err := tx.Select(ctx, &sessionIDs, `SELECT id
@@ -925,22 +925,11 @@ func revokeOtherInteractiveSessionsForAttempt(
 			AND expires_at > ?
 		ORDER BY id
 		FOR UPDATE`, userID, keepSessionID, at, at); err != nil {
-		return nil, nil, nil, fmt.Errorf("lock other interactive Sessions for Exam Attempt: %w", err)
+		return nil, nil, fmt.Errorf("lock other interactive Sessions for Exam Attempt: %w", err)
 	}
 
 	if len(sessionIDs) == 0 {
-		return []string{}, []string{}, nil, nil
-	}
-
-	hashes := []string{}
-	if err := tx.Select(ctx, &hashes, `SELECT token_hash
-		FROM session_credentials
-		WHERE session_id = ANY(?) AND kind = ?
-			AND archived_at IS NULL
-			AND revoked_at IS NULL
-		ORDER BY id
-		FOR UPDATE`, pq.Array(sessionIDs), string(model.SessionCredentialAccess)); err != nil {
-		return nil, nil, nil, fmt.Errorf("lock other interactive Session credentials for Exam Attempt: %w", err)
+		return []string{}, nil, nil
 	}
 
 	// at is PostgreSQL time while sessions carry the creating node's clock; a
@@ -950,14 +939,14 @@ func revokeOtherInteractiveSessionsForAttempt(
 		WHERE session_id = ANY(?)
 			AND archived_at IS NULL
 			AND revoked_at IS NULL`, at, at, pq.Array(sessionIDs)); err != nil {
-		return nil, nil, nil, fmt.Errorf("revoke other interactive Session credentials for Exam Attempt: %w", err)
+		return nil, nil, fmt.Errorf("revoke other interactive Session credentials for Exam Attempt: %w", err)
 	}
 
 	_, fenced, err := revokeSessionsFencingAttempts(ctx, tx, model.SessionRevocationAttemptSessionLock, at,
 		"id = ANY(?) AND archived_at IS NULL", pq.Array(sessionIDs))
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 
-	return sessionIDs, hashes, fenced, nil
+	return sessionIDs, fenced, nil
 }

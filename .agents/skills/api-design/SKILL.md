@@ -33,8 +33,19 @@ every other endpoint is a good endpoint.
 - **Decoding:**
   - the body limit applies first;
   - the content type is exactly `application/json`;
-  - one value, with no unknown fields and nothing trailing;
-  - `route.Optional[T]` covers omitted, zero and null in PATCH.
+  - one value, with no unknown fields, duplicate members or anything
+    trailing;
+  - the request type is the shape (`httpapi/route/request_shape.go`): a
+    plain member is required and never null, and the decoder refuses it
+    naming the member, so the handler needs no check of its own;
+  - `omitempty` or a pointer makes a member optional; `route.Optional[T]`
+    tells omitted, zero and null apart (PATCH, or required but nullable);
+  - the OpenAPI agreement test derives request schemas from the same rule
+    (`route.RequestMembers`); an entry in `openAPIDTOExceptions` records only
+    a null rule or requirement the type cannot show;
+  - a closed Go type that lists its values with `EnumValues() []string` is
+    held to the schema's enum wherever a DTO carries it; give a new closed
+    set that method instead of a test of its own.
 - **Models are not DTOs.** Response structs are written for the wire, so a
   new sensitive model field can't leak. The one exception is a model-owned
   canonical document.

@@ -111,6 +111,73 @@ func (ws effectiveWindows) currentAt(at time.Time) bool {
 	return false
 }
 
+// lockedAuthority is the proof that a principal may act: their credential, role
+// grants and memberships. Every row behind it is locked until commit, so from
+// then on nothing but time can end it.
+//
+// Lock all of it first, in the order other transactions lock the same rows.
+// Then call requireNow once the last lock that can wait is held, and use its
+// instant for the change. A lock taken later, such as a profile's, can outlast
+// a session or a membership, and needs another requireNow after it.
+type lockedAuthority struct {
+	credentialExpiresAt time.Time
+	// windows has an entry for each grant and membership the action needs. One
+	// window of every entry must be current.
+	windows []effectiveWindows
+}
+
+// lockAuthority starts with the principal's credential, the first row of any
+// authority to be locked.
+func lockAuthority(ctx context.Context, tx *sqlxTxWrapper, principal model.Principal) (*lockedAuthority, error) {
+	expiresAt, err := lockPrincipalCredential(ctx, tx, principal)
+	if err != nil {
+		return nil, err
+	}
+	return &lockedAuthority{credentialExpiresAt: expiresAt}, nil
+}
+
+func (a *lockedAuthority) add(windows effectiveWindows) error {
+	if len(windows) == 0 {
+		return store.NewErrConflict("authorization", "authority", nil)
+	}
+	a.windows = append(a.windows, windows)
+	return nil
+}
+
+// lockAction adds the role grants that allow the principal an action. Windows
+// that ended by at are left out.
+func (a *lockedAuthority) lockAction(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	principal model.Principal,
+	action model.Action,
+	scopeType model.RoleScopeType,
+	scopeID string,
+	at time.Time,
+	delegate bool,
+) error {
+	grants, err := lockPrincipalActionAtScope(ctx, tx, principal, action, scopeType, scopeID, at, delegate)
+	if err != nil {
+		return err
+	}
+	return a.add(grants)
+}
+
+// requireNow refuses authority that has run out and returns the instant it was
+// judged at.
+func (a *lockedAuthority) requireNow(ctx context.Context, tx *sqlxTxWrapper) (time.Time, error) {
+	at, err := checkLockedPrincipalCredential(ctx, tx, a.credentialExpiresAt)
+	if err != nil {
+		return time.Time{}, err
+	}
+	for _, windows := range a.windows {
+		if !windows.currentAt(at) {
+			return time.Time{}, store.NewErrConflict("authorization", "authority", nil)
+		}
+	}
+	return at, nil
+}
+
 func lockRoleGrantWindows(ctx context.Context, tx *sqlxTxWrapper, query string, args ...any) (effectiveWindows, error) {
 	var windows effectiveWindows
 	if err := tx.Select(ctx, &windows, query, args...); err != nil {
@@ -768,28 +835,9 @@ const examManagementBindingSQL = `(binding.name = ? AND ? = ANY(binding.permissi
 			)
 		)`
 
-// Exam manager fragments. Each binds the actor user and reads exam_managers
-// without locking it, so the answer is as of the embedding statement, which
-// locks the exam or attempt row.
-
-// examManagerExistsSQL tests exam alias e.
-const examManagerExistsSQL = `EXISTS (
-			SELECT 1
-			FROM exam_managers m
-			WHERE m.exam_id = e.id
-				AND m.user_id = ?
-		)`
-
-// attemptExamManagerExistsSQL tests the exam of attempt a.
-const attemptExamManagerExistsSQL = `EXISTS (
-			SELECT 1
-			FROM exam_managers m
-			WHERE m.exam_id = a.exam_id
-				AND m.user_id = ?
-		)`
-
-// actorExamManagerExistsSQL is examManagerExistsSQL under the alias the
-// authoring projections use beside their other exam_managers subqueries.
+// actorExamManagerExistsSQL tests exam alias e for a projection. It reads
+// exam_managers without locking it, so the answer is as of the embedding
+// statement and never decides a change.
 const actorExamManagerExistsSQL = `EXISTS (
 			SELECT 1
 			FROM exam_managers actor_manager
@@ -798,9 +846,10 @@ const actorExamManagerExistsSQL = `EXISTS (
 		)`
 
 // lockExamManagerWithUnitMembership shares the exam manager and unit
-// membership rows so neither can be removed or ended before commit. It returns
-// sql.ErrNoRows when the relationship does not hold.
-func lockExamManagerWithUnitMembership(
+// membership rows so neither can be removed or ended before commit, and adds
+// the membership to the authority. Someone who is not a manager and a member is
+// refused.
+func (a *lockedAuthority) lockExamManagerWithUnitMembership(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	examID model.ExamID,
@@ -808,27 +857,143 @@ func lockExamManagerWithUnitMembership(
 	academicUnitID model.AcademicUnitID,
 	at time.Time,
 ) error {
-	var held bool
-	return tx.Get(
+	var memberships effectiveWindows
+	if err := tx.Select(
 		ctx,
-		&held,
-		`SELECT true
+		&memberships,
+		`SELECT u.start_at, u.end_at
 		FROM exam_managers m
 		JOIN academic_unit_members u ON u.user_id = m.user_id
 		WHERE m.exam_id = ?
 			AND m.user_id = ?
 			AND u.academic_unit_id = ?
 			AND u.archived_at IS NULL
-			AND u.start_at <= ?
 			AND (u.end_at IS NULL OR u.end_at > ?)
-		LIMIT 1
+		ORDER BY u.id
 		FOR SHARE OF m, u`,
 		examID.String(),
 		userID.String(),
 		academicUnitID.String(),
 		at,
-		at,
-	)
+	); err != nil {
+		return fmt.Errorf("lock exam manager and membership: %w", err)
+	}
+	return a.add(memberships)
+}
+
+// lockExamAction adds what lets someone take an action on an exam the
+// transaction has locked: the role grant and, for an action that belongs to the
+// exam's managers, that relationship with a membership of the exam's unit. An
+// override needs only the grant. An archived unit grants nothing, not even to
+// someone whose role covers the institution.
+//
+// It checks only the action the application chose and audited. Someone who lost
+// exam.manage but also holds the override is refused, and may submit again.
+//
+// The membership is locked before the role binding, as ending a membership
+// locks them. The academic unit hierarchy is read without its installation-wide
+// lock, which would make every edit in the institution wait for every other: a
+// hierarchy change that commits while this runs counts as coming after it.
+func (a *lockedAuthority) lockExamAction(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	actor store.ExamAuthority,
+	examID model.ExamID,
+	academicUnitID model.AcademicUnitID,
+) error {
+	if err := a.lockExamRelationship(ctx, tx, actor, examID, academicUnitID); err != nil {
+		return err
+	}
+	return a.lockExamGrant(ctx, tx, actor.Principal, actor.Action, academicUnitID)
+}
+
+// lockExamRelationship is the part of lockExamAction that belongs to the exam:
+// its manager and their membership of its unit, which must still be in use.
+func (a *lockedAuthority) lockExamRelationship(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	actor store.ExamAuthority,
+	examID model.ExamID,
+	academicUnitID model.AcademicUnitID,
+) error {
+	if !actor.NeedsManager() && !model.IsExamOverride(actor.Action) {
+		return store.NewErrInvalidInput("authorization", "action", nil)
+	}
+	at, err := requireActiveAcademicUnit(ctx, tx, academicUnitID)
+	if err != nil || !actor.NeedsManager() {
+		return err
+	}
+	return a.lockExamManagerWithUnitMembership(ctx, tx, examID, actor.UserID(), academicUnitID, at)
+}
+
+func (a *lockedAuthority) lockExamGrant(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	principal model.Principal,
+	action model.Action,
+	academicUnitID model.AcademicUnitID,
+) error {
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+	return a.lockAction(ctx, tx, principal, action, model.RoleScopeAcademicUnit, academicUnitID.String(), at, false)
+}
+
+// lockExamCreation adds what lets someone create an exam in an academic unit:
+// the role grant and, for a member's action, the membership.
+func (a *lockedAuthority) lockExamCreation(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	actor store.ExamCreationAuthority,
+	academicUnitID model.AcademicUnitID,
+) error {
+	if err := a.lockExamCreatorMembership(ctx, tx, actor, academicUnitID); err != nil {
+		return err
+	}
+	return a.lockExamGrant(ctx, tx, actor.Principal, actor.Action, academicUnitID)
+}
+
+// lockExamCreatorMembership is the part of lockExamCreation that belongs to the
+// unit, which must still be in use.
+func (a *lockedAuthority) lockExamCreatorMembership(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	actor store.ExamCreationAuthority,
+	academicUnitID model.AcademicUnitID,
+) error {
+	if !actor.IsValid() {
+		return store.NewErrInvalidInput("authorization", "action", nil)
+	}
+	at, err := requireActiveAcademicUnit(ctx, tx, academicUnitID)
+	if err != nil || !actor.NeedsMembership() {
+		return err
+	}
+	var memberships effectiveWindows
+	if err = tx.Select(ctx, &memberships, `SELECT start_at, end_at
+		FROM academic_unit_members
+		WHERE user_id = ?
+			AND academic_unit_id = ?
+			AND archived_at IS NULL
+			AND (end_at IS NULL OR end_at > ?)
+		ORDER BY id
+		FOR SHARE`, actor.Principal.UserID.String(), academicUnitID.String(), at); err != nil {
+		return fmt.Errorf("lock academic unit membership: %w", err)
+	}
+	return a.add(memberships)
+}
+
+// requireActiveAcademicUnit refuses authority over an archived unit, and returns
+// the time.
+func requireActiveAcademicUnit(ctx context.Context, tx *sqlxTxWrapper, id model.AcademicUnitID) (time.Time, error) {
+	var active bool
+	if err := tx.Get(ctx, &active, `SELECT archived_at IS NULL FROM academic_units WHERE id = ?`, id.String()); err != nil {
+		return time.Time{}, translateError("academic_unit", id.String(), err)
+	}
+	if !active {
+		return time.Time{}, store.NewErrConflict("authorization", "authority", nil)
+	}
+	return databaseWallTime(ctx, tx)
 }
 
 // lockExamManager shares the exam manager row so it cannot be removed before

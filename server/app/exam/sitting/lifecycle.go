@@ -75,9 +75,7 @@ func (s *Service) CancelExamSitting(
 		inv,
 		command.ExamID,
 		resource,
-		at,
 		model.ActionExamSittingManage,
-		model.ActionExamSittingManageOverride,
 	)
 	if err != nil {
 		return store.ExamSittingSnapshot{}, err
@@ -117,7 +115,7 @@ func (s *Service) CancelExamSitting(
 	}
 	auditID, err := s.auditor.Begin(ctx, access.Mutation{
 		Invocation: inv,
-		Action:     authorization.action,
+		Action:     authorization.authority.Action,
 		Resource:   resource,
 		ScopeType:  model.RoleScopeAcademicUnit,
 		ScopeID:    authorization.unitID.String(),
@@ -131,8 +129,7 @@ func (s *Service) CancelExamSitting(
 	result, err := s.sittings.Cancel(ctx, &store.ExamSittingCancellation{
 		ExamID:           command.ExamID,
 		SittingID:        command.SittingID,
-		ActorUserID:      inv.Principal().UserID,
-		ManagerOverride:  authorization.override,
+		Authority:        authorization.authority,
 		ExpectedRevision: command.ExpectedRevision,
 		PrivateReason:    command.PrivateReason,
 		AuditEventID:     auditID,
@@ -267,9 +264,7 @@ func (s *Service) ExtendExamSitting(
 		inv,
 		command.ExamID,
 		resource,
-		at,
 		model.ActionExamSittingManage,
-		model.ActionExamSittingManageOverride,
 	)
 	if err != nil {
 		return store.ExamSittingSnapshot{}, err
@@ -292,7 +287,7 @@ func (s *Service) ExtendExamSitting(
 	)
 	auditID, err := s.auditor.Begin(ctx, access.Mutation{
 		Invocation: inv,
-		Action:     authorization.action,
+		Action:     authorization.authority.Action,
 		Resource:   resource,
 		ScopeType:  model.RoleScopeAcademicUnit,
 		ScopeID:    authorization.unitID.String(),
@@ -306,8 +301,7 @@ func (s *Service) ExtendExamSitting(
 	result, err := s.sittings.Extend(ctx, &store.ExamSittingExtension{
 		ExamID:           command.ExamID,
 		SittingID:        command.SittingID,
-		ActorUserID:      inv.Principal().UserID,
-		ManagerOverride:  authorization.override,
+		Authority:        authorization.authority,
 		ExpectedRevision: command.ExpectedRevision,
 		ScheduledEndAt:   deadline,
 		DeadlineJob:      deadlineJob,
@@ -366,9 +360,7 @@ func (s *Service) runManagerTransition(
 		inv,
 		command.ExamID,
 		resource,
-		at,
 		model.ActionExamSittingManage,
-		model.ActionExamSittingManageOverride,
 	)
 	if err != nil {
 		return store.ExamSittingSnapshot{}, err
@@ -390,7 +382,7 @@ func (s *Service) runManagerTransition(
 	auditValue := managerLifecycleAuditValue(command.ExamID, command.SittingID, command.ExpectedRevision, transition)
 	auditID, err := s.auditor.Begin(ctx, access.Mutation{
 		Invocation: inv,
-		Action:     authorization.action,
+		Action:     authorization.authority.Action,
 		Resource:   resource,
 		ScopeType:  model.RoleScopeAcademicUnit,
 		ScopeID:    authorization.unitID.String(),
@@ -404,8 +396,7 @@ func (s *Service) runManagerTransition(
 	input := &store.ExamSittingManagerTransition{
 		ExamID:           command.ExamID,
 		SittingID:        command.SittingID,
-		ActorUserID:      inv.Principal().UserID,
-		ManagerOverride:  authorization.override,
+		Authority:        authorization.authority,
 		ExpectedRevision: command.ExpectedRevision,
 		PrivateReason:    command.PrivateReason,
 		ChangedAt:        at,

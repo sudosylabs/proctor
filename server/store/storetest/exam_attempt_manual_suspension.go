@@ -26,6 +26,7 @@ func TestExamAttemptManualSuspensionStore(t *testing.T, ss store.Store) {
 	t.Helper()
 	ctx := context.Background()
 	fixture := newExamAttemptFixture(t, ctx, ss)
+	supervising := supervisingCandidate(t, ctx, ss, fixture)
 	input := &store.ExamAttemptConnect{
 		SittingID: fixture.sitting.ID, CandidateUserID: fixture.candidate.ID,
 		SessionID: fixture.session.ID, DesktopRegistrationID: fixture.session.DesktopRegistrationID,
@@ -39,24 +40,26 @@ func TestExamAttemptManualSuspensionStore(t *testing.T, ss store.Store) {
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "kick-connect", "kick-connect"))
 	require.NoError(t, err)
 	privateReason := "candidate left the examination room"
-	kick := func(actor model.UserID, override bool, revision int64) *store.ExamAttemptManualSuspension {
+	manage := examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage)
+	kick := func(authority store.ExamAuthority, revision int64) *store.ExamAttemptManualSuspension {
 		return &store.ExamAttemptManualSuspension{ExamID: fixture.examID, SittingID: fixture.sitting.ID,
-			AttemptID: connected.Attempt.ID, SuspensionID: model.NewAttemptSuspensionID(), ActorUserID: actor,
-			ManagerOverride: override, ExpectedRevision: revision, PrivateReason: privateReason,
+			AttemptID: connected.Attempt.ID, SuspensionID: model.NewAttemptSuspensionID(),
+			Authority:        authority,
+			ExpectedRevision: revision, PrivateReason: privateReason,
 			AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 	}
 
-	self := kick(fixture.candidate.ID, true, connected.Attempt.Revision)
+	self := kick(supervising, connected.Attempt.Revision)
 	result, selfErr := ss.ExamAttemptSupervision().SuspendAttempt(ctx, self,
 		examCommand(fixture.candidate.ID, store.ExamAttemptSuspendOperation, "kick-self", "kick-self"))
 	require.Nil(t, result, "SuspendAttempt(self)")
 	require.True(t, store.IsNotFound(selfErr), "SuspendAttempt(self)")
-	stale := kick(fixture.manager.ID, false, connected.Attempt.Revision+1)
+	stale := kick(manage, connected.Attempt.Revision+1)
 	_, err = ss.ExamAttemptSupervision().SuspendAttempt(ctx, stale,
 		examCommand(fixture.manager.ID, store.ExamAttemptSuspendOperation, "kick-stale", "kick-stale"))
 	requireConflictConstraint(t, err, "exam_attempt_revision")
 
-	first := kick(fixture.manager.ID, false, connected.Attempt.Revision)
+	first := kick(manage, connected.Attempt.Revision)
 	command := examCommand(fixture.manager.ID, store.ExamAttemptSuspendOperation, "kick", "kick")
 	kicked, err := ss.ExamAttemptSupervision().SuspendAttempt(ctx, first, command)
 	require.NoError(t, err)
@@ -115,14 +118,14 @@ func TestExamAttemptManualSuspensionStore(t *testing.T, ss store.Store) {
 	require.Equal(t, model.OptionalTimeFrom(kicked.Suspension.StartedAt), suspendedActivity.SuspendedAt, "the candidate sees when they were stopped")
 	require.False(t, suspendedActivity.ReallowedAt.Valid, "nobody let the candidate back in yet")
 
-	again := kick(fixture.manager.ID, false, kicked.Attempt.Revision)
+	again := kick(manage, kicked.Attempt.Revision)
 	_, err = ss.ExamAttemptSupervision().SuspendAttempt(ctx, again,
 		examCommand(fixture.manager.ID, store.ExamAttemptSuspendOperation, "kick-again", "kick-again"))
 	requireConflictConstraint(t, err, "exam_attempt_state")
 
 	reallowed, err := ss.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{ExamID: fixture.examID,
 		SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID, SuspensionID: first.SuspensionID,
-		ActorUserID: fixture.manager.ID, ExpectedRevision: kicked.Attempt.Revision, PrivateReason: "candidate returned",
+		Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: kicked.Attempt.Revision, PrivateReason: "candidate returned",
 		AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()},
 		examCommand(fixture.manager.ID, store.ExamAttemptReallowOperation, "kick-reallow", "kick-reallow"))
 	require.NoError(t, err)
@@ -153,7 +156,7 @@ func TestExamAttemptManualSuspensionStore(t *testing.T, ss store.Store) {
 	require.True(t, replayed.ConnectionClosed)
 	requireSuccessfulAudit(t, ctx, ss, replay.AuditEventID)
 	var conflict *store.ErrConflict
-	_, err = ss.ExamAttemptSupervision().SuspendAttempt(ctx, kick(fixture.manager.ID, false, reallowed.Attempt.Revision),
+	_, err = ss.ExamAttemptSupervision().SuspendAttempt(ctx, kick(manage, reallowed.Attempt.Revision),
 		examCommand(fixture.manager.ID, store.ExamAttemptSuspendOperation, "kick-ready", "kick-ready"))
 	require.ErrorAs(t, err, &conflict, "SuspendAttempt(ready) error")
 	require.Equal(t, "exam_attempt_state", conflict.Constraint, "SuspendAttempt(ready) error")
@@ -215,7 +218,7 @@ func TestExamAttemptManualSuspensionBounds(t *testing.T, ss store.Store, probe E
 	kick := func(fixture examAttemptFixture, connected *store.ExamAttemptConnectResult, key string) error {
 		_, err := ss.ExamAttemptSupervision().SuspendAttempt(ctx, &store.ExamAttemptManualSuspension{ExamID: fixture.examID,
 			SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID, SuspensionID: model.NewAttemptSuspensionID(),
-			ActorUserID: fixture.manager.ID, ExpectedRevision: connected.Attempt.Revision,
+			Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: connected.Attempt.Revision,
 			PrivateReason: "candidate left the examination room",
 			AuditEventID:  saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()},
 			examCommand(fixture.manager.ID, store.ExamAttemptSuspendOperation, key, key))
@@ -323,7 +326,7 @@ func TestExamAttemptManagementLockAdmitsSittingRenewals(t *testing.T, ss store.S
 	prepareParticipationSecurityControl(t, ctx, ss, renewal)
 
 	err = hold(t, ctx, &store.ExamAttemptReallow{ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: kicked.AttemptID,
-		ActorUserID: fixture.manager.ID}, func(ctx context.Context) error {
+		Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage)}, func(ctx context.Context) error {
 		_, renewErr := ss.ExamAttemptParticipation().RenewParticipation(ctx, renewal)
 		return renewErr
 	})

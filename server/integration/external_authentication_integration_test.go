@@ -273,7 +273,7 @@ func TestCASExternalAuthenticationIntegration(t *testing.T) {
 	_, err = persistence.GetMaster().Exec(context.Background(), `
 		UPDATE access_policies
 		   SET invitation_admission_enabled=FALSE, invitation_local_credential_enabled=FALSE,
-		       revision=revision+1, updated_at=clock_timestamp()
+		       revision=revision+1, updated_at=GREATEST(updated_at, clock_timestamp())
 		 WHERE singleton=1`)
 	require.NoError(t, err)
 	disabledQuery := disabledServiceURL.Query()
@@ -297,7 +297,7 @@ func TestCASExternalAuthenticationIntegration(t *testing.T) {
 	_, err = persistence.GetMaster().Exec(context.Background(), `
 		UPDATE access_policies
 		   SET invitation_admission_enabled=TRUE, invitation_local_credential_enabled=TRUE,
-		       revision=revision+1, updated_at=clock_timestamp()
+		       revision=revision+1, updated_at=GREATEST(updated_at, clock_timestamp())
 		 WHERE singleton=1`)
 	require.NoError(t, err)
 	invitationBegin := performJSONRequest(t, helper.Handler(), http.MethodPost,

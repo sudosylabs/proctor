@@ -661,7 +661,7 @@ func persistParticipationExpiry(
 	priorRevision int64,
 	change participationExpiryChange,
 ) error {
-	if err := persistPolicySuspendedAttempt(ctx, tx, change.attempt, priorRevision); err != nil {
+	if err := persistSuspendedAttempt(ctx, tx, change.attempt, priorRevision); err != nil {
 		return err
 	}
 	return persistParticipationLoss(ctx, tx, change)

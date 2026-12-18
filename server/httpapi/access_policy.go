@@ -21,17 +21,17 @@ import (
 )
 
 type accessPolicySettingsRequest struct {
-	ExpectedRevision                 int64                                                  `json:"expected_revision"`
-	RevokeExistingSessions           route.Optional[bool]                                   `json:"revoke_existing_sessions"`
-	LocalLoginEnabled                route.Optional[bool]                                   `json:"local_login_enabled"`
-	PublicRegistrationEnabled        route.Optional[bool]                                   `json:"public_registration_enabled"`
-	InvitationAdmissionEnabled       route.Optional[bool]                                   `json:"invitation_admission_enabled"`
-	InvitationLocalCredentialEnabled route.Optional[bool]                                   `json:"invitation_local_credential_enabled"`
-	DesktopAuthorizationEnabled      route.Optional[bool]                                   `json:"desktop_authorization_enabled"`
-	ProviderAdmissions               route.Optional[map[string]model.ProviderAdmissionMode] `json:"provider_admissions"`
-	RoleHolderMFARequired            route.Optional[bool]                                   `json:"role_holder_mfa_required"`
-	SessionIdleMinutes               route.Optional[int]                                    `json:"session_idle_minutes"`
-	SessionAbsoluteMinutes           route.Optional[int]                                    `json:"session_absolute_minutes"`
+	ExpectedRevision                 int64                                  `json:"expected_revision"`
+	RevokeExistingSessions           bool                                   `json:"revoke_existing_sessions"`
+	LocalLoginEnabled                bool                                   `json:"local_login_enabled"`
+	PublicRegistrationEnabled        bool                                   `json:"public_registration_enabled"`
+	InvitationAdmissionEnabled       bool                                   `json:"invitation_admission_enabled"`
+	InvitationLocalCredentialEnabled bool                                   `json:"invitation_local_credential_enabled"`
+	DesktopAuthorizationEnabled      bool                                   `json:"desktop_authorization_enabled"`
+	ProviderAdmissions               map[string]model.ProviderAdmissionMode `json:"provider_admissions"`
+	RoleHolderMFARequired            bool                                   `json:"role_holder_mfa_required"`
+	SessionIdleMinutes               route.Optional[int]                    `json:"session_idle_minutes"`
+	SessionAbsoluteMinutes           route.Optional[int]                    `json:"session_absolute_minutes"`
 }
 
 type accessPolicyResponse struct {
@@ -270,54 +270,6 @@ func (h accessPolicyHandlers) replace(request route.Request) (route.Result, erro
 }
 
 func requiredAccessPolicySettings(body accessPolicySettingsRequest) (model.AccessPolicySettings, bool, error) {
-	requiredBoolean := func(field string, value route.Optional[bool]) (bool, error) {
-		candidate := value.ValuePointer()
-		if candidate == nil {
-			return false, apperror.New("request.invalid").WithField("field", field)
-		}
-
-		return *candidate, nil
-	}
-	revoke, err := requiredBoolean("revoke_existing_sessions", body.RevokeExistingSessions)
-	if err != nil {
-		return model.AccessPolicySettings{}, false, err
-	}
-
-	localLogin, err := requiredBoolean("local_login_enabled", body.LocalLoginEnabled)
-	if err != nil {
-		return model.AccessPolicySettings{}, false, err
-	}
-
-	publicRegistration, err := requiredBoolean("public_registration_enabled", body.PublicRegistrationEnabled)
-	if err != nil {
-		return model.AccessPolicySettings{}, false, err
-	}
-
-	invitationAdmission, err := requiredBoolean("invitation_admission_enabled", body.InvitationAdmissionEnabled)
-	if err != nil {
-		return model.AccessPolicySettings{}, false, err
-	}
-
-	invitationLocalCredential, err := requiredBoolean("invitation_local_credential_enabled", body.InvitationLocalCredentialEnabled)
-	if err != nil {
-		return model.AccessPolicySettings{}, false, err
-	}
-
-	desktopAuthorization, err := requiredBoolean("desktop_authorization_enabled", body.DesktopAuthorizationEnabled)
-	if err != nil {
-		return model.AccessPolicySettings{}, false, err
-	}
-
-	providerAdmissions := body.ProviderAdmissions.ValuePointer()
-	if providerAdmissions == nil {
-		return model.AccessPolicySettings{}, false, apperror.New("request.invalid").WithField("field", "provider_admissions")
-	}
-
-	roleHolderMFARequired, err := requiredBoolean("role_holder_mfa_required", body.RoleHolderMFARequired)
-	if err != nil {
-		return model.AccessPolicySettings{}, false, err
-	}
-
 	// A session length is required but may be null, which keeps the
 	// deployment default; a length below one minute is malformed.
 	requiredMinutes := func(field string, value route.Optional[int]) (int, error) {
@@ -346,16 +298,16 @@ func requiredAccessPolicySettings(body accessPolicySettingsRequest) (model.Acces
 	}
 
 	return model.AccessPolicySettings{
-		LocalLoginEnabled:                localLogin,
-		PublicRegistrationEnabled:        publicRegistration,
-		InvitationAdmissionEnabled:       invitationAdmission,
-		InvitationLocalCredentialEnabled: invitationLocalCredential,
-		DesktopAuthorizationEnabled:      desktopAuthorization,
-		ProviderAdmissions:               *providerAdmissions,
-		RoleHolderMFARequired:            roleHolderMFARequired,
+		LocalLoginEnabled:                body.LocalLoginEnabled,
+		PublicRegistrationEnabled:        body.PublicRegistrationEnabled,
+		InvitationAdmissionEnabled:       body.InvitationAdmissionEnabled,
+		InvitationLocalCredentialEnabled: body.InvitationLocalCredentialEnabled,
+		DesktopAuthorizationEnabled:      body.DesktopAuthorizationEnabled,
+		ProviderAdmissions:               body.ProviderAdmissions,
+		RoleHolderMFARequired:            body.RoleHolderMFARequired,
 		SessionIdleMinutes:               idleMinutes,
 		SessionAbsoluteMinutes:           absoluteMinutes,
-	}, revoke, nil
+	}, body.RevokeExistingSessions, nil
 }
 
 func (h accessPolicyHandlers) discover(request route.Request) (route.Result, error) {

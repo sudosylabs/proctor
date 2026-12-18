@@ -103,10 +103,16 @@ A normal handler should be easy to review in one read:
 5. Map the safe result into a response DTO.
 
 Apply the body limit before you decode. A JSON request must contain exactly
-one value. Proctor rejects unknown fields and trailing content. Use
-`Optional[T]` when the contract needs to tell apart a missing field, a zero
-value and an explicit null. Only a named extension object with its own limits
-may accept unknown keys.
+one value, in valid UTF-8. Proctor rejects unknown fields, duplicate fields
+and trailing content, and field names must match exactly, case included. The
+request type itself says which fields are required, the same way the OpenAPI
+document is derived from it: a field is required unless its tag has
+`omitempty` or its type is a pointer or `Optional[T]`, and only those types,
+interfaces and `json.RawMessage` accept null. `route.DecodeJSON` enforces this
+for every body, nested objects included, and names the offending field in the
+`request.invalid` problem. Use `Optional[T]` when the contract needs to tell
+apart a missing field, a zero value and an explicit null. Only a named
+extension object with its own limits may accept unknown keys.
 
 A domain model is never used as a request or response DTO. Adding a harmless
 field to a domain record must never quietly add a public field.

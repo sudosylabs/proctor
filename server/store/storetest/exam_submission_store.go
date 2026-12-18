@@ -406,7 +406,7 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 		first, err := ss.ExamCorrection().Apply(ctx, &store.ExamCorrectionApplication{
 			RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID, SittingID: fixture.sitting.ID,
 			CurrentRevisionID: fixture.revisionID, ExpectedSittingRevision: fixture.sitting.Revision,
-			ActorUserID: fixture.manager.ID, InstructionsMarkdown: &firstInstructions,
+			Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), InstructionsMarkdown: &firstInstructions,
 			AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser, model.CandidateCapabilitySubmission, model.CandidateCapabilityWorkspace}, CandidateSummary: "The first correction changes the instructions.", AcknowledgementRequired: true,
 			PrivateReason: "exercise ordered acknowledgement", AppliedAt: DatabaseNow(t, ss),
 			AuditEventID: firstAudit.ID, AuditAt: DatabaseNow(t, ss),
@@ -418,7 +418,7 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 		second, err := ss.ExamCorrection().Apply(ctx, &store.ExamCorrectionApplication{
 			RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID, SittingID: fixture.sitting.ID,
 			CurrentRevisionID: first.Revision.ID, ExpectedSittingRevision: first.Sitting.Sitting.Revision,
-			ActorUserID: fixture.manager.ID, InstructionsMarkdown: &secondInstructions,
+			Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), InstructionsMarkdown: &secondInstructions,
 			AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser, model.CandidateCapabilitySubmission, model.CandidateCapabilityWorkspace}, CandidateSummary: "The second correction changes the instructions again.", AcknowledgementRequired: true,
 			PrivateReason: "exercise ordered acknowledgement", AppliedAt: DatabaseNow(t, ss),
 			AuditEventID: secondAudit.ID, AuditAt: DatabaseNow(t, ss),
@@ -466,7 +466,7 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 		requireConflictConstraint(t, err, "exam_correction_acknowledgement_required")
 
 		paused, err := ss.ExamSitting().Pause(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
-			SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: second.Sitting.Sitting.Revision,
+			SittingID: fixture.sitting.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: second.Sitting.Sitting.Revision,
 			PrivateReason: "prove acknowledgement remains allowed while paused", ChangedAt: DatabaseNow(t, ss),
 			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
 			examCommand(fixture.manager.ID, "exam.sitting.pause", "correction-acknowledgement-pause", "correction-acknowledgement-pause"))
@@ -586,7 +586,7 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 				"correction-acknowledgement-paused-submission", "correction-acknowledgement-paused-submission"))
 		requireConflictConstraint(t, err, "exam_sitting_state")
 		resumed, err := ss.ExamSitting().Resume(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
-			SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: paused.Value.Sitting.Revision,
+			SittingID: fixture.sitting.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: paused.Value.Sitting.Revision,
 			PrivateReason: "finish correction acknowledgement conformance", ChangedAt: DatabaseNow(t, ss),
 			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
 			examCommand(fixture.manager.ID, "exam.sitting.resume", "correction-acknowledgement-resume", "correction-acknowledgement-resume"))
@@ -596,7 +596,7 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 		third, err := ss.ExamCorrection().Apply(ctx, &store.ExamCorrectionApplication{
 			RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID, SittingID: fixture.sitting.ID,
 			CurrentRevisionID: second.Revision.ID, ExpectedSittingRevision: resumed.Value.Sitting.Revision,
-			ActorUserID: fixture.manager.ID, InstructionsMarkdown: &thirdInstructions,
+			Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), InstructionsMarkdown: &thirdInstructions,
 			AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser, model.CandidateCapabilitySubmission, model.CandidateCapabilityWorkspace}, CandidateSummary: "A later correction changes the instructions without requiring acknowledgement.",
 			PrivateReason: "prove retained acknowledgement replay after a later correction", AppliedAt: DatabaseNow(t, ss),
 			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID,
@@ -648,13 +648,13 @@ func testManagerEndedExamSubmission(t *testing.T, ctx context.Context, ss store.
 	t.Helper()
 	t.Run("Manager end seals without an integrity judgment", func(t *testing.T) {
 		fixture := newExamAttemptFixture(t, ctx, ss)
+		supervising := supervisingCandidate(t, ctx, ss, fixture)
 		connected, _ := connectFocusLossFixture(t, ctx, ss, fixture, "manager-end-connect")
 		request := store.ExamSubmissionManagerEndRequest{ExamID: fixture.examID, SittingID: fixture.sitting.ID,
-			AttemptID: connected.Attempt.ID, ActorUserID: fixture.manager.ID,
+			AttemptID: connected.Attempt.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage),
 			ExpectedAttemptRevision: connected.Attempt.Revision, PrivateReason: "candidate requested an assisted early end"}
 		selfRequest := request
-		selfRequest.ActorUserID = fixture.candidate.ID
-		selfRequest.ManagerOverride = true
+		selfRequest.Authority = supervising
 		selfPreparation, selfErr := submissions.PrepareManagerEnd(ctx, selfRequest)
 		require.Nil(t, selfPreparation, "PrepareManagerEnd(self)")
 		require.True(t, store.IsNotFound(selfErr), "PrepareManagerEnd(self)")
@@ -793,7 +793,7 @@ func testAutomaticExamSubmissionSealing(t *testing.T, ctx context.Context, ss st
 		prepareParticipationSecurityControl(t, ctx, ss, renewal)
 		closeAt := DatabaseNow(t, ss)
 		closing, err := ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
-			SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: fixture.sitting.Revision,
+			SittingID: fixture.sitting.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: fixture.sitting.Revision,
 			FinalizeJob:   newExamSittingFinalizeJob(t, fixture.sitting.ID, fixture.sitting.Revision+1, closeAt),
 			PrivateReason: "finish every acknowledged Attempt", ChangedAt: closeAt,
 			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID,
@@ -1188,7 +1188,7 @@ func testExamSubmissionHistoricalIntegrityGap(t *testing.T, ctx context.Context,
 	require.Equal(t, model.ExamAttemptSuspended, crossed.Attempt.State)
 	reallowed, err := ss.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{ExamID: fixture.examID,
 		SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID, SuspensionID: crossed.Suspension.ID,
-		ActorUserID: fixture.manager.ID, ExpectedRevision: crossed.Attempt.Revision,
+		Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: crossed.Attempt.Revision,
 		PrivateReason: "verify Submission retains uncertainty across Participation generations",
 		AuditEventID:  saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.manager.ID, store.ExamAttemptReallowOperation, "submission-history-reallow", "submission-history-reallow"))
@@ -1271,7 +1271,7 @@ func testExamSubmissionAccessFences(t *testing.T, ctx context.Context, ss store.
 		fixture := newExamAttemptFixture(t, ctx, ss)
 		connected, focusAccess := connectFocusLossFixture(t, ctx, ss, fixture, "submission-paused-connect")
 		_, err := ss.ExamSitting().Pause(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
-			SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: fixture.sitting.Revision,
+			SittingID: fixture.sitting.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: fixture.sitting.Revision,
 			PrivateReason: "verify voluntary Submission rejects Paused Sitting", ChangedAt: DatabaseNow(t, ss),
 			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
 			examCommand(fixture.manager.ID, "exam.sitting.pause", "submission-pause", "submission-pause"))
@@ -1289,7 +1289,7 @@ func testExamSubmissionAccessFences(t *testing.T, ctx context.Context, ss store.
 		connected, focusAccess := connectFocusLossFixture(t, ctx, ss, fixture, "submission-closing-connect")
 		closeAt := DatabaseNow(t, ss)
 		_, err := ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
-			SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: fixture.sitting.Revision,
+			SittingID: fixture.sitting.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: fixture.sitting.Revision,
 			FinalizeJob:   newExamSittingFinalizeJob(t, fixture.sitting.ID, fixture.sitting.Revision+1, closeAt),
 			PrivateReason: "verify voluntary Submission rejects Closing Sitting", ChangedAt: closeAt,
 			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
@@ -1487,4 +1487,66 @@ func submissionAccess(access store.CandidateAttemptProof, currentRevisionID mode
 		ExpectedWorkspaceCursor:   workspaceCursor,
 		FinalFocusLossSequence:    finalFocusLossSequence,
 	}
+}
+
+func closeSittingEarly(t *testing.T, ss store.Store, f examAttemptFixture) {
+	t.Helper()
+	ctx := t.Context()
+	now := DatabaseNow(t, ss)
+	result, err := ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{
+		ExamID: f.examID, SittingID: f.sitting.ID, Authority: examAuthority(t, ctx, ss, f.examID, f.manager.ID, model.ActionExamSittingManage), ExpectedRevision: f.sitting.Revision,
+		FinalizeJob:   newExamSittingFinalizeJob(t, f.sitting.ID, f.sitting.Revision+1, now),
+		PrivateReason: "the exam ends early", ChangedAt: now,
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, f.manager.ID, f.examID, f.unitID).ID, AuditAt: DatabaseNow(t, ss),
+	}, examCommand(f.manager.ID, "exam.sitting.close", "close-early", "close-early"))
+	require.NoError(t, err)
+	require.True(t, result.Changed)
+}
+
+func newAutomaticSeal(t *testing.T, ss store.Store, target store.ExamSubmissionAutomaticSealTarget, candidate *model.User) *store.ExamSubmissionAutomaticSeal {
+	t.Helper()
+	ctx := t.Context()
+	audit := saveExamSittingSystemAudit(t, ctx, ss, target.SittingID, target.AcademicUnitID)
+	prep, err := ss.ExamSubmission().PrepareAutomaticSeal(ctx, target)
+	require.NoError(t, err)
+	input := &store.ExamSubmissionAutomaticSeal{
+		Target: target, SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), AuditEventID: audit.ID, AuditAt: prep.SealAt,
+	}
+	attachAutomaticSubmissionReceipt(t, candidate, input)
+	return input
+}
+
+// TestSealsDoNotWaitForTheExam verifies that attempts end while their exam is
+// being changed. Ending one locks the sitting. A change to a sitting locks the
+// exam and then the sitting, so a seal that also wanted the exam could leave
+// each waiting for the other.
+func TestSealsDoNotWaitForTheExam(t *testing.T, ss store.Store, whileExamLocked func(t *testing.T, examID model.ExamID, seal func() error)) {
+	ctx := context.Background()
+	t.Run("by the candidate", func(t *testing.T) {
+		fixture := newExamAttemptFixture(t, ctx, ss)
+		connected, proof := connectFocusLossFixture(t, ctx, ss, fixture, "seal-during-change")
+		access := submissionAccess(proof, fixture.sitting.ExamRevisionID, connected.Workspace.Cursor, 0)
+		target, err := ss.ExamSubmission().ResolveSealTarget(ctx, access)
+		require.NoError(t, err)
+		seal := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: access,
+			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: target.SealAt}
+		attachSubmissionReceipt(t, ctx, ss, fixture.candidate, seal)
+		whileExamLocked(t, fixture.examID, func() error {
+			_, err := ss.ExamSubmission().Seal(ctx, seal, examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "seal-during-change", "seal-during-change"))
+			return err
+		})
+	})
+	t.Run("when the sitting closes", func(t *testing.T) {
+		fixture := newExamAttemptFixture(t, ctx, ss)
+		connectFocusLossFixture(t, ctx, ss, fixture, "close-during-change")
+		closeSittingEarly(t, ss, fixture)
+		targets, err := ss.ExamSubmission().ListAutomaticSealTargets(ctx, store.ExamSubmissionAutomaticSealListOptions{SittingID: fixture.sitting.ID, Limit: 10})
+		require.NoError(t, err)
+		require.Len(t, targets, 1)
+		seal := newAutomaticSeal(t, ss, targets[0], fixture.candidate)
+		whileExamLocked(t, fixture.examID, func() error {
+			_, err := ss.ExamSubmission().SealForSittingClose(ctx, seal)
+			return err
+		})
+	})
 }

@@ -135,7 +135,10 @@ func (s SQLExternalLoginStateStore) SaveInvitationAdmission(
 			if err != nil {
 				return time.Time{}, err
 			}
-			if at.Before(invitation.CreatedAt) || !at.Before(invitation.ExpiresAt) ||
+			// Only the deadlines decide. The invitation was dated by the clock
+			// of the node that issued it, so one a moment ahead of the database
+			// must not read as not yet issued: it is committed and pending.
+			if !at.Before(invitation.ExpiresAt) ||
 				(invitation.IntendedEndAt.Valid && !at.Before(invitation.IntendedEndAt.Time)) {
 				return time.Time{}, store.NewErrNotFound("invitation", "claim")
 			}

@@ -38,6 +38,7 @@ type attemptStoreFake struct {
 	firstAdmission                  bool
 	connectionOpened                bool
 	connectClosed                   bool
+	revokedSessions                 []model.SessionID
 	participationEnded              bool
 	connectionSession               model.SessionID
 	closeChanged                    bool
@@ -143,7 +144,7 @@ func (f *attemptStoreFake) Connect(_ context.Context, input *store.ExamAttemptCo
 	return &store.ExamAttemptConnectResult{Security: security, Attempt: f.attempt, Workspace: f.workspace, Participation: f.participation,
 		Connection: f.connection, ClassID: f.f.sitting.ClassID, FirstAdmission: f.firstAdmission,
 		Configuration: configuration, RuntimeCapabilities: runtimeCapabilitiesFixture(f.f, f.f.sitting.ExamRevisionID), BrowserPolicy: disabledCandidateBrowserPolicyFixture(f.f.sitting.ExamRevisionID),
-		ConnectionOpened: f.connectionOpened, Replayed: f.replayed}, nil
+		ConnectionOpened: f.connectionOpened, Replayed: f.replayed, RevokedSessionIDs: f.revokedSessions}, nil
 }
 
 func (f *attemptStoreFake) RenewParticipation(_ context.Context, input *store.ExamAttemptParticipationRenewal) (*store.ExamAttemptParticipationRenewalResult, error) {

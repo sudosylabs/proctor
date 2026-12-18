@@ -158,7 +158,9 @@ func TestExternalIdentityStore(t *testing.T, ss store.Store) {
 		require.NoError(t, err)
 		require.Len(t, result.RevokedSessions, 1)
 		require.Equal(t, providerSession.ID, result.RevokedSessions[0].ID)
-		require.Len(t, result.RevokedTokenHashes, 2)
+		revokedAccess, _, err := ss.SessionCredential().GetSessionByTokenHash(ctx, providerCredentials[0].TokenHash, model.SessionCredentialAccess)
+		require.NoError(t, err)
+		require.True(t, revokedAccess.RevokedAt.Valid, "unlink left the provider session's access credential live")
 		retained, err := ss.Session().Get(ctx, passwordSession.ID)
 		require.NoError(t, err)
 		require.False(t, retained.RevokedAt.Valid)
@@ -504,7 +506,10 @@ func TestExternalIdentityAdmissionMode(t *testing.T, ss store.Store, mode model.
 		require.NoError(t, getErr)
 		period, getErr := ss.AcademicPeriod().Get(ctx, invitation.AcademicPeriodID)
 		require.NoError(t, getErr)
-		existingIssue := studentClassInvitationIssueFixture(t, ss, existingUser, class, period, model.NowUTC())
+		// A student class invitation is created at the instant it is issued
+		// with, and claiming it checks that instant against the Store's clock,
+		// so it is issued by that clock: the host's may run ahead of it.
+		existingIssue := studentClassInvitationIssueFixture(t, ss, existingUser, class, period, DatabaseNow(t, ss))
 		existingIssue.Invitation.TargetEmail = existingUser.Email
 		require.NoError(t, existingIssue.Invitation.Validate())
 		existingIssueResult, issueErr := ss.Invitation().IssueStudentClass(ctx, existingIssue, nil)

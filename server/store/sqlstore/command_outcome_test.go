@@ -58,3 +58,19 @@ func TestExamSittingOutcomeRoundTripsByJSONNames(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, sitting, decoded)
 }
+
+// Starter workspace outcomes recorded before the result stopped naming the
+// content a command retired carry reclaimable_object. They must still decode
+// until scheduled cleanup has removed them; new outcomes no longer write it.
+func TestStarterWorkspaceOutcomeReadsTheRetiredReclaimableMember(t *testing.T) {
+	t.Parallel()
+	earlier := `{"draft_revision":6,"reclaimable_object":"` + model.NewID() + `","changed":true}`
+	var outcome starterWorkspaceMutationOutcome
+	require.NoError(t, decodeOutcome([]byte(earlier), &outcome))
+	require.Equal(t, int64(6), outcome.result().DraftRevision)
+	require.True(t, outcome.result().Changed)
+
+	encoded, err := encodeOutcome(newStarterWorkspaceMutationOutcome(outcome.result()))
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), "reclaimable_object", "a new outcome names no retired content")
+}

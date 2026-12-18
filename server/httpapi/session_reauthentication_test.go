@@ -16,7 +16,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/httpapi/route/routetest"
 	"github.com/sudosylabs/proctor/server/model"
@@ -63,5 +62,6 @@ func TestPasswordReauthenticationHTTPRejectsIdentitySelectionAndProtectsResponse
 	require.Equal(t, password.ID, reauthentications[0].PasswordProof.ID, "the stored password verified")
 	require.Equal(t, password.Revision, reauthentications[0].PasswordProof.Revision)
 	require.Equal(t, []string{"authentication.reauthenticate:success"}, accountAuditOutcomes(fixture))
-	require.Equal(t, []realtimetest.Call{{Method: realtimetest.AuthenticationCacheInvalidated, UserID: principal.UserID}}, fixture.publisher.Calls())
+	// A password reauthentication leaves the Session's connections open.
+	require.Empty(t, fixture.publisher.Calls())
 }

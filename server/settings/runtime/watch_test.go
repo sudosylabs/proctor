@@ -115,13 +115,22 @@ func TestWatcherRechecksRevisionWhenItsDependencyChanges(t *testing.T) {
 	require.NoError(t, watcher.refresh(t.Context()))
 	require.False(t, watcher.configuration.GetPersisted().Metrics.Enabled)
 
+	// Metrics can take the address only once a restart moves the server off
+	// it, so they wait for that restart too, and nothing failed.
 	cfg.Server.ListenAddress = "127.0.0.1:8123"
 	save("Server", cfg)
 	require.NoError(t, watcher.refresh(t.Context()))
 	require.False(t, watcher.configuration.Get().Metrics.Enabled)
-	require.Equal(t, []string{"Server"}, watcher.node.RestartPending)
-	require.Equal(t, map[string]string{"Metrics": "settings.apply_failed"}, watcher.node.ApplyErrors)
+	require.Equal(t, []string{"Server", "Metrics"}, watcher.node.RestartPending)
+	require.Empty(t, watcher.node.ApplyErrors)
 	require.Equal(t, int64(1), watcher.node.AppliedRevisions["Metrics"])
+
+	// A live change of another category still applies on this node.
+	cfg.Log.Targets[0].Level = "debug"
+	save("Log", cfg)
+	require.NoError(t, watcher.refresh(t.Context()))
+	require.Equal(t, "debug", watcher.configuration.Get().Log.Targets[0].Level)
+	require.Empty(t, watcher.node.ApplyErrors)
 
 	// Once the restart frees the old server listener, both revisions work together.
 	fresh, err := Load(t.Context(), watcher.persistence, watcher.sealer)

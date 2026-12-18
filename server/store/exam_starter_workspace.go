@@ -27,15 +27,8 @@ type ExamStarterWorkspaceReservation struct {
 }
 
 // ExamStarterWorkspaceMutation is the input of every hierarchy mutation.
-// ChangedAt keeps UTC microsecond precision from reservation to finalization.
 type ExamStarterWorkspaceMutation struct {
-	ExamID                 model.ExamID
-	ActorUserID            model.UserID
-	ManagerOverride        bool
-	ExpectedDraftRevision  int64
-	ChangedAt              time.Time
-	AuditEventID           model.AuditEventID
-	AuditAt                time.Time
+	ExamDraftContentChange
 	EntryID                model.StarterWorkspaceEntryID
 	Recursive              bool
 	Path                   string
@@ -50,32 +43,44 @@ type ExamStarterWorkspaceMutation struct {
 	FromRevisionID model.ExamRevisionID
 }
 
+// ExamStarterWorkspaceMutationResult is the entry as the command left it.
+// Changed is false when the workspace already was as submitted, and then the
+// draft has not moved. Content the command stopped using is marked
+// reclaimable inside the command; the result does not name it.
 type ExamStarterWorkspaceMutationResult struct {
-	Entry             *model.StarterWorkspaceEntry
-	Object            *model.StarterWorkspaceObject
-	DraftRevision     int64
-	ReclaimableObject model.StarterWorkspaceObjectID
-	Replayed          bool
+	Entry         *model.StarterWorkspaceEntry
+	Object        *model.StarterWorkspaceObject
+	DraftRevision int64
+	Changed       bool
+	Replayed      bool
 }
 
 // ExamStarterWorkspaceStore persists a draft's starter workspace tree.
 // ReserveObject creates only invisible, expiring state and checks neither
-// authorization nor the draft. Mutations lock and recheck the active exam,
-// the manager relationship (unless overridden) and the draft revision, and
-// commit the change, revision, audit and outcome atomically; a file write also
-// consumes one unexpired staged object. A replaced object becomes reclaimable
-// only after the safety window, and a replay changes no cleanup state.
+// authorization nor the draft. Mutations lock and recheck the active exam, the
+// caller's authority and the draft revision, and commit the change, revision,
+// audit and outcome atomically; a file write also consumes one unexpired
+// staged object. A replaced object becomes reclaimable only after the safety
+// window, and a replay changes no cleanup state.
+//
 // RemoveEntry rejects a non-empty directory unless Recursive is set; a
 // recursive removal archives the whole subtree and advances the revision once.
 // MoveEntries applies its moves in order under MoveEntry's rules and advances
 // the revision once; a refused move refuses them all and is reported as
-// ErrExamStarterWorkspaceMove. RestoreFile points an active file back at the object a published revision
-// froze for it, so that object is current again and the replaced one becomes
-// reclaimable; it refuses an entry the revision lacks or holds as a
-// directory. Retained outcomes and published or admitted content keep objects from
-// cleanup.
+// ErrExamStarterWorkspaceMove. RestoreFile points an active file back at the
+// object a published revision froze for it, so that object is current again and
+// the replaced one becomes reclaimable; it refuses an entry the revision lacks
+// or holds as a directory. Retained outcomes and published or admitted content
+// keep objects from cleanup.
+//
+// Committed reports whether an outcome is recorded under a command's key, so
+// that a file upload can answer a retry before it reserves or stages anything.
+// Replay returns that outcome under the same lock and audit as the command
+// itself, and refuses with a conflict when none is recorded.
 type ExamStarterWorkspaceStore interface {
 	List(context.Context, model.ExamID) ([]ExamStarterWorkspaceItem, error)
+	Committed(context.Context, *CommandIdempotency) (bool, error)
+	Replay(context.Context, ExamDraftContentChange, *CommandIdempotency) (*ExamStarterWorkspaceMutationResult, error)
 	GetFile(context.Context, model.ExamID, model.StarterWorkspaceEntryID) (*ExamStarterWorkspaceItem, error)
 	ReserveObject(context.Context, *ExamStarterWorkspaceReservation) (*model.StarterWorkspaceObject, error)
 	CreateDirectory(context.Context, *ExamStarterWorkspaceMutation, *CommandIdempotency) (*ExamStarterWorkspaceMutationResult, error)
@@ -103,18 +108,15 @@ type StarterWorkspaceMove struct {
 
 // ExamStarterWorkspaceMoves is the input to ExamStarterWorkspaceStore.MoveEntries.
 type ExamStarterWorkspaceMoves struct {
-	ExamID                model.ExamID
-	ActorUserID           model.UserID
-	ManagerOverride       bool
-	ExpectedDraftRevision int64
-	Moves                 []StarterWorkspaceMove
-	ChangedAt             time.Time
-	AuditEventID          model.AuditEventID
-	AuditAt               time.Time
+	ExamDraftContentChange
+	Moves []StarterWorkspaceMove
 }
 
+// ExamStarterWorkspaceMovesResult has Changed false when every entry already
+// was where the moves put it.
 type ExamStarterWorkspaceMovesResult struct {
 	DraftRevision int64
+	Changed       bool
 	Replayed      bool
 }
 

@@ -87,8 +87,7 @@ func (o *owner) ensureSeeded(ctx context.Context, host HostReport, grant GrantRe
 		return machine, err
 	}
 	if err = o.deps.Hosts.PutSeed(ctx, host, o.seed.files, o.openSeedFile); err != nil {
-		o.report(fmt.Errorf("put the execution seed: %w", err))
-		return nil, err
+		return nil, fmt.Errorf("put the execution seed: %w", err)
 	}
 	return o.deps.Hosts.Ensure(ctx, grant, spec)
 }

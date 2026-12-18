@@ -531,8 +531,6 @@ codes:
   - code: exam.delivery.upload_expired
     description: "The delivery upload expired before it was committed."
     extension: delivery
-  - code: exam.draft.no_changes
-    description: "The Draft update would not change the Draft."
   - code: exam.draft.revision_conflict
     description: "The supplied Draft revision is stale."
   - code: exam.execution.disabled
@@ -601,8 +599,6 @@ codes:
     description: "An Exam Resource field is invalid; `fields` names the rejected input when known."
   - code: exam.resource.limit
     description: "The Exam reached its Resource limit."
-  - code: exam.resource.no_changes
-    description: "The Resource update would not change the Resource."
   - code: exam.resource.not_found
     description: "The Exam Resource does not exist or is not visible to the caller."
   - code: exam.resource.not_in_revision
@@ -681,8 +677,6 @@ codes:
     description: "An extension must move the Sitting end later."
   - code: exam.sitting.invalid
     description: "An Exam Sitting field is invalid; `fields` names the rejected input when known."
-  - code: exam.sitting.no_changes
-    description: "The Sitting change would not change the Sitting."
   - code: exam.sitting.not_found
     description: "The Exam Sitting does not exist or is not visible to the caller."
   - code: exam.sitting.revision_conflict
@@ -709,8 +703,6 @@ codes:
     description: "A Starter Workspace field or path is invalid."
   - code: exam.starter_workspace.move_conflict
     description: "The Starter Workspace entry cannot move to that path."
-  - code: exam.starter_workspace.no_changes
-    description: "The Starter Workspace change would not change the Draft."
   - code: exam.starter_workspace.not_found
     description: "The Starter Workspace entry does not exist or is not visible to the caller."
   - code: exam.starter_workspace.not_in_revision
@@ -885,6 +877,8 @@ codes:
     description: "The supplied Retention Policy revision is stale; `fields.current_revision` carries the current revision."
   - code: retention_policy.unavailable
     description: "The Institution Retention Policy could not be read or saved; retry later."
+  - code: role.bound
+    description: "The Role is held through a current or future Role Binding; end those bindings before removing it."
   - code: role.built_in.protected
     description: "Built-in Roles cannot be changed or removed."
   - code: role.conflict

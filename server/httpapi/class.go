@@ -60,7 +60,7 @@ type createClassRequest struct {
 	AcademicPeriodID string `json:"academic_period_id"`
 	Name             string `json:"name"`
 	DisplayName      string `json:"display_name"`
-	Description      string `json:"description"`
+	Description      string `json:"description,omitempty"`
 }
 type updateClassRequest struct {
 	ExpectedRevision route.Optional[int64]  `json:"expected_revision"`

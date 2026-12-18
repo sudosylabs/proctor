@@ -40,7 +40,7 @@ func TestExamDraftCheckHTTPListsEveryProblemWithAMessage(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.Code, "body = %s", response.Body.String())
 	require.Len(t, f.revisions.checks, 1, "the check never reached the Exam Revision Store")
 	require.Equal(t, f.examID, f.revisions.checks[0].ExamID)
-	require.Equal(t, principal.UserID, f.revisions.checks[0].ActorUserID)
+	require.Equal(t, principal.UserID, f.revisions.checks[0].Authority.UserID())
 	var got examDraftCheckResponse
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &got))
 	require.False(t, got.Publishable)

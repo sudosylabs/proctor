@@ -10,7 +10,6 @@ package storetest
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/sudosylabs/proctor/server/model"
@@ -27,16 +26,15 @@ func testAssistantDraftPolicy(t *testing.T, ctx context.Context, ss store.Store,
 	policy.ProfileID = profile.ID
 	policy.Level = model.AssistantLevelTutor
 	policy.Budgets = profile.Budgets
-	update := func(revision int64, p model.AssistantPolicy, key string) (*store.ExamAuthoringCommandResult, error) {
-		audit := saveExamSittingAudit(t, ctx, ss, actor, created.Value.Exam.ID, unit.ID)
-		return ss.ExamAuthoring().UpdateDraftAssistant(ctx, &store.ExamDraftAssistantUpdate{
-			ExamID: created.Value.Exam.ID, ActorUserID: actor, ExpectedRevision: revision, Assistant: p, UpdatedAt: at.Add(time.Second), AuditEventID: audit.ID, AuditAt: audit.CreatedAt,
-		}, examCommand(actor, "exam.draft.assistant.configure", key, key))
+	update := func(revision int64, p model.AssistantPolicy, key string) (*store.ExamDraftEditReceipt, error) {
+		return editExamDraft(t, ctx, ss, created.Value.Exam.ID, actor, revision, p, key)
 	}
 	updated, err := update(1, policy, "assistant-policy")
 	require.NoError(t, err)
-	require.Equal(t, int64(2), updated.Value.Draft.Revision)
-	require.True(t, policy.Equal(updated.Value.Draft.Policy.Assistant))
+	require.Equal(t, int64(2), updated.Revision)
+	current, err := ss.ExamAuthoring().Get(ctx, created.Value.Exam.ID, actor)
+	require.NoError(t, err)
+	require.True(t, policy.Equal(current.Draft.Policy.Assistant))
 	replayed, err := update(1, policy, "assistant-policy")
 	require.NoError(t, err)
 	require.True(t, replayed.Replayed)
@@ -47,9 +45,9 @@ func testAssistantDraftPolicy(t *testing.T, ctx context.Context, ss store.Store,
 	_, err = update(2, over, "over-ceiling")
 	requireConflictConstraint(t, err, "assistant_profile_unusable")
 	publish := func(enabled bool, providers []string, key string) (*store.ExamRevisionPublicationResult, error) {
-		input := examRevisionPublication(t, ctx, ss, created.Value.Exam.ID, actor, unit.ID, 2, at.Add(2*time.Second))
-		input.AssistantEnabled = enabled
-		input.AssistantProviders = providers
+		input := examRevisionPublication(t, ctx, ss, created.Value.Exam.ID, actor, unit.ID, 2)
+		input.Installation.AssistantEnabled = enabled
+		input.Installation.AssistantProviders = providers
 		return ss.ExamRevision().Publish(ctx, input, examCommand(actor, "exam.revision.publish", key, key))
 	}
 	_, err = publish(false, []string{profile.Provider}, "assistant-disabled")

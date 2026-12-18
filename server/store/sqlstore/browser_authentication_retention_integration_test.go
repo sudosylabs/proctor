@@ -659,7 +659,6 @@ func TestDesktopAuthorizationCreatesAndRevokesBoundDesktopRegistration(t *testin
 	require.True(t, revoked.Registration.RevokedAt.Valid)
 	require.Len(t, revoked.Sessions, 1)
 	require.Equal(t, model.SessionRevocationDesktopRegistration, revoked.Sessions[0].RevocationReason)
-	require.Len(t, revoked.TokenHashes, 2)
 	for _, credential := range []struct {
 		token string
 		kind  model.SessionCredentialKind

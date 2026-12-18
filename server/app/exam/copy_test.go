@@ -127,6 +127,55 @@ func TestCopyExamRetainedOutcomeSkipsReservationAndWrites(t *testing.T) {
 	require.Len(t, copier.publisher.(*realtimetest.Publisher).Calls(), 1)
 }
 
+// A repeated copy answers with the exam as it is now, which may hold what
+// others added since. Showing it takes what viewing the exam takes, however
+// the caller came to repeat the copy.
+func TestCopyExamReplayShowsTheExamOnlyToWhoeverMayViewIt(t *testing.T) {
+	t.Parallel()
+	for name, test := range repeatedCreationViewCases() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newAuthoringFixture(t, test.actions...)
+			f.persistence.actorIsManager = true
+			f.memberships.items = []*model.AcademicUnitMember{{AcademicUnitID: f.unitID}}
+			copier, _ := newCopier(t, f)
+			command := CopyCommand{SourceExamID: f.examID, Title: "Copy", AcademicUnitID: f.unitID, IdempotencyKey: "repeated"}
+			first, err := copier.CopyExam(t.Context(), f.inv, command)
+			require.NoError(t, err)
+
+			f.persistence.actorIsManager = test.stillManages
+			replayed, err := copier.CopyExam(t.Context(), f.inv, command)
+			if test.refused {
+				require.True(t, apperror.Is(err, "resource.not_found"), "error = %v", err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, first.Exam.ID, replayed.Exam.ID)
+		})
+	}
+}
+
+type repeatedCreationViewCase struct {
+	actions      []model.Action
+	stillManages bool
+	refused      bool
+}
+
+// repeatedCreationViewCases pair creating with each way of being allowed, or
+// not, to view the result. Each case's actions allow the creation itself, and
+// a copy's source to whoever no longer manages it (the copy fixture's source
+// and copy are one exam).
+func repeatedCreationViewCases() map[string]repeatedCreationViewCase {
+	create := []model.Action{model.ActionExamManage, model.ActionExamManageOverride, model.ActionExamCreate, model.ActionExamCreateOverride}
+	with := func(more ...model.Action) []model.Action { return append(append([]model.Action{}, create...), more...) }
+	return map[string]repeatedCreationViewCase{
+		"a manager who may view":                  {actions: with(model.ActionExamView), stillManages: true},
+		"a manager whose roles no longer view":    {actions: with(), stillManages: true, refused: true},
+		"a former manager without the override":   {actions: with(model.ActionExamView), refused: true},
+		"a former manager with the view override": {actions: with(model.ActionExamViewOverride)},
+	}
+}
+
 func TestCopyExamRefusesMixedSourceDraftContent(t *testing.T) {
 	t.Parallel()
 	f := newAuthoringFixture(t)
@@ -265,18 +314,18 @@ func (f *authoringStoreFake) ReserveCopy(_ context.Context, input *store.ExamCop
 	return f.err
 }
 
-func (f *authoringStoreFake) FindCopy(_ context.Context, _ *store.CommandIdempotency) (*store.ExamAuthoringSnapshot, error) {
+func (f *authoringStoreFake) FindCopy(_ context.Context, _ *store.CommandIdempotency) (model.ExamID, error) {
 	if f.copyOutcome == nil {
-		return nil, store.NewErrNotFound("command_outcome", "idempotency_key")
+		return "", store.NewErrNotFound("command_outcome", "idempotency_key")
 	}
+	return f.copyOutcome.Exam.ID, nil
+}
+
+func (f *authoringStoreFake) ReplayCopy(context.Context, *store.CommandIdempotency, store.ExamCopyReplay) (*store.ExamAuthoringSnapshot, error) {
 	return f.copyOutcome, nil
 }
 
-func (f *authoringStoreFake) ReplayCopy(ctx context.Context, command *store.CommandIdempotency, _ store.ExamCopyReplay) (*store.ExamAuthoringSnapshot, error) {
-	return f.FindCopy(ctx, command)
-}
-
-func (f *authoringStoreFake) CommitCopy(_ context.Context, input *store.ExamCopyCommit, _ *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
+func (f *authoringStoreFake) CommitCopy(_ context.Context, input *store.ExamCopyCommit, _ *store.CommandIdempotency) (*store.ExamCreationResult, error) {
 	f.copyCommit = input
 	if f.err != nil {
 		return nil, f.err
@@ -284,5 +333,5 @@ func (f *authoringStoreFake) CommitCopy(_ context.Context, input *store.ExamCopy
 	snapshot := &store.ExamAuthoringSnapshot{Exam: f.copyReservation.Exam, Draft: f.copyReservation.Draft,
 		OwnerUserID: f.copyReservation.Exam.OwnerUserID, ManagerCount: 1, ActorIsManager: true}
 	f.copyOutcome = snapshot
-	return &store.ExamAuthoringCommandResult{Value: snapshot, Replayed: f.copyReplayed}, nil
+	return &store.ExamCreationResult{Value: snapshot, Replayed: f.copyReplayed}, nil
 }

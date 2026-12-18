@@ -260,10 +260,6 @@ func TestExamAttemptSuspendAndReallowAreRevisionFencedStateChanges(t *testing.T)
 	require.NoError(t, err, "Reallow() Attempt=%#v error", attempt)
 	require.Equal(t, ExamAttemptReady, attempt.State, "Reallow() Attempt=%#v error", attempt)
 	require.Equal(t, int64(3), attempt.Revision, "Reallow() Attempt=%#v error", attempt)
-	err = attempt.Activate(at.Add(3 * time.Second))
-	require.NoError(t, err, "Activate() Attempt=%#v error", attempt)
-	require.Equal(t, ExamAttemptActive, attempt.State, "Activate() Attempt=%#v error", attempt)
-	require.Equal(t, int64(4), attempt.Revision, "Activate() Attempt=%#v error", attempt)
 }
 
 func TestAttemptWorkspaceBootstrapUsesAttemptOwnedMetadataOverPinnedStarterBytes(t *testing.T) {

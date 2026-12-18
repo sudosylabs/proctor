@@ -42,16 +42,8 @@ type localSubject struct {
 	userID   model.UserID
 }
 
-// authenticateLocal only proves the identity; the caller decides which
-// credential or session consumes the proof.
-func (s *Service) authenticateLocal(
-	ctx context.Context,
-	command LoginCommand,
-) (*localProof, error) {
-	proof, _, err := s.proveLocal(ctx, command)
-	return proof, err
-}
-
+// proveLocal only proves the identity; the caller decides which credential or
+// session consumes the proof, and audits a failure past the rate limit.
 func (s *Service) proveLocal(
 	ctx context.Context,
 	command LoginCommand,
@@ -155,7 +147,7 @@ func (s *Service) proveLocalSubject(
 
 	now := s.now()
 	authenticationStrength, mfaCompletedAt, err := s.verifyLoginMFA(
-		ctx, account.ID.String(), command.MFACode, now,
+		ctx, account.ID.String(), command.MFACode, command.Source, now,
 	)
 	if err != nil {
 		return nil, err

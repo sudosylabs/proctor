@@ -21,8 +21,9 @@ func testAttemptEnvironment() *AttemptEnvironment {
 		AttemptID: NewExamAttemptID(), SittingID: NewExamSittingID(), ProfileID: NewEnvironmentProfileID(),
 		Image: "python-3.12", Resources: EnvironmentResources{CPUMillis: 1000, MemoryBytes: 1 << 30, DiskBytes: 2 << 30},
 		Network: EnvironmentNetworkNone, IdleWindow: 10 * time.Minute, Terminals: 2,
-		Desired: AttemptEnvironmentDesiredRunning, State: AttemptEnvironmentPending, Generation: 1,
-		Revision: 1, CreatedAt: at, UpdatedAt: at,
+		Desired: AttemptEnvironmentDesiredRunning, Generation: 1,
+		AttemptEnvironmentProgress: AttemptEnvironmentProgress{State: AttemptEnvironmentPending},
+		Revision:                   1, CreatedAt: at, UpdatedAt: at,
 	}
 }
 

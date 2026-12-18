@@ -107,8 +107,7 @@ for every server suite that needs real dependencies.
 
 **What it's for.** The default server uses Redis for the application cache
 that the whole Installation shares, for authentication counters, and for
-short-lived coordination between nodes. The in-process Store cache on each
-node is separate: a size-limited LRU.
+short-lived coordination between nodes.
 
 **Checking it.** Compose uses `redis-cli ping`:
 

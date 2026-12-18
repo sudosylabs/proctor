@@ -206,7 +206,7 @@ func prepareExamSittingManagerTransition(input *store.ExamSittingManagerTransiti
 	if input == nil ||
 		!input.ExamID.IsValid() ||
 		!input.SittingID.IsValid() ||
-		!input.ActorUserID.IsValid() ||
+		!input.Authority.IsFor(model.ActionExamSittingManage) ||
 		input.ExpectedRevision < 1 ||
 		input.ChangedAt.IsZero() ||
 		!input.AuditEventID.IsValid() ||
@@ -246,68 +246,15 @@ func (s SQLExamSittingStore) runManagerLifecycleMutation(
 		command:      command,
 		auditEventID: input.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (*model.ExamSitting, error) {
-			if err := lockExamSittingLifecycle(ctx, tx); err != nil {
-				return nil, err
-			}
-			if err := guardExamSittingManagerExam(ctx, tx, input.ExamID, input.ActorUserID, input.ManagerOverride, allowArchived); err != nil {
-				return nil, err
-			}
-
-			current, err := lockExamSitting(ctx, tx, input.ExamID, input.SittingID)
-			if err != nil {
-				return nil, err
-			}
-			if current.Revision != input.ExpectedRevision {
-				return nil, store.NewErrConflict("exam_sitting", "exam_sitting_revision", nil)
-			}
-			if !examSittingManagerTransitionAllowed(current.State, transition) {
-				return nil, store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
-			}
-
-			decisionAt, err := databaseWallTime(ctx, tx)
-			if err != nil {
-				return nil, err
-			}
-
-			decisionAt = model.TimeUTC(decisionAt)
-			if !decisionAt.Before(current.ScheduledEndAt) {
-				return nil, store.NewErrConflict("exam_sitting", "exam_sitting_deadline_reached", nil)
-			}
-			previousState := current.State
-			if err = apply(current, decisionAt); err != nil {
-				return nil, store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
-			}
-			if err = persistExamSittingLifecycle(ctx, tx, current, previousState, input.ExpectedRevision); err != nil {
-				return nil, err
-			}
-
-			if input.FinalizeJob != nil {
-				finalize := *input.FinalizeJob
-				finalize.AvailableAt = current.ClosingAt.Time.Add(input.FinalizeDelay)
-				if err = insertExamSittingLifecycleJob(ctx, tx, &finalize); err != nil {
-					return nil, err
-				}
-			}
-
-			if err = insertExamSittingPrivateAction(
-				ctx,
-				tx,
-				current,
-				input.ActorUserID,
-				string(transition),
-				input.PrivateReason,
-				input.AuditEventID,
-			); err != nil {
-				return nil, err
-			}
-
-			if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
-				examSittingLifecycleAudit(current, transition, true, false, ""),
-			); err != nil {
-				return nil, err
-			}
-
-			return current, nil
+			return changeExamSittings(ctx, tx, input.ExamID, input.Authority, nil,
+				func(exam *lockedExam, _ int64) (*model.ExamSitting, error) {
+					if !allowArchived {
+						if err := exam.requireActive(); err != nil {
+							return nil, err
+						}
+					}
+					return applyExamSittingManagerTransition(ctx, tx, input, transition, apply)
+				})
 		},
 		encode: encodeExamSittingOutcome,
 		decode: decodeExamSittingOutcome,
@@ -332,6 +279,70 @@ func (s SQLExamSittingStore) runManagerLifecycleMutation(
 		Changed:    true,
 		Replayed:   result.Replayed,
 	}, nil
+}
+
+func applyExamSittingManagerTransition(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	input *store.ExamSittingManagerTransition,
+	transition store.ExamSittingLifecycleTransitionCode,
+	apply func(*model.ExamSitting, time.Time) error,
+) (*model.ExamSitting, error) {
+	current, err := lockExamSitting(ctx, tx, input.ExamID, input.SittingID)
+	if err != nil {
+		return nil, err
+	}
+	if current.Revision != input.ExpectedRevision {
+		return nil, store.NewErrConflict("exam_sitting", "exam_sitting_revision", nil)
+	}
+	if !examSittingManagerTransitionAllowed(current.State, transition) {
+		return nil, store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
+	}
+
+	decisionAt, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+
+	decisionAt = model.TimeUTC(decisionAt)
+	if !decisionAt.Before(current.ScheduledEndAt) {
+		return nil, store.NewErrConflict("exam_sitting", "exam_sitting_deadline_reached", nil)
+	}
+	previousState := current.State
+	if err = apply(current, decisionAt); err != nil {
+		return nil, store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
+	}
+	if err = persistExamSittingLifecycle(ctx, tx, current, previousState, input.ExpectedRevision); err != nil {
+		return nil, err
+	}
+
+	if input.FinalizeJob != nil {
+		finalize := *input.FinalizeJob
+		finalize.AvailableAt = current.ClosingAt.Time.Add(input.FinalizeDelay)
+		if err = insertExamSittingLifecycleJob(ctx, tx, &finalize); err != nil {
+			return nil, err
+		}
+	}
+
+	if err = insertExamSittingPrivateAction(
+		ctx,
+		tx,
+		current,
+		input.Authority.UserID(),
+		string(transition),
+		input.PrivateReason,
+		input.AuditEventID,
+	); err != nil {
+		return nil, err
+	}
+
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		examSittingLifecycleAudit(current, transition, true, false, ""),
+	); err != nil {
+		return nil, err
+	}
+
+	return current, nil
 }
 
 func examSittingManagerTransitionAllowed(state model.ExamSittingState, transition store.ExamSittingLifecycleTransitionCode) bool {
@@ -359,7 +370,7 @@ func (s SQLExamSittingStore) Extend(
 	if input == nil ||
 		!input.ExamID.IsValid() ||
 		!input.SittingID.IsValid() ||
-		!input.ActorUserID.IsValid() ||
+		!input.Authority.IsFor(model.ActionExamSittingManage) ||
 		input.ExpectedRevision < 1 ||
 		input.ScheduledEndAt.IsZero() ||
 		input.ChangedAt.IsZero() ||
@@ -385,77 +396,13 @@ func (s SQLExamSittingStore) Extend(
 		command:      command,
 		auditEventID: input.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (*model.ExamSitting, error) {
-			if err := lockExamSittingLifecycle(ctx, tx); err != nil {
-				return nil, err
-			}
-			if err := guardExamSittingManagerExam(ctx, tx, input.ExamID, input.ActorUserID, input.ManagerOverride, false); err != nil {
-				return nil, err
-			}
-
-			current, err := lockExamSitting(ctx, tx, input.ExamID, input.SittingID)
-			if err != nil {
-				return nil, err
-			}
-			if current.Revision != input.ExpectedRevision {
-				return nil, store.NewErrConflict("exam_sitting", "exam_sitting_revision", nil)
-			}
-			if current.State != model.ExamSittingOpen && current.State != model.ExamSittingPaused {
-				return nil, store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
-			}
-
-			decisionAt, err := databaseWallTime(ctx, tx)
-			if err != nil {
-				return nil, err
-			}
-
-			decisionAt = model.TimeUTC(decisionAt)
-			if !decisionAt.Before(current.ScheduledEndAt) {
-				return nil, store.NewErrConflict("exam_sitting", "exam_sitting_deadline_reached", nil)
-			}
-
-			if err = guardExamSittingStructure(ctx, tx, current, input.ScheduledEndAt, true); err != nil {
-				var conflict *store.ErrConflict
-				if errors.As(err, &conflict) && conflict.Constraint == "exam_sitting_period_containment" {
-					return nil, store.NewErrConflict("exam_sitting", "exam_sitting_schedule_outside_period", nil)
-				}
-
-				return nil, err
-			}
-
-			previousState := current.State
-			previousEnd := current.ScheduledEndAt
-			if err = current.ExtendEnd(input.ScheduledEndAt, decisionAt); err != nil {
-				return nil, store.NewErrConflict("exam_sitting", "exam_sitting_extension_not_later", nil)
-			}
-			if err = persistExamSittingLifecycle(ctx, tx, current, previousState, input.ExpectedRevision); err != nil {
-				return nil, err
-			}
-			if err = restoreCappedParticipationLeases(ctx, tx, current, previousEnd); err != nil {
-				return nil, err
-			}
-			if err = insertExamSittingLifecycleJob(ctx, tx, input.DeadlineJob); err != nil {
-				return nil, err
-			}
-
-			if err = insertExamSittingPrivateAction(
-				ctx,
-				tx,
-				current,
-				input.ActorUserID,
-				string(store.ExamSittingTransitionManagerExtended),
-				input.PrivateReason,
-				input.AuditEventID,
-			); err != nil {
-				return nil, err
-			}
-
-			if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
-				examSittingLifecycleAudit(current, store.ExamSittingTransitionManagerExtended, true, false, ""),
-			); err != nil {
-				return nil, err
-			}
-
-			return current, nil
+			return changeExamSittings(ctx, tx, input.ExamID, input.Authority, nil,
+				func(exam *lockedExam, _ int64) (*model.ExamSitting, error) {
+					if err := exam.requireActive(); err != nil {
+						return nil, err
+					}
+					return extendExamSitting(ctx, tx, input)
+				})
 		},
 		encode: encodeExamSittingOutcome,
 		decode: decodeExamSittingOutcome,
@@ -480,6 +427,74 @@ func (s SQLExamSittingStore) Extend(
 		Changed:    true,
 		Replayed:   result.Replayed,
 	}, nil
+}
+
+func extendExamSitting(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamSittingExtension) (*model.ExamSitting, error) {
+	current, err := lockExamSitting(ctx, tx, input.ExamID, input.SittingID)
+	if err != nil {
+		return nil, err
+	}
+	if current.Revision != input.ExpectedRevision {
+		return nil, store.NewErrConflict("exam_sitting", "exam_sitting_revision", nil)
+	}
+	if current.State != model.ExamSittingOpen && current.State != model.ExamSittingPaused {
+		return nil, store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
+	}
+
+	if err = guardExamSittingStructure(ctx, tx, current, input.ScheduledEndAt, true); err != nil {
+		var conflict *store.ErrConflict
+		if errors.As(err, &conflict) && conflict.Constraint == "exam_sitting_period_containment" {
+			return nil, store.NewErrConflict("exam_sitting", "exam_sitting_schedule_outside_period", nil)
+		}
+
+		return nil, err
+	}
+
+	// The deadline is judged after the structure locks, which can wait.
+	decisionAt, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+
+	decisionAt = model.TimeUTC(decisionAt)
+	if !decisionAt.Before(current.ScheduledEndAt) {
+		return nil, store.NewErrConflict("exam_sitting", "exam_sitting_deadline_reached", nil)
+	}
+
+	previousState := current.State
+	previousEnd := current.ScheduledEndAt
+	if err = current.ExtendEnd(input.ScheduledEndAt, decisionAt); err != nil {
+		return nil, store.NewErrConflict("exam_sitting", "exam_sitting_extension_not_later", nil)
+	}
+	if err = persistExamSittingLifecycle(ctx, tx, current, previousState, input.ExpectedRevision); err != nil {
+		return nil, err
+	}
+	if err = restoreCappedParticipationLeases(ctx, tx, current, previousEnd); err != nil {
+		return nil, err
+	}
+	if err = insertExamSittingLifecycleJob(ctx, tx, input.DeadlineJob); err != nil {
+		return nil, err
+	}
+
+	if err = insertExamSittingPrivateAction(
+		ctx,
+		tx,
+		current,
+		input.Authority.UserID(),
+		string(store.ExamSittingTransitionManagerExtended),
+		input.PrivateReason,
+		input.AuditEventID,
+	); err != nil {
+		return nil, err
+	}
+
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		examSittingLifecycleAudit(current, store.ExamSittingTransitionManagerExtended, true, false, ""),
+	); err != nil {
+		return nil, err
+	}
+
+	return current, nil
 }
 
 func persistExamSittingLifecycle(

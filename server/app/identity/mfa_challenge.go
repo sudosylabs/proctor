@@ -103,16 +103,21 @@ func (s *Service) ChallengeMFA(
 		return nil, authenticationUnavailable(errors.New("MFA challenge returned no Session"))
 	}
 
-	s.security.SessionsRevoked(ctx, principal.UserID, []model.SessionID{principal.SessionID}, result.AccessTokenHashes)
+	// The Session lives on with stronger assurance; its connections reconnect
+	// to be authorized at that strength.
+	s.security.InvalidateSessionAuthorization(ctx, principal.UserID, principal.SessionID)
 	return result.Session, nil
 }
 
 // verifyLoginMFA consumes the second factor of a password sign-in. A user
-// without an active credential signs in with one factor.
+// without an active credential signs in with one factor. Each code counts
+// against the account's MFA attempts, as a session's challenge does: the
+// sign-in's own limit is per login ID, and an account has two.
 func (s *Service) verifyLoginMFA(
 	ctx context.Context,
 	userID string,
 	code string,
+	source string,
 	at time.Time,
 ) (model.AuthenticationStrength, int64, error) {
 	credential, err := s.mfaCredentials.GetByUser(ctx, model.UserID(userID))
@@ -130,6 +135,9 @@ func (s *Service) verifyLoginMFA(
 	}
 	if strings.TrimSpace(code) == "" {
 		return "", 0, apperror.New("authentication.mfa.required")
+	}
+	if err = s.limitMFAFactorForUser(ctx, model.UserID(userID), source); err != nil {
+		return "", 0, err
 	}
 	if appErr := s.consumeLoginSecondFactor(ctx, userID, code, at); appErr != nil {
 		return "", 0, appErr

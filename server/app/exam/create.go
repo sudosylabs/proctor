@@ -13,7 +13,6 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
-	"github.com/sudosylabs/proctor/server/app/exam/manageraccess"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -70,7 +69,7 @@ func (a *Authoring) CreateExam(ctx context.Context, inv invocation.Invocation, c
 		return View{}, apperror.Invalid("exam.invalid", "manager").Wrap(err)
 	}
 
-	ordinary, err := manageraccess.HasCurrentMembership(ctx, a.academicUnitMembers, principal.UserID, command.AcademicUnitID, at)
+	ordinary, err := a.academicUnitMembers.IsCurrentMember(ctx, principal.UserID, command.AcademicUnitID)
 	if err != nil {
 		return View{}, apperror.New("exam.unavailable").Wrap(err)
 	}
@@ -102,8 +101,12 @@ func (a *Authoring) CreateExam(ctx context.Context, inv invocation.Invocation, c
 		return View{}, err
 	}
 
-	creation := &store.ExamAuthoringCreation{Exam: exam, Draft: draft, Manager: manager, AuditEventID: auditID, AuditAt: at}
-	var result *store.ExamAuthoringCommandResult
+	creation := &store.ExamAuthoringCreation{
+		Exam: exam, Draft: draft, Manager: manager,
+		Authority:    store.ExamCreationAuthority{Principal: principal, Action: action},
+		AuditEventID: auditID,
+	}
+	var result *store.ExamCreationResult
 	if err = creation.Validate(); err == nil {
 		result, err = a.exams.Create(ctx, creation, commandIdempotency)
 	}
@@ -120,11 +123,29 @@ func (a *Authoring) CreateExam(ctx context.Context, inv invocation.Invocation, c
 		return View{}, apperror.New("exam.unavailable").Wrap(errors.New("exam store returned no creation result"))
 	}
 
-	if !result.Replayed {
-		if effectErr := a.publishExamCreated(ctx, result.Value.Exam.ID, result.Value.Exam.AcademicUnitID); effectErr != nil {
-			a.publisher.Report(ctx, "exam_created", effectErr)
-		}
+	if result.Replayed {
+		return viewOfRepeatedCreation(ctx, a.exams, a.academicUnitMembers, a.authorizer, inv, result.Value)
 	}
-
+	if effectErr := a.publishExamCreated(ctx, result.Value.Exam.ID, result.Value.Exam.AcademicUnitID); effectErr != nil {
+		a.publisher.Report(ctx, "exam_created", effectErr)
+	}
 	return projectView(result.Value), nil
+}
+
+// viewOfRepeatedCreation answers a repeated creation or copy with the exam it
+// made, as the exam is now. Repeating the command needed only the authority to
+// create; the answer shows current content, which may include what others have
+// added since, so it needs what viewing the exam takes.
+func viewOfRepeatedCreation(
+	ctx context.Context,
+	exams store.ExamAuthoringStore,
+	members store.AcademicUnitMemberStore,
+	authorizer *access.Authorizer,
+	inv invocation.Invocation,
+	exam *store.ExamAuthoringSnapshot,
+) (View, error) {
+	if err := authorizeExamView(ctx, exams, members, authorizer, inv, exam.Exam.ID); err != nil {
+		return View{}, err
+	}
+	return projectView(exam), nil
 }

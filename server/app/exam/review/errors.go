@@ -31,11 +31,12 @@ var storeErrors = apperror.StoreTable{
 		"integrity_review_too_large":    "exam.integrity_review.too_large",
 		"integrity_review_released":     "exam.integrity_review.result_released",
 	},
-	NotFound:     "exam.integrity_review.not_found",
-	Conflict:     "exam.integrity_review.state_conflict",
-	Invalid:      "exam.integrity_review.invalid",
-	InvalidField: "value",
-	Unavailable:  "exam.integrity_review.unavailable",
+	AuthorityLost: "exam.integrity_review.not_found",
+	NotFound:      "exam.integrity_review.not_found",
+	Conflict:      "exam.integrity_review.state_conflict",
+	Invalid:       "exam.integrity_review.invalid",
+	InvalidField:  "value",
+	Unavailable:   "exam.integrity_review.unavailable",
 }
 
 func (s *Service) failAudit(ctx context.Context, auditID model.AuditEventID, err error) error {

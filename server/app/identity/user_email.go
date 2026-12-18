@@ -309,7 +309,7 @@ func (s *Service) CompleteEmailChangeUndo(
 		return accountRecoveryStoreFailure(err)
 	}
 
-	s.security.SessionsRevoked(ctx, result.User.ID, sessionIDs(result.RevokedSessions), result.RevokedAccessHashes, result.FencedAttempts...)
+	s.security.SessionsRevoked(ctx, result.User.ID, sessionIDs(result.RevokedSessions), result.FencedAttempts...)
 	return nil
 }
 

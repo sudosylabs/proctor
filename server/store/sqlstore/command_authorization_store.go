@@ -51,23 +51,16 @@ func lockCommandAuthorization(ctx context.Context, tx *sqlxTxWrapper, authority 
 		return nil
 	}
 
-	expiresAt, err := lockPrincipalCredential(ctx, tx, authority.Principal)
+	held, err := lockAuthority(ctx, tx, authority.Principal)
 	if err != nil {
 		return err
 	}
-
-	at, err := checkLockedPrincipalCredential(ctx, tx, expiresAt)
+	at, err := held.requireNow(ctx, tx)
 	if err != nil {
 		return err
 	}
-	var grants []effectiveWindows
 	lockGrant := func(action model.Action, scopeType model.RoleScopeType, scopeID string, delegate bool) error {
-		windows, lockErr := lockPrincipalActionAtScope(ctx, tx, authority.Principal, action, scopeType, scopeID, at, delegate)
-		if lockErr != nil {
-			return lockErr
-		}
-		grants = append(grants, windows)
-		return nil
+		return held.lockAction(ctx, tx, authority.Principal, action, scopeType, scopeID, at, delegate)
 	}
 
 	recipientUserID := authority.RecipientUserID
@@ -149,17 +142,8 @@ func lockCommandAuthorization(ctx context.Context, tx *sqlxTxWrapper, authority 
 		}
 	}
 
-	at, err = checkLockedPrincipalCredential(ctx, tx, expiresAt)
-	if err != nil {
-		return err
-	}
-	for _, windows := range grants {
-		if !windows.currentAt(at) {
-			return store.NewErrConflict("authorization", "authority", nil)
-		}
-	}
-
-	return nil
+	_, err = held.requireNow(ctx, tx)
+	return err
 }
 
 func lockPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, principal model.Principal) (time.Time, error) {
@@ -252,14 +236,6 @@ func lockPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, principal m
 	}
 
 	return expiresAt, nil
-}
-
-func requireCurrentPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, principal model.Principal) (time.Time, error) {
-	expiresAt, err := lockPrincipalCredential(ctx, tx, principal)
-	if err != nil {
-		return time.Time{}, err
-	}
-	return checkLockedPrincipalCredential(ctx, tx, expiresAt)
 }
 
 func checkLockedPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, expiresAt time.Time) (time.Time, error) {

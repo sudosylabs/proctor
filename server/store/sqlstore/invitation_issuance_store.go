@@ -1041,8 +1041,7 @@ func terminalizeElapsedScopedRoleInvitationConflict(
 	if err != nil {
 		return err
 	}
-	if model.TimeUTC(at).Before(invitation.ExpiresAt) &&
-		(!invitation.IntendedEndsAt.Valid || model.TimeUTC(at).Before(invitation.IntendedEndsAt.Time)) {
+	if invitation.ClaimOpenAt(at) {
 		return nil
 	}
 
@@ -1085,8 +1084,7 @@ func terminalizeElapsedTeacherAcademicUnitInvitationConflict(
 	if err != nil {
 		return err
 	}
-	if model.TimeUTC(at).Before(invitation.ExpiresAt) &&
-		(!invitation.IntendedEndsAt.Valid || model.TimeUTC(at).Before(invitation.IntendedEndsAt.Time)) {
+	if invitation.ClaimOpenAt(at) {
 		return nil
 	}
 	if err = invitation.Expire(invitationTransitionAt(at, invitation)); err != nil {
@@ -1125,8 +1123,7 @@ func terminalizeElapsedStudentClassInvitationConflict(
 	if err != nil {
 		return err
 	}
-	if model.TimeUTC(at).Before(invitation.ExpiresAt) &&
-		(!invitation.IntendedEndsAt.Valid || model.TimeUTC(at).Before(invitation.IntendedEndsAt.Time)) {
+	if invitation.ClaimOpenAt(at) {
 		return nil
 	}
 	if err = invitation.Expire(invitationTransitionAt(at, invitation)); err != nil {

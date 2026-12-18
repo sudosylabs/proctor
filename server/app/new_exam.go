@@ -194,7 +194,6 @@ func newExamPublication(
 		Authorizer:        authorizer,
 		Auditor:           shared.audit,
 		Publisher:         shared.realtime,
-		Now:               time.Now,
 		NewID:             model.NewExamRevisionID,
 		InstitutionOrigin: deps.PublicURL,
 		ExecutionEnabled:  deps.ExecutionEnabled, CurrentExecutionEnabled: deps.CurrentExecutionEnabled,

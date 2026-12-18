@@ -127,8 +127,7 @@ type ExamIntegrityReviewDecisionMutation struct {
 	ReviewID               model.SubmissionReviewID
 	DecisionID             model.IntegrityReviewDecisionID
 	FlagID                 model.IntegrityFlagID
-	ActorUserID            model.UserID
-	ManagerOverride        bool
+	Authority              ExamAuthority
 	ExpectedReviewRevision int64
 	ExpectedRevision       int64
 	Outcome                model.IntegrityReviewOutcome
@@ -140,15 +139,14 @@ type ExamIntegrityReviewDecisionMutation struct {
 
 // Validate checks an unsaved decision independently of the stored review.
 func (v ExamIntegrityReviewDecisionMutation) Validate() error {
-	_, err := model.NewIntegrityReviewDecision(v.DecisionID, v.ReviewID, v.FlagID, v.Outcome, v.ActorUserID, v.PrivateRationale, v.ChangedAt)
+	_, err := model.NewIntegrityReviewDecision(v.DecisionID, v.ReviewID, v.FlagID, v.Outcome, v.Authority.UserID(), v.PrivateRationale, v.ChangedAt)
 	return err
 }
 
 type ExamIntegrityReviewDraftMutation struct {
 	SubmissionID           model.SubmissionID
 	ReviewID               model.SubmissionReviewID
-	ActorUserID            model.UserID
-	ManagerOverride        bool
+	Authority              ExamAuthority
 	ExpectedRevision       int64
 	ManagerNotes           string
 	StudentRemarksMarkdown string
@@ -159,7 +157,7 @@ type ExamIntegrityReviewDraftMutation struct {
 
 // Validate checks the proposed draft without applying its stored revision fence.
 func (v ExamIntegrityReviewDraftMutation) Validate() error {
-	review, err := model.NewSubmissionReview(v.ReviewID, v.SubmissionID, v.ActorUserID, v.ChangedAt)
+	review, err := model.NewSubmissionReview(v.ReviewID, v.SubmissionID, v.Authority.UserID(), v.ChangedAt)
 	if err != nil {
 		return err
 	}
@@ -169,8 +167,7 @@ func (v ExamIntegrityReviewDraftMutation) Validate() error {
 type ExamIntegrityReviewFinalize struct {
 	SubmissionID     model.SubmissionID
 	ReviewID         model.SubmissionReviewID
-	ActorUserID      model.UserID
-	ManagerOverride  bool
+	Authority        ExamAuthority
 	ExpectedRevision int64
 	ChangedAt        time.Time
 	AuditEventID     model.AuditEventID
@@ -183,8 +180,7 @@ type ExamIntegrityReviewFinalize struct {
 type ExamIntegrityReviewReopen struct {
 	SubmissionID     model.SubmissionID
 	ReviewID         model.SubmissionReviewID
-	ActorUserID      model.UserID
-	ManagerOverride  bool
+	Authority        ExamAuthority
 	ExpectedRevision int64
 	Reason           string
 	ChangedAt        time.Time
@@ -203,8 +199,7 @@ func (v ExamIntegrityReviewReopen) Validate() error {
 type ExamIntegrityReviewRelease struct {
 	SubmissionID     model.SubmissionID
 	ReviewID         model.SubmissionReviewID
-	ActorUserID      model.UserID
-	ManagerOverride  bool
+	Authority        ExamAuthority
 	ExpectedRevision int64
 	ChangedAt        time.Time
 	AuditEventID     model.AuditEventID
@@ -244,9 +239,8 @@ func (r *ExamIntegrityReviewMutationResult) ConsistentWith(submissionID model.Su
 }
 
 // ExamIntegrityReviewStore persists the one review of a sealed submission.
-// Each mutation rechecks, in one transaction, the submission and attempt
-// lineage, the current manager or an explicit override, revisions, the audit
-// attempt and command replay.
+// Each mutation proves, in one transaction, its authority, the submission and
+// attempt lineage, revisions, the audit attempt and command replay.
 //
 // SaveDecision and UpdateDraft create the draft when the expected review
 // revision is zero and otherwise change only the current draft. Finalize locks
@@ -260,11 +254,12 @@ func (r *ExamIntegrityReviewMutationResult) ConsistentWith(submissionID model.Su
 //
 // PrepareRelease reserves a millisecond release time on the database clock
 // without changing the review. Release is one-way and consumes that
-// preparation. A fresh release locks the candidate and recipient revision
-// first, then the hierarchy, submission, attempt and review, and commits the
+// preparation. A fresh release locks the caller's credential first, then the
+// candidate, the exam, the submission, attempt and review, and commits the
 // released review, audit, candidate notice and its delivery Job atomically;
-// encrypted mail holds the primary-key fence through commit. A replay
-// rechecks authorization and returns the retained result without a notice.
+// encrypted mail holds the primary-key fence through commit. A replay proves
+// no authority, so the caller must just have authorized it. It returns the
+// retained result without a notice, unless integrity retention has ended.
 // GetReleasedStudentResult conceals everything before release.
 type ExamIntegrityReviewStore interface {
 	ListNativeConditions(context.Context, NativeConditionListOptions) (*NativeConditionPage, error)
@@ -314,6 +309,7 @@ type NativeConditionPage struct {
 // ExamIntegrityReviewReleasePrepare names the finalized review to prepare for
 // release.
 type ExamIntegrityReviewReleasePrepare struct {
+	Authority        ExamAuthority
 	SubmissionID     model.SubmissionID
 	ReviewID         model.SubmissionReviewID
 	ExpectedRevision int64

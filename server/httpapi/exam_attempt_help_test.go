@@ -96,8 +96,8 @@ func TestManagerAnswersHelpByPathAndIsNamed(t *testing.T) {
 			body := response.Body.String()
 			require.Contains(t, body, `"state":"`+string(state)+`"`)
 			require.Contains(t, body, `"answered_at"`)
-			require.Contains(t, body, `"answered_by_user_id":"`+input.ActorUserID.String()+`"`)
-			require.Contains(t, body, `"answered_by":{"id":"`+input.ActorUserID.String()+`"`)
+			require.Contains(t, body, `"answered_by_user_id":"`+input.Authority.UserID().String()+`"`)
+			require.Contains(t, body, `"answered_by":{"id":"`+input.Authority.UserID().String()+`"`)
 		})
 	}
 

@@ -68,13 +68,28 @@ type RoleStore interface {
 // RoleBindingCreation creates a binding and completes its recorded audit
 // attempt.
 type RoleBindingCreation struct {
-	Binding                 *model.RoleBinding
+	// Binding states the grant. Its StartsAt is either an explicit start,
+	// future or past, kept as given, or zero with Immediate set.
+	Binding *model.RoleBinding
+	// Immediate starts the grant when the store decides it: the database's
+	// time after the locks that can wait, the clock every authorization check
+	// reads. A committed immediate grant therefore applies at once, and never
+	// starts before it was decided. AuditAt stays the record's creation time,
+	// which its audit and notice share.
+	Immediate               bool
 	ExpectedRoleUpdatedAt   time.Time
 	ExpectedRolePermissions []string
 	// Recipient is the User the Notice was written for; the write refuses it
 	// if anything the mail was written from has changed since.
-	Recipient    *model.User
-	Notice       *PreparedMail
+	Recipient *model.User
+	Notice    *PreparedMail
+	// Authority is what the grantor needs to make the grant: role binding
+	// management at the scope and the right to delegate the role's
+	// permissions there. The store proves it again under the transaction's
+	// locks, so a grantor whose authority ends before the commit grants
+	// nothing. A batch item's authority travels on Command instead. Only
+	// trusted setup with no acting principal leaves both empty.
+	Authority    *CommandAuthorization
 	AuditEventID model.AuditEventID
 	AuditAt      time.Time
 	Command      *CommandIdempotency

@@ -751,9 +751,10 @@ components:
     RetentionProposedPolicy:
       description: >-
         Optional settings to preview before saving them, with the same members as the Retention Policy PUT body
-        except `expected_revision`. Every member must be present and not null, or the request is refused with
-        `request.invalid`. The preview counts the current records under these
-        settings and is marked `proposed`.
+        except `expected_revision`, and the same rules: every retention period must be present and not null, and
+        `candidate_notices` may be left out, which means false, but not sent as null. Otherwise the request is
+        refused with `request.invalid`. The preview counts the current records under these settings and is
+        marked `proposed`.
       type: object
       additionalProperties: false
       required:
@@ -764,7 +765,6 @@ components:
         - audit_retention_days
         - export_retention_days
         - deletion_grace_days
-        - candidate_notices
       properties:
         submission_retention_days:
           type: integer
@@ -789,6 +789,7 @@ components:
           minimum: 0
         candidate_notices:
           type: boolean
+          default: false
     RetentionControlResponse:
       description: Whether recurring cleanup is approved, and for which policy revision.
       type: object

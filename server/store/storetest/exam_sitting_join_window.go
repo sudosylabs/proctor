@@ -39,7 +39,7 @@ func TestExamSittingJoinWindow(t *testing.T, ss store.Store) {
 	schedule := func(openAt time.Time, key string) error {
 		openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, openAt, end)
 		_, scheduleErr := ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob, DeadlineJob: deadlineJob,
-			ActorUserID:  fixture.manager.ID,
+			Authority:    examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingCreate),
 			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
 			Mail: newExamSittingMailFanout(t, fixture.manager.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)},
 			examCommand(fixture.manager.ID, "exam.sitting.schedule", key, key))
@@ -184,7 +184,7 @@ func TestExamSittingJoinWindowUpdate(t *testing.T, ss store.Store) {
 	scheduleMail := newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)
 
 	openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, start, end)
-	_, err = ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob, DeadlineJob: deadlineJob, ActorUserID: fixture.actor.ID,
+	_, err = ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob, DeadlineJob: deadlineJob, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.actor.ID, model.ActionExamSittingCreate),
 		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
 		Mail: scheduleMail},
 		examCommand(fixture.actor.ID, "exam.sitting.schedule", "join-update-schedule", "join-update-schedule"))
@@ -193,7 +193,7 @@ func TestExamSittingJoinWindowUpdate(t *testing.T, ss store.Store) {
 	update := func(revision int64, window model.ExamSittingJoinWindow, key string) (*store.ExamSittingCommandResult, error) {
 		openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, revision+1, start, end)
 		return ss.ExamSitting().UpdateSchedule(ctx, &store.ExamSittingScheduleUpdate{
-			ExamID: fixture.examID, SittingID: sitting.ID, ActorUserID: fixture.actor.ID, ExpectedRevision: revision,
+			ExamID: fixture.examID, SittingID: sitting.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.actor.ID, model.ActionExamSittingManage), ExpectedRevision: revision,
 			ExamRevisionID: fixture.revisionID, ClassID: fixture.class.ID, ScheduledStartAt: start, ScheduledEndAt: end,
 			JoinWindow: window, OpenJob: openJob, DeadlineJob: deadlineJob,
 			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
@@ -244,7 +244,7 @@ func TestSittingScheduleRechecksTimeAfterClassLock(t *testing.T, ss store.Store,
 	openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, start, end)
 	audit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
 	input := &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob, DeadlineJob: deadlineJob,
-		ActorUserID: fixture.actor.ID, AuditEventID: audit.ID, AuditAt: at,
+		Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.actor.ID, model.ActionExamSittingCreate), AuditEventID: audit.ID, AuditAt: at,
 		Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)}
 	command := examCommand(fixture.actor.ID, "exam.sitting.schedule", "future-after-lock", "future-after-lock")
 	err = run(sitting, func() error {

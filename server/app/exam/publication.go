@@ -9,7 +9,6 @@ package exam
 
 import (
 	"errors"
-	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/operational"
@@ -28,7 +27,6 @@ type Publication struct {
 	authorizer              *access.Authorizer
 	auditor                 access.MutationAuditAdapter
 	publisher               realtime.Publisher
-	now                     func() time.Time
 	newID                   func() model.ExamRevisionID
 	institutionOrigin       string
 	currentExecutionEnabled func() bool
@@ -48,7 +46,6 @@ type PublicationDependencies struct {
 	Authorizer        *access.Authorizer
 	Auditor           *access.Auditor
 	Publisher         realtime.Publisher
-	Now               func() time.Time
 	NewID             func() model.ExamRevisionID
 	InstitutionOrigin string
 	// ExecutionEnabled is whether the installation allows publishing with an
@@ -71,7 +68,6 @@ func NewPublication(deps PublicationDependencies) (*Publication, error) {
 		deps.Authorizer == nil ||
 		deps.Auditor == nil ||
 		deps.Publisher == nil ||
-		deps.Now == nil ||
 		deps.NewID == nil {
 		return nil, errors.New("Exam Revision publication dependencies are required")
 	}
@@ -84,7 +80,6 @@ func NewPublication(deps PublicationDependencies) (*Publication, error) {
 		authorizer:          deps.Authorizer,
 		auditor:             deps.Auditor.MutationAudit(),
 		publisher:           deps.Publisher,
-		now:                 deps.Now,
 		newID:               deps.NewID,
 		institutionOrigin:   deps.InstitutionOrigin,
 		executionEnabled:    deps.ExecutionEnabled, currentExecutionEnabled: deps.CurrentExecutionEnabled,

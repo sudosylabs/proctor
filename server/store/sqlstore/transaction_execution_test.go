@@ -10,9 +10,13 @@ package sqlstore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
+	"time"
 
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
+	"github.com/sudosylabs/proctor/server/store"
 )
 
 func TestRunSQLTransactionPreservesLifecycleAndPrimaryErrors(t *testing.T) {
@@ -135,6 +139,115 @@ func TestExecuteSQLTransactionSupportsCharacterizedCompletionPolicies(t *testing
 	require.Equal(t, []string{"begin", "body", "commit", "rollback"}, events, "branch commit result")
 }
 
+// A transaction PostgreSQL rolled back as a deadlock or serialization failure
+// runs again in a fresh transaction, within the Store's attempts; nothing
+// else does.
+func TestExecuteSQLTransactionRetriesOnlyTransientRollbacks(t *testing.T) {
+	t.Parallel()
+
+	deadlock := fmt.Errorf("lock attempt: %w", &pq.Error{Code: postgresDeadlockDetected})
+	serialization := &pq.Error{Code: postgresSerializationFailure}
+	policy := TransactionRetry{Attempts: 3, InitialBackoff: time.Millisecond, MaxBackoff: 2 * time.Millisecond}
+	run := func(t *testing.T, retrier *transactionRetrier, once bool, bodyErrs []error, commitErr error) ([]string, string, error) {
+		t.Helper()
+		var events []string
+		begin := func(context.Context) (*transactionTestTx, error) {
+			events = append(events, "begin")
+			return &transactionTestTx{events: &events, commitErr: commitErr, retry: retrier}, nil
+		}
+		calls := 0
+		var result string
+		var err error
+		body := func(context.Context, *transactionTestTx) (string, error) {
+			events = append(events, "body")
+			calls++
+			if calls <= len(bodyErrs) {
+				return "", bodyErrs[calls-1]
+			}
+			return "done", nil
+		}
+		if once {
+			result, err = runSQLTransactionOnce(context.Background(), begin, "attempt", body)
+		} else {
+			result, err = runSQLTransaction(context.Background(), begin, "attempt", body)
+		}
+		return events, result, err
+	}
+
+	t.Run("transient failures run again in fresh transactions", func(t *testing.T) {
+		t.Parallel()
+		retrier := &transactionRetrier{policy: policy}
+		events, result, err := run(t, retrier, false, []error{deadlock, serialization}, nil)
+		require.NoError(t, err)
+		require.Equal(t, "done", result)
+		require.Equal(t, []string{"begin", "body", "rollback", "begin", "body", "rollback", "begin", "body", "commit", "rollback"}, events)
+		require.Equal(t, uint64(2), retrier.retried.Load())
+		require.Zero(t, retrier.exhausted.Load())
+	})
+	t.Run("the last attempt's failure is returned", func(t *testing.T) {
+		t.Parallel()
+		retrier := &transactionRetrier{policy: policy}
+		events, _, err := run(t, retrier, false, []error{deadlock, deadlock, deadlock}, nil)
+		require.ErrorIs(t, err, deadlock)
+		require.Len(t, events, 9, "three attempts, then no fourth")
+		require.Equal(t, uint64(2), retrier.retried.Load())
+		require.Equal(t, uint64(1), retrier.exhausted.Load())
+	})
+	t.Run("a transient commit failure runs again", func(t *testing.T) {
+		t.Parallel()
+		retrier := &transactionRetrier{policy: TransactionRetry{Attempts: 2, InitialBackoff: time.Millisecond, MaxBackoff: time.Millisecond}}
+		events, _, err := run(t, retrier, false, nil, serialization)
+		require.ErrorIs(t, err, serialization)
+		require.Equal(t, "commit attempt: "+serialization.Error(), err.Error())
+		require.Equal(t, []string{"begin", "body", "commit", "rollback", "begin", "body", "commit", "rollback"}, events)
+	})
+	for name, failure := range map[string]error{
+		"a unique violation":   fmt.Errorf("refused: %w", &pq.Error{Code: "23505"}),
+		"an ordinary failure":  errors.New("connection reset"),
+		"a translated failure": errors.Join(store.NewErrConflict("attempt", "lock", nil), deadlock),
+	} {
+		t.Run(name+" runs once", func(t *testing.T) {
+			t.Parallel()
+			retrier := &transactionRetrier{policy: policy}
+			events, _, err := run(t, retrier, false, []error{failure}, nil)
+			require.ErrorIs(t, err, failure)
+			require.Equal(t, []string{"begin", "body", "rollback"}, events)
+			require.Zero(t, retrier.retried.Load())
+		})
+	}
+	t.Run("a body marked once runs once", func(t *testing.T) {
+		t.Parallel()
+		retrier := &transactionRetrier{policy: policy}
+		events, _, err := run(t, retrier, true, []error{deadlock}, nil)
+		require.ErrorIs(t, err, deadlock)
+		require.Equal(t, []string{"begin", "body", "rollback"}, events)
+	})
+	t.Run("the zero policy runs once", func(t *testing.T) {
+		t.Parallel()
+		events, _, err := run(t, &transactionRetrier{}, false, []error{deadlock}, nil)
+		require.ErrorIs(t, err, deadlock)
+		require.Equal(t, []string{"begin", "body", "rollback"}, events)
+	})
+	t.Run("a canceled context ends the backoff", func(t *testing.T) {
+		t.Parallel()
+		retrier := &transactionRetrier{policy: TransactionRetry{Attempts: 3, InitialBackoff: time.Hour, MaxBackoff: time.Hour}}
+		ctx, cancel := context.WithCancel(context.Background())
+		calls := 0
+		begin := func(context.Context) (*transactionTestTx, error) {
+			var events []string
+			return &transactionTestTx{events: &events, retry: retrier}, nil
+		}
+		_, err := runSQLTransaction(ctx, begin, "attempt", func(context.Context, *transactionTestTx) (string, error) {
+			calls++
+			cancel()
+			return "", deadlock
+		})
+		require.ErrorIs(t, err, context.Canceled, "a caller that went away")
+		require.False(t, IsTransientError(err), "a canceled transaction reads as a deadlock")
+		require.Equal(t, 1, calls)
+	})
+}
+
 type transactionTestContextKey struct{}
 
 func transactionTestBegin(tx *transactionTestTx, events *[]string) func(context.Context) (*transactionTestTx, error) {
@@ -148,7 +261,10 @@ type transactionTestTx struct {
 	events      *[]string
 	commitErr   error
 	rollbackErr error
+	retry       *transactionRetrier
 }
+
+func (t *transactionTestTx) retrier() *transactionRetrier { return t.retry }
 
 func (t *transactionTestTx) Commit() error {
 	*t.events = append(*t.events, "commit")
@@ -158,4 +274,48 @@ func (t *transactionTestTx) Commit() error {
 func (t *transactionTestTx) Rollback() error {
 	*t.events = append(*t.events, "rollback")
 	return t.rollbackErr
+}
+
+func TestRehearsedRetryRunsEveryBodyTwiceAndCommitsOnce(t *testing.T) {
+	t.Parallel()
+
+	// A rehearsing retrier needs no policy: see transactionRetrier.rehearse.
+	retrier := &transactionRetrier{rehearse: true}
+	run := func(once bool) []string {
+		var events []string
+		begin := func(context.Context) (*transactionTestTx, error) {
+			events = append(events, "begin")
+			return &transactionTestTx{events: &events, retry: retrier}, nil
+		}
+		body := func(context.Context, *transactionTestTx) (string, error) {
+			events = append(events, "body")
+			return "done", nil
+		}
+		var result string
+		var err error
+		if once {
+			result, err = runSQLTransactionOnce(context.Background(), begin, "attempt", body)
+		} else {
+			result, err = runSQLTransaction(context.Background(), begin, "attempt", body)
+		}
+		require.NoError(t, err)
+		require.Equal(t, "done", result)
+		return events
+	}
+
+	require.Equal(t, []string{"begin", "body", "rollback", "begin", "body", "commit", "rollback"}, run(false),
+		"the first attempt runs its whole body, then rolls back before commit")
+	require.Equal(t, []string{"begin", "body", "commit", "rollback"}, run(true),
+		"a body that must run once is not rehearsed")
+
+	var attempts int
+	_, err := runSQLTransaction(context.Background(), func(context.Context) (*transactionTestTx, error) {
+		var events []string
+		return &transactionTestTx{events: &events, retry: retrier}, nil
+	}, "attempt", func(context.Context, *transactionTestTx) (string, error) {
+		attempts++
+		return "", &pq.Error{Code: postgresDeadlockDetected}
+	})
+	require.Error(t, err)
+	require.Equal(t, 1, attempts, "a real deadlock is not retried while rehearsing")
 }

@@ -314,7 +314,6 @@ func TestDesktopReauthenticationSecondFactorStore(t *testing.T) {
 			}
 			require.Equal(t, model.OptionalTimeFrom(wantMFA), result.Session.MFACompletedAt)
 			require.True(t, result.Session.ReauthenticatedAt.Valid)
-			require.NotEmpty(t, result.AccessTokenHashes)
 		})
 	}
 }

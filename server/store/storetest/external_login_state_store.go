@@ -79,6 +79,21 @@ func TestExternalLoginStateStore(t *testing.T, ss store.Store) {
 	}, Lifetime: time.Minute, ClaimHash: model.HashInvitationClaim(model.NewCredentialToken())})
 	require.True(t, store.IsNotFound(err), "SaveInvitationAdmission(unknown claim) error")
 
+	// An invitation issued by a node whose clock runs ahead of the database's
+	// is committed and pending, so it admits at once.
+	aheadIssue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, DatabaseNow(t, ss).Add(2*time.Second))
+	aheadIssue.Invitation.TargetEmail = "ahead-" + aheadIssue.Invitation.TargetEmail
+	aheadIssued, err := ss.Invitation().IssueStudentClass(ctx, aheadIssue, nil)
+	require.NoError(t, err)
+	require.True(t, aheadIssued.Invitation.CreatedAt.After(DatabaseNow(t, ss)), "the fixture must date the invitation ahead of the database")
+	aheadAdmission, err := ss.ExternalLoginState().SaveInvitationAdmission(ctx, &store.ExternalLoginStateInvitationAdmission{State: &model.ExternalLoginState{
+		Provider: "campus-cas", Purpose: model.ExternalAuthenticationPurposeInvitationAdmission,
+		StateHash: model.HashToken(model.NewCredentialToken()), BindingHash: model.HashToken(model.NewCredentialToken()),
+		ReturnTo: "/join", ClientType: model.SessionClientWeb,
+	}, Lifetime: time.Minute, ClaimHash: aheadIssued.Invitation.ClaimHash})
+	require.NoError(t, err, "an invitation dated a moment ahead of the database must admit")
+	require.Equal(t, aheadIssued.Invitation.ID, aheadAdmission.InvitationID)
+
 	expired := &model.ExternalLoginState{
 		Provider:    "campus-cas",
 		StateHash:   model.HashToken(model.NewCredentialToken()),
@@ -117,7 +132,9 @@ func TestExternalLoginStateStore(t *testing.T, ss store.Store) {
 	require.Equal(t, model.AuditStatusFail, terminalAudit.Status)
 	require.Equal(t, "authentication.external.expired", terminalAudit.ErrorCode)
 	AdvanceClock(t, ss, 25*time.Hour)
-	for range 4 {
+	// One purge for each state saved above that ended: consumed, the two
+	// invitation admissions, expired and abandoned.
+	for range 5 {
 		maintained, err = ss.ExternalLoginState().Maintain(ctx, 1)
 		require.NoError(t, err)
 		require.Equal(t, 0, maintained.Terminalized)

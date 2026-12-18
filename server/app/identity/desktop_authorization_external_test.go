@@ -177,7 +177,7 @@ func newDesktopExternalAuthenticationFixture(t *testing.T, transactions *desktop
 	service.accessPolicy = accessPolicyTerms{local: true, desktop: true, providers: map[string]bool{"campus": true}}.reader(t)
 	service.externalProviders = externalProviderSourceFake{provider: externalProviderFake{}}
 	service.externalLoginStates, service.externalIdentities = &externalLoginStateStoreFake{}, externalIdentityStoreFake{}
-	service.invalidator, service.invitations = externalInvalidatorFake{}, &externalInvitationAcceptorFake{}
+	service.invitations = &externalInvitationAcceptorFake{}
 	service.auditor = grantedAccess(t, nil).Auditor.MutationAudit()
 	service.diagnostics = newDiscardLogger(t)
 	service.externalAuthenticationPolicy = ExternalAuthenticationPolicy{PublicURL: "https://proctor.example.test", LoginStateTTL: 5 * time.Minute,

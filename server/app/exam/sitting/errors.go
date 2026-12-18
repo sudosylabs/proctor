@@ -26,7 +26,6 @@ var publicFailures = apperror.Concealment{
 var storeErrors = apperror.StoreTable{
 	Constraints: map[string]apperror.Code{
 		"exam_sitting_revision":                "exam.sitting.revision_conflict",
-		"exam_sitting_no_changes":              "exam.sitting.no_changes",
 		"exam_sitting_state":                   "exam.sitting.state_conflict",
 		"exam_sitting_extension_not_later":     "exam.sitting.extension_not_later",
 		"exam_sitting_deadline_reached":        "exam.sitting.deadline_reached",
@@ -37,11 +36,12 @@ var storeErrors = apperror.StoreTable{
 		"exam_sitting_revision_lineage":        "exam.sitting.not_found",
 		"exam_archived":                        "exam.archived",
 	},
-	NotFound:     "exam.sitting.not_found",
-	Conflict:     "exam.sitting.conflict",
-	Invalid:      "exam.sitting.invalid",
-	InvalidField: "value",
-	Unavailable:  "exam.sitting.unavailable",
+	AuthorityLost: "exam.sitting.not_found",
+	NotFound:      "exam.sitting.not_found",
+	Conflict:      "exam.sitting.conflict",
+	Invalid:       "exam.sitting.invalid",
+	InvalidField:  "value",
+	Unavailable:   "exam.sitting.unavailable",
 }
 
 func (s *Service) failAudit(ctx context.Context, auditID model.AuditEventID, err error) error {

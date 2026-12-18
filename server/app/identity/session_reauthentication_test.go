@@ -10,6 +10,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -99,6 +100,13 @@ func TestPasswordReauthenticationBindsCurrentIdentityAndRequiresCommit(t *testin
 				require.Equal(t, credential.Revision, fake.input.PasswordProof.Revision)
 				require.True(t, fake.input.AuditEventID.IsValid())
 			}
+			if test.name == "wrong password" {
+				attempts := audit.Audits.Attempts()
+				require.Len(t, attempts, 1, "the refused password is audited")
+				require.Equal(t, string(model.ActionAuthenticationReauthenticate), attempts[0].Action)
+				require.Equal(t, model.AuditStatusFail, attempts[0].Status)
+				require.Equal(t, "authentication.credentials_invalid", attempts[0].ErrorCode)
+			}
 			require.Zero(t, mfa.credentialGets+len(mfa.consumptions), "password reauthentication read or consumed a second factor")
 			require.True(t, session.AuthenticatedAt.Equal(principal.AuthenticatedAt), "primary refresh changed original authentication or MFA history")
 			require.Equal(t, principal.MFACompletedAt, session.MFACompletedAt, "primary refresh changed original authentication or MFA history")
@@ -108,4 +116,29 @@ func TestPasswordReauthenticationBindsCurrentIdentityAndRequiresCommit(t *testin
 
 func (authenticationSessionStore) ReauthenticateExternal(context.Context, *store.SessionExternalReauthentication) (*store.SessionReauthenticationResult, error) {
 	return nil, errors.New("external reauthentication is not configured by this test")
+}
+
+// A wrong reauthentication password is a failed sign-in of the account:
+// the two share its failure delay, from any source.
+func TestPasswordReauthenticationSharesTheAccountFailureDelay(t *testing.T) {
+	t.Parallel()
+	service, waits := newAccountFailureLoginService(t)
+	user, err := service.users.GetByUsername(context.Background(), "spread-user")
+	require.NoError(t, err)
+	service.sessions = &reauthenticationSessionStoreFake{events: &[]string{}, result: &store.SessionReauthenticationResult{Session: &model.Session{}}}
+	service.auditor = accessWith(t, &[]string{}, accesstest.Options{}).Auditor.MutationAudit()
+	principal := model.Principal{UserID: user.ID, SessionID: model.NewSessionID(), CredentialID: model.PrincipalCredentialID(model.NewSessionCredentialID()),
+		CredentialType: model.CredentialSessionAccess, AuthenticationMethod: "password", AuthenticationStrength: model.AuthenticationSingleFactor,
+		ClientType: model.SessionClientWeb, AuthenticatedAt: time.Now().UTC().Add(-time.Hour)}
+	for index := range 2 {
+		_, err = service.ReauthenticatePassword(context.Background(), invocation.New(principal, model.RequestMetadata{}),
+			ReauthenticatePasswordCommand{Password: "wrong-password-value", Source: fmt.Sprintf("198.51.100.%d:1", index+1)})
+		require.True(t, apperror.Is(err, "authentication.credentials_invalid"), "err = %v", err)
+	}
+	require.Empty(t, waits.recorded(), "no delay below the threshold")
+	_, err = service.Login(context.Background(), invocation.Invocation{}, LoginCommand{
+		LoginID: "spread-user", Password: "wrong-password-value", ClientType: model.SessionClientCLI, Source: "198.51.100.9:1",
+	})
+	require.True(t, apperror.Is(err, "authentication.credentials_invalid"), "err = %v", err)
+	require.Equal(t, []time.Duration{loginFailureDelayBase}, waits.recorded(), "reauthentication failures count against the account")
 }

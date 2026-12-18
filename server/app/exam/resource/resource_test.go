@@ -10,6 +10,7 @@ package resource
 import (
 	"context"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/access/accesstest"
-	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
@@ -30,20 +30,29 @@ type testCapacityError struct{}
 func (testCapacityError) Error() string         { return "content capacity is unavailable" }
 func (testCapacityError) WorkCapacityExceeded() {}
 
-func TestMetadataAndOrderNoOpsDoNotBeginAudit(t *testing.T) {
+// An editor that submits what the draft already holds did what it wanted. Its
+// attempt is audited, but there is nothing to tell other editors.
+func TestAnUnchangedSubmissionSucceedsAndAnnouncesNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	record := testRecord(f.examID, model.NewExamResourceID(), model.NewFileEntryID(), model.NewFileRevisionID(), 1)
-	f.persistence.items = []store.ExamResourceRecord{record}
-	_, err := f.service.EditExamResourceMetadata(context.Background(), f.inv, EditMetadataCommand{ExamID: f.examID, ResourceID: record.Resource.ID, ExpectedDraftRevision: 1, DisplayName: examResourceString(record.Resource.DisplayName), DescriptionMarkdown: examResourceString(record.Resource.DescriptionMarkdown), IdempotencyKey: "test-key"})
-	var fault *apperror.Error
-	require.ErrorAs(t, err, &fault, "metadata no-op error")
-	require.Equal(t, "exam.resource.no_changes", fault.Code(), "metadata no-op error")
-	require.False(t, f.auditBegan(), "metadata no-op error")
-	_, err = f.service.ReorderExamResources(context.Background(), f.inv, ReorderCommand{ExamID: f.examID, ExpectedDraftRevision: 1, ResourceIDs: []model.ExamResourceID{record.Resource.ID}, IdempotencyKey: "test-key"})
-	require.ErrorAs(t, err, &fault, "reorder no-op error")
-	require.Equal(t, "exam.resource.no_changes", fault.Code(), "reorder no-op error")
-	require.False(t, f.auditBegan(), "reorder no-op error")
+	f.persistence.updateResult = &store.ExamResourceReceipt{ResourceID: record.Resource.ID, DraftRevision: 1}
+	f.persistence.reorderResult = &store.ExamResourceReceipt{DraftRevision: 1}
+
+	edited, err := f.service.EditExamResourceMetadata(context.Background(), f.inv, EditMetadataCommand{
+		ExamID: f.examID, ResourceID: record.Resource.ID, ExpectedDraftRevision: 1,
+		DisplayName: examResourceString(record.Resource.DisplayName), IdempotencyKey: "metadata-key",
+	})
+	require.NoError(t, err)
+	require.Equal(t, store.ExamResourceReceipt{ResourceID: record.Resource.ID, DraftRevision: 1}, edited)
+	ordered, err := f.service.ReorderExamResources(context.Background(), f.inv, ReorderCommand{
+		ExamID: f.examID, ExpectedDraftRevision: 1, ResourceIDs: []model.ExamResourceID{record.Resource.ID}, IdempotencyKey: "order-key",
+	})
+	require.NoError(t, err)
+	require.Equal(t, store.ExamResourceReceipt{DraftRevision: 1}, ordered)
+
+	require.Len(t, f.control.Audits.Attempts(), 2)
+	require.Empty(t, f.publisher.Calls())
 }
 
 type fixture struct {
@@ -119,14 +128,15 @@ type storeFake struct {
 	reorderCalls     int
 	updateErr        error
 	reorderErr       error
-	reorderResult    *store.ExamResourceCommandResult
+	reorderResult    *store.ExamResourceReceipt
 	metadataUpdate   *store.ExamResourceMetadataUpdate
 	restore          *store.ExamResourceContentRestore
-	updateResult     *store.ExamResourceCommandResult
+	updateResult     *store.ExamResourceReceipt
 	reserveCalls     int
 	finalizeCalls    int
+	replayCalls      int
 	replayAfterFirst bool
-	committed        *store.ExamResourceRecord
+	committed        *store.ExamResourceReceipt
 	idempotency      *store.CommandIdempotency
 }
 
@@ -148,30 +158,47 @@ func (s *storeFake) ReserveUpload(_ context.Context, in *store.ExamResourceUploa
 	s.reservation = in
 	return &store.FileUpload{Entry: in.Entry, Revision: in.Revision, Lease: in.Lease}, nil
 }
-func (s *storeFake) FinalizeUpload(_ context.Context, in *store.ExamResourceUploadFinalization, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
+func (s *storeFake) FinalizeUpload(_ context.Context, in *store.ExamResourceUploadFinalization, command *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
 	s.f.order = append(s.f.order, "finalize")
 	s.finalizeCalls++
 	s.finalization, s.idempotency = in, command
 	if s.replayAfterFirst && s.committed != nil {
-		return &store.ExamResourceCommandResult{Value: s.committed, Replayed: true}, nil
+		replay := *s.committed
+		replay.Replayed = true
+		return &replay, nil
 	}
-	record := store.ExamResourceRecord{Resource: in.Resource, Rendition: in.Rendition, DraftRevision: in.ExpectedDraftRevision + 1}
+	receipt := store.ExamResourceReceipt{ResourceID: in.Resource.ID, DraftRevision: in.ExpectedDraftRevision + 1, Changed: true, Replayed: s.replayed}
 	if s.replayAfterFirst {
-		s.committed = &record
+		s.committed = &receipt
 	}
-	return &store.ExamResourceCommandResult{Value: &record, Replayed: s.replayed}, nil
+	return &receipt, nil
 }
-func (s *storeFake) UpdateMetadata(_ context.Context, input *store.ExamResourceMetadataUpdate, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
+
+// Committed reports the command the fake committed first when replayAfterFirst
+// is set; Replay returns its receipt as a replay.
+func (s *storeFake) Committed(context.Context, *store.CommandIdempotency) (bool, error) {
+	s.f.order = append(s.f.order, "committed")
+	return s.replayAfterFirst && s.committed != nil, nil
+}
+func (s *storeFake) Replay(_ context.Context, _ store.ExamDraftContentChange, command *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
+	s.f.order = append(s.f.order, "replay")
+	s.replayCalls++
+	s.idempotency = command
+	replay := *s.committed
+	replay.Replayed = true
+	return &replay, nil
+}
+func (s *storeFake) UpdateMetadata(_ context.Context, input *store.ExamResourceMetadataUpdate, command *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
 	s.updateCalls++
 	s.metadataUpdate, s.idempotency = input, command
 	return s.updateResult, s.updateErr
 }
-func (s *storeFake) RestoreContent(_ context.Context, input *store.ExamResourceContentRestore, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
+func (s *storeFake) RestoreContent(_ context.Context, input *store.ExamResourceContentRestore, command *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
 	s.updateCalls++
 	s.restore, s.idempotency = input, command
 	return s.updateResult, s.updateErr
 }
-func (s *storeFake) Reorder(_ context.Context, _ *store.ExamResourceReorder, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
+func (s *storeFake) Reorder(_ context.Context, _ *store.ExamResourceReorder, command *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
 	s.reorderCalls++
 	s.idempotency = command
 	return s.reorderResult, s.reorderErr
@@ -208,10 +235,9 @@ func (a *accessFake) Get(context.Context, model.ExamID, model.UserID) (*store.Ex
 	draft.Revision = a.draftRevision
 	return &store.ExamAuthoringSnapshot{Exam: exam, Draft: draft, ActorIsManager: true}, nil
 }
-func (s *storeFake) Remove(_ context.Context, input *store.ExamResourceRemoval, command *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
+func (s *storeFake) Remove(_ context.Context, input *store.ExamResourceRemoval, command *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
 	s.idempotency = command
-	record := testRecord(input.ExamID, input.ResourceID, model.NewFileEntryID(), model.NewFileRevisionID(), input.ExpectedDraftRevision+1)
-	return &store.ExamResourceCommandResult{Value: &record, DraftRevision: input.ExpectedDraftRevision + 1}, nil
+	return &store.ExamResourceReceipt{ResourceID: input.ResourceID, DraftRevision: input.ExpectedDraftRevision + 1, Changed: true}, nil
 }
 
 type membershipFake struct {
@@ -221,12 +247,14 @@ type membershipFake struct {
 	err   error
 }
 
-func (m *membershipFake) ListActiveByUser(context.Context, model.UserID, time.Time) ([]*model.AcademicUnitMember, error) {
+func (m *membershipFake) IsCurrentMember(_ context.Context, userID model.UserID, unitID model.AcademicUnitID) (bool, error) {
 	m.f.order = append(m.f.order, "membership")
 	if m.items == nil {
-		return []*model.AcademicUnitMember{{AcademicUnitID: m.f.unitID, UserID: m.f.userID}}, m.err
+		return userID == m.f.userID && unitID == m.f.unitID, m.err
 	}
-	return m.items, m.err
+	return slices.ContainsFunc(m.items, func(item *model.AcademicUnitMember) bool {
+		return item != nil && item.AcademicUnitID == unitID
+	}), m.err
 }
 
 // auditBegan reports whether the auditor recorded a mutation attempt.
@@ -256,6 +284,7 @@ func draftUpdated(t *testing.T, examID model.ExamID, draftRevision int64) realti
 type contentFake struct {
 	f               *fixture
 	storeCalls      int
+	removed         []model.FileRevisionID
 	storeErr        error
 	openedRevision  model.FileRevisionID
 	openedRendition model.FileRenditionID
@@ -274,7 +303,8 @@ func (c *contentFake) OpenExamResource(_ context.Context, revision model.FileRev
 	c.openedRevision, c.openedRendition = revision, rendition
 	return io.NopCloser(strings.NewReader("protected")), nil
 }
-func (c *contentFake) RemoveExamResource(context.Context, model.FileRevisionID, model.FileRenditionID) error {
+func (c *contentFake) RemoveExamResource(_ context.Context, revision model.FileRevisionID, _ model.FileRenditionID) error {
+	c.removed = append(c.removed, revision)
 	return nil
 }
 func testRecord(examID model.ExamID, resourceID model.ExamResourceID, entryID model.FileEntryID, revisionID model.FileRevisionID, draftRevision int64) store.ExamResourceRecord {

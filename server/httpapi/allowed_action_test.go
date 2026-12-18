@@ -32,7 +32,7 @@ func TestAllowedActionsAnswersEveryItemInOrder(t *testing.T) {
 	fixture := accesstest.New(t, accesstest.Options{
 		Grants: []accesstest.Grant{institutionWide(principal.UserID, model.ActionUserView, model.ActionUserManage)}, Users: users,
 	})
-	service := allowedaction.New(allowedaction.Dependencies{Authorizer: fixture.Authorizer, Users: users})
+	service := allowedaction.New(allowedaction.Dependencies{Authorizer: fixture.Authorizer, Users: users, MFAEnabled: func() bool { return false }})
 	httpAPI := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, allowedActionResource(service))
 	serve := func(body string) *httptest.ResponseRecorder {
 		request := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/api/v1/allowed-actions", strings.NewReader(body))

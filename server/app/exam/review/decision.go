@@ -72,16 +72,19 @@ func (s *Service) SaveExamIntegrityDecision(
 	}
 
 	decisionID := s.newDecisionID()
+	// The content is checked before the caller is authorized, so the action is
+	// not known yet.
 	input := store.ExamIntegrityReviewDecisionMutation{
+		Authority:    store.ExamAuthority{Principal: principal},
 		SubmissionID: command.SubmissionID, ReviewID: reviewID, DecisionID: decisionID, FlagID: command.FlagID,
-		ActorUserID: principal.UserID, Outcome: command.Outcome, PrivateRationale: command.PrivateRationale,
+		Outcome: command.Outcome, PrivateRationale: command.PrivateRationale,
 		ExpectedRevision: command.ExpectedDecisionRevision, ExpectedReviewRevision: command.ExpectedReviewRevision, ChangedAt: model.TimeUTC(s.now()),
 	}
 	if decisionErr := input.Validate(); decisionErr != nil {
 		return Result{}, apperror.Invalid("exam.integrity_review.invalid", "decision").Wrap(decisionErr)
 	}
 
-	override, authorization, err := s.authorizeReviewMutation(ctx, inv, command.SubmissionID)
+	authority, authorization, err := s.authorizeReviewMutation(ctx, inv, command.SubmissionID)
 	if err != nil {
 		return Result{}, err
 	}
@@ -89,7 +92,7 @@ func (s *Service) SaveExamIntegrityDecision(
 	at := model.TimeUTC(s.now())
 	auditID, err := s.auditor.Begin(ctx, access.Mutation{
 		Invocation: inv,
-		Action:     model.ActionSubmissionReview,
+		Action:     authority.Action,
 		Resource:   model.Resource{Type: model.ResourceSubmission, ID: command.SubmissionID.String()},
 		ScopeType:  model.RoleScopeAcademicUnit,
 		ScopeID:    authorization.AcademicUnitID.String(),
@@ -106,7 +109,7 @@ func (s *Service) SaveExamIntegrityDecision(
 		return Result{}, err
 	}
 
-	input.ManagerOverride, input.ChangedAt = override, at
+	input.Authority, input.ChangedAt = authority, at
 	input.AuditEventID, input.AuditAt = auditID, at
 	stored, err := s.reviews.SaveDecision(ctx, &input, commandIdempotency)
 	if err != nil {
@@ -156,7 +159,8 @@ func (s *Service) UpdateExamIntegrityReview(
 	}
 
 	input := store.ExamIntegrityReviewDraftMutation{
-		SubmissionID: command.SubmissionID, ReviewID: reviewID, ActorUserID: principal.UserID,
+		Authority:    store.ExamAuthority{Principal: principal},
+		SubmissionID: command.SubmissionID, ReviewID: reviewID,
 		ExpectedRevision: command.ExpectedReviewRevision, ManagerNotes: command.ManagerNotes,
 		StudentRemarksMarkdown: command.StudentRemarksMarkdown, ChangedAt: model.TimeUTC(s.now()),
 	}
@@ -164,7 +168,7 @@ func (s *Service) UpdateExamIntegrityReview(
 		return Result{}, apperror.Invalid("exam.integrity_review.invalid", "draft").Wrap(err)
 	}
 
-	override, authorization, err := s.authorizeReviewMutation(ctx, inv, command.SubmissionID)
+	authority, authorization, err := s.authorizeReviewMutation(ctx, inv, command.SubmissionID)
 	if err != nil {
 		return Result{}, err
 	}
@@ -172,7 +176,7 @@ func (s *Service) UpdateExamIntegrityReview(
 	at := model.TimeUTC(s.now())
 	auditID, err := s.auditor.Begin(ctx, access.Mutation{
 		Invocation: inv,
-		Action:     model.ActionSubmissionReview,
+		Action:     authority.Action,
 		Resource:   model.Resource{Type: model.ResourceSubmission, ID: command.SubmissionID.String()},
 		ScopeType:  model.RoleScopeAcademicUnit,
 		ScopeID:    authorization.AcademicUnitID.String(),
@@ -183,7 +187,7 @@ func (s *Service) UpdateExamIntegrityReview(
 		return Result{}, err
 	}
 
-	input.ManagerOverride, input.ChangedAt = override, at
+	input.Authority, input.ChangedAt = authority, at
 	input.AuditEventID, input.AuditAt = auditID, at
 	stored, err := s.reviews.UpdateDraft(ctx, &input, commandIdempotency)
 	if err != nil {

@@ -20,14 +20,17 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 )
 
 // DecodeJSON reads one application/json body and rejects unknown or duplicate
-// members. The kernel has already bounded the body for this endpoint.
+// members, and members missing, null or misnamed for target's type (see
+// checkJSONShape). The kernel has already bounded the body for this endpoint.
 func DecodeJSON(request *http.Request, target any) error {
 	if err := RequireJSONMediaType(request); err != nil {
 		return err
@@ -52,60 +55,17 @@ func DecodeJSONObject(data []byte, target any) error {
 }
 
 func decodeJSONValue(data []byte, target any) error {
-	tokens := json.NewDecoder(bytes.NewReader(data))
-	tokens.UseNumber()
-	if err := checkJSONMembers(tokens, 0); err != nil {
-		return err
+	// encoding/json would replace invalid UTF-8 with U+FFFD and decode text
+	// the client never sent.
+	if !utf8.Valid(data) {
+		return errors.New("request body must be valid UTF-8")
 	}
-	if _, err := tokens.Token(); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return errors.New("request body must contain one JSON value")
-		}
+	if err := checkJSONBody(data, reflect.TypeOf(target)); err != nil {
 		return err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	return decoder.Decode(target)
-}
-
-func checkJSONMembers(decoder *json.Decoder, depth int) error {
-	token, err := decoder.Token()
-	if err != nil {
-		return err
-	}
-	if token != json.Delim('{') && token != json.Delim('[') {
-		return nil
-	}
-
-	// Match encoding/json's nesting limit before recursing on a container.
-	if depth == 10_000 {
-		return errors.New("JSON nesting limit exceeded")
-	}
-	var keys map[string]struct{}
-	if token == json.Delim('{') {
-		keys = make(map[string]struct{})
-	}
-	for decoder.More() {
-		if keys != nil {
-			member, memberErr := decoder.Token()
-			if memberErr != nil {
-				return memberErr
-			}
-			key, ok := member.(string)
-			if !ok {
-				return errors.New("JSON object member name is invalid")
-			}
-			if _, duplicate := keys[key]; duplicate {
-				return errors.New("JSON object contains a duplicate member")
-			}
-			keys[key] = struct{}{}
-		}
-		if err = checkJSONMembers(decoder, depth+1); err != nil {
-			return err
-		}
-	}
-	_, err = decoder.Token()
-	return err
 }
 
 // Request is what an operation receives, after every kernel check passed.

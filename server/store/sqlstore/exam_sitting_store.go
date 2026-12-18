@@ -308,7 +308,13 @@ func (s SQLExamSittingStore) Schedule(
 		input.AuditAt,
 		command,
 		func(ctx context.Context, tx *sqlxTxWrapper) (*model.ExamSitting, error) {
-			return scheduleExamSitting(ctx, tx, input)
+			return changeExamSittings(ctx, tx, input.Sitting.ExamID, input.Authority, input.Mail,
+				func(exam *lockedExam, eligibilityRevision int64) (*model.ExamSitting, error) {
+					if err := exam.requireActive(); err != nil {
+						return nil, err
+					}
+					return scheduleExamSitting(ctx, tx, input, eligibilityRevision)
+				})
 		},
 	)
 }
@@ -319,7 +325,7 @@ func prepareExamSittingSchedule(input *store.ExamSittingSchedule) error {
 		input.OpenJob == nil ||
 		input.DeadlineJob == nil ||
 		input.Mail == nil ||
-		!input.ActorUserID.IsValid() ||
+		!input.Authority.IsFor(model.ActionExamSittingCreate) ||
 		!input.AuditEventID.IsValid() ||
 		input.AuditAt.IsZero() {
 		return store.NewErrInvalidInput("exam_sitting", "schedule", nil)
@@ -354,7 +360,8 @@ func prepareExamSittingSchedule(input *store.ExamSittingSchedule) error {
 
 // UpdateSchedule changes a scheduled sitting's exam revision, class, or
 // schedule under command, fenced on ExpectedRevision, and returns the retained
-// result on replay.
+// result on replay. A schedule equal to the current one succeeds and leaves the
+// sitting on its revision.
 func (s SQLExamSittingStore) UpdateSchedule(
 	ctx context.Context,
 	input *store.ExamSittingScheduleUpdate,
@@ -370,7 +377,13 @@ func (s SQLExamSittingStore) UpdateSchedule(
 		input.AuditAt,
 		command,
 		func(ctx context.Context, tx *sqlxTxWrapper) (*model.ExamSitting, error) {
-			return updateExamSittingSchedule(ctx, tx, input)
+			return changeExamSittings(ctx, tx, input.ExamID, input.Authority, input.Mail,
+				func(exam *lockedExam, eligibilityRevision int64) (*model.ExamSitting, error) {
+					if err := exam.requireActive(); err != nil {
+						return nil, err
+					}
+					return updateExamSittingSchedule(ctx, tx, input, eligibilityRevision)
+				})
 		},
 	)
 }
@@ -379,7 +392,7 @@ func prepareExamSittingUpdate(input *store.ExamSittingScheduleUpdate) error {
 	if input == nil ||
 		!input.ExamID.IsValid() ||
 		!input.SittingID.IsValid() ||
-		!input.ActorUserID.IsValid() ||
+		!input.Authority.IsFor(model.ActionExamSittingManage) ||
 		input.OpenJob == nil ||
 		input.DeadlineJob == nil ||
 		!input.ExamRevisionID.IsValid() ||
@@ -435,7 +448,13 @@ func (s SQLExamSittingStore) Cancel(
 		input.AuditAt,
 		command,
 		func(ctx context.Context, tx *sqlxTxWrapper) (*model.ExamSitting, error) {
-			return cancelExamSitting(ctx, tx, input)
+			return changeExamSittings(ctx, tx, input.ExamID, input.Authority, input.Mail,
+				func(exam *lockedExam, eligibilityRevision int64) (*model.ExamSitting, error) {
+					if err := exam.requireActive(); err != nil {
+						return nil, err
+					}
+					return cancelExamSitting(ctx, tx, input, eligibilityRevision)
+				})
 		},
 	)
 }
@@ -444,7 +463,7 @@ func prepareExamSittingCancellation(input *store.ExamSittingCancellation) error 
 	if input == nil ||
 		!input.ExamID.IsValid() ||
 		!input.SittingID.IsValid() ||
-		!input.ActorUserID.IsValid() ||
+		!input.Authority.IsFor(model.ActionExamSittingManage) ||
 		input.Mail == nil ||
 		input.ExpectedRevision < 1 ||
 		!input.AuditEventID.IsValid() ||
@@ -493,31 +512,26 @@ func (s SQLExamSittingStore) runExamSittingMutation(
 	return &store.ExamSittingCommandResult{Value: snapshot, Replayed: result.Replayed}, nil
 }
 
-func scheduleExamSitting(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamSittingSchedule) (*model.ExamSitting, error) {
+func scheduleExamSitting(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	input *store.ExamSittingSchedule,
+	eligibilityRevision int64,
+) (*model.ExamSitting, error) {
 	candidate := *input.Sitting
-	disabledEligibilityRevision, err := lockDisabledExamSittingMailChronology(ctx, tx, input.ActorUserID, input.Mail)
-	if err != nil {
-		return nil, err
-	}
-	if lockErr := lockExamSittingLifecycle(ctx, tx); lockErr != nil {
-		return nil, lockErr
-	}
-
-	if selectionErr := guardExamSittingSelection(
+	if err := guardExamSittingLineage(
 		ctx,
 		tx,
 		candidate.ExamID,
-		input.ActorUserID,
-		input.ManagerOverride,
 		candidate.ExamRevisionID,
 		candidate.ClassID,
 		candidate.ScheduledStartAt,
 		candidate.ScheduledEndAt,
-	); selectionErr != nil {
-		return nil, selectionErr
+	); err != nil {
+		return nil, err
 	}
 
-	_, err = tx.Exec(
+	_, err := tx.Exec(
 		ctx,
 		`INSERT INTO exam_sittings (
 			id, exam_id, exam_revision_id, exam_revision_sealed, class_id, scheduled_start_at, scheduled_end_at,
@@ -546,7 +560,7 @@ func scheduleExamSitting(ctx context.Context, tx *sqlxTxWrapper, input *store.Ex
 	if err := insertExamSittingLifecycleJob(ctx, tx, input.DeadlineJob); err != nil {
 		return nil, err
 	}
-	if err := insertExamSittingMailFanout(ctx, tx, input.Mail, &candidate, "", input.ActorUserID, disabledEligibilityRevision); err != nil {
+	if err := insertExamSittingMailFanout(ctx, tx, input.Mail, &candidate, "", input.Authority.UserID(), eligibilityRevision); err != nil {
 		return nil, err
 	}
 	if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examSittingAudit(&candidate, false, "")); err != nil {
@@ -556,18 +570,12 @@ func scheduleExamSitting(ctx context.Context, tx *sqlxTxWrapper, input *store.Ex
 	return &candidate, nil
 }
 
-func updateExamSittingSchedule(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamSittingScheduleUpdate) (*model.ExamSitting, error) {
-	disabledEligibilityRevision, err := lockDisabledExamSittingMailChronology(ctx, tx, input.ActorUserID, input.Mail)
-	if err != nil {
-		return nil, err
-	}
-	if lockErr := lockExamSittingLifecycle(ctx, tx); lockErr != nil {
-		return nil, lockErr
-	}
-	if guardErr := guardExamSittingExam(ctx, tx, input.ExamID, input.ActorUserID, input.ManagerOverride); guardErr != nil {
-		return nil, guardErr
-	}
-
+func updateExamSittingSchedule(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	input *store.ExamSittingScheduleUpdate,
+	eligibilityRevision int64,
+) (*model.ExamSitting, error) {
 	current, err := lockExamSitting(ctx, tx, input.ExamID, input.SittingID)
 	if err != nil {
 		return nil, err
@@ -581,6 +589,9 @@ func updateExamSittingSchedule(ctx context.Context, tx *sqlxTxWrapper, input *st
 
 	priorClassID := current.ClassID
 	mailNeeded := current.ScheduleDiffers(input.ExamRevisionID, input.ClassID, input.ScheduledStartAt, input.ScheduledEndAt)
+	if !mailNeeded && current.JoinWindow.Equal(input.JoinWindow) {
+		return current, completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examSittingAudit(current, false, ""))
+	}
 	if mailNeeded && input.Mail == nil {
 		return nil, store.NewErrInvalidInput("exam_sitting", "mail_fanout", nil)
 	}
@@ -601,12 +612,10 @@ func updateExamSittingSchedule(ctx context.Context, tx *sqlxTxWrapper, input *st
 		return nil, err
 	}
 
-	changed, err := current.ApplySchedule(input.ExamRevisionID, input.ClassID, input.ScheduledStartAt, input.ScheduledEndAt, input.JoinWindow, changedAt)
-	if err != nil {
+	if _, err = current.ApplySchedule(
+		input.ExamRevisionID, input.ClassID, input.ScheduledStartAt, input.ScheduledEndAt, input.JoinWindow, changedAt,
+	); err != nil {
 		return nil, store.NewErrInvalidInput("exam_sitting", "schedule", nil).Wrap(err)
-	}
-	if !changed {
-		return nil, store.NewErrConflict("exam_sitting", "exam_sitting_no_changes", nil)
 	}
 
 	result, err := tx.Exec(
@@ -653,8 +662,8 @@ func updateExamSittingSchedule(ctx context.Context, tx *sqlxTxWrapper, input *st
 			input.Mail,
 			current,
 			priorClassID,
-			input.ActorUserID,
-			disabledEligibilityRevision,
+			input.Authority.UserID(),
+			eligibilityRevision,
 		); err != nil {
 			return nil, err
 		}
@@ -667,18 +676,12 @@ func updateExamSittingSchedule(ctx context.Context, tx *sqlxTxWrapper, input *st
 	return current, nil
 }
 
-func cancelExamSitting(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamSittingCancellation) (*model.ExamSitting, error) {
-	disabledEligibilityRevision, err := lockDisabledExamSittingMailChronology(ctx, tx, input.ActorUserID, input.Mail)
-	if err != nil {
-		return nil, err
-	}
-	if lockErr := lockExamSittingLifecycle(ctx, tx); lockErr != nil {
-		return nil, lockErr
-	}
-	if guardErr := guardExamSittingExam(ctx, tx, input.ExamID, input.ActorUserID, input.ManagerOverride); guardErr != nil {
-		return nil, guardErr
-	}
-
+func cancelExamSitting(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	input *store.ExamSittingCancellation,
+	eligibilityRevision int64,
+) (*model.ExamSitting, error) {
 	current, err := lockExamSitting(ctx, tx, input.ExamID, input.SittingID)
 	if err != nil {
 		return nil, err
@@ -727,7 +730,7 @@ func cancelExamSitting(ctx context.Context, tx *sqlxTxWrapper, input *store.Exam
 		ctx,
 		tx,
 		current,
-		input.ActorUserID,
+		input.Authority.UserID(),
 		"manager_canceled",
 		input.PrivateReason,
 		input.AuditEventID,
@@ -741,8 +744,8 @@ func cancelExamSitting(ctx context.Context, tx *sqlxTxWrapper, input *store.Exam
 		input.Mail,
 		current,
 		current.ClassID,
-		input.ActorUserID,
-		disabledEligibilityRevision,
+		input.Authority.UserID(),
+		eligibilityRevision,
 	); err != nil {
 		return nil, err
 	}
@@ -902,7 +905,7 @@ func examSittingStructureStatus(
 			AND ap.archived_at IS NULL
 			AND e.archived_at IS NULL
 			AND ap.institution_id = au.institution_id
-		FOR UPDATE OF c, pl, p, au, ap`,
+		FOR SHARE OF c, pl, p, au, ap`,
 		sitting.ScheduledStartAt,
 		model.TimeUTC(proposedEnd),
 		sitting.ExamID.String(),
@@ -1041,55 +1044,35 @@ func lockExamSitting(ctx context.Context, tx *sqlxTxWrapper, examID model.ExamID
 	return row.model()
 }
 
-type examSittingExamGuard struct {
-	ArchivedAt     sql.NullTime `db:"archived_at"`
-	ActorIsManager bool         `db:"actor_is_manager"`
-}
-
-func guardExamSittingExam(ctx context.Context, tx *sqlxTxWrapper, examID model.ExamID, actorID model.UserID, override bool) error {
-	return guardExamSittingManagerExam(ctx, tx, examID, actorID, override, false)
-}
-
-func guardExamSittingManagerExam(
+// changeExamSittings makes one change that someone was authorized to make to an
+// exam's sittings. Between the actor's credential and the exam it locks the mail
+// audience, if the change should have sent mail and mail is off, and then the
+// academic structure: the order in which enrolling someone in a class locks
+// them. eligibilityRevision is the audience's revision then, and 0 otherwise.
+func changeExamSittings(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	examID model.ExamID,
-	actorID model.UserID,
-	override, allowArchived bool,
-) error {
-	var guard examSittingExamGuard
-	if err := tx.Get(ctx, &guard, `SELECT e.archived_at,
-			`+examManagerExistsSQL+` AS actor_is_manager
-		FROM exams e
-		WHERE e.id = ?
-		FOR UPDATE OF e`, actorID.String(), examID.String()); err != nil {
-		return translateError("exam", examID.String(), err)
+	actor store.ExamAuthority,
+	mail *store.ExamSittingMailFanout,
+	change func(exam *lockedExam, eligibilityRevision int64) (*model.ExamSitting, error),
+) (*model.ExamSitting, error) {
+	authority, err := lockAuthority(ctx, tx, actor.Principal)
+	if err != nil {
+		return nil, err
 	}
-
-	if !guard.ActorIsManager && !override {
-		return store.NewErrNotFound("exam_manager", actorID.String())
+	var eligibilityRevision int64
+	if mail != nil && mail.Bundle == nil {
+		if eligibilityRevision, err = currentUserMailEligibilityRevision(ctx, tx); err != nil {
+			return nil, err
+		}
 	}
-	if guard.ArchivedAt.Valid && !allowArchived {
-		return store.NewErrConflict("exam", "exam_archived", nil)
+	if err = lockExamSittingLifecycle(ctx, tx); err != nil {
+		return nil, err
 	}
-
-	return nil
-}
-
-func guardExamSittingSelection(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	examID model.ExamID,
-	actorID model.UserID,
-	override bool,
-	revisionID model.ExamRevisionID,
-	classID model.ClassID,
-	startAt, endAt time.Time,
-) error {
-	if err := guardExamSittingExam(ctx, tx, examID, actorID, override); err != nil {
-		return err
-	}
-	return guardExamSittingLineage(ctx, tx, examID, revisionID, classID, startAt, endAt)
+	return changeExamWith(ctx, tx, authority, examID, actor, lockExamToChange, func(exam *lockedExam) (*model.ExamSitting, error) {
+		return change(exam, eligibilityRevision)
+	})
 }
 
 func guardExamSittingLineage(
@@ -1144,7 +1127,7 @@ func guardExamSittingLineage(
 			AND au.archived_at IS NULL
 			AND ap.archived_at IS NULL
 			AND ap.institution_id = au.institution_id
-		FOR UPDATE OF c, pl, p, au, ap`, model.TimeUTC(startAt), model.TimeUTC(endAt), examID.String(), classID.String())
+		FOR SHARE OF c, pl, p, au, ap`, model.TimeUTC(startAt), model.TimeUTC(endAt), examID.String(), classID.String())
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.NewErrConflict("exam_sitting", "exam_sitting_class_lineage", nil)
 	}

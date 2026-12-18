@@ -32,20 +32,19 @@ func TestAuthenticationRefreshUsesControlledRuntimeAndPreservesReplayEffects(t *
 	refresh := base64.RawURLEncoding.EncodeToString([]byte("abcdefghijklmnopqrstuvwxyzABCDEF"))
 	presentedRefresh := base64.RawURLEncoding.EncodeToString([]byte("fedcba9876543210fedcba9876543210"))
 	for _, test := range []struct {
-		name       string
-		replay     bool
-		wantCode   string
-		wantEffect realtimetest.Method
+		name        string
+		replay      bool
+		wantCode    string
+		wantEffects []realtimetest.Method
 	}{
-		{name: "success", wantEffect: realtimetest.AuthenticationCacheInvalidated},
-		{name: "replay", replay: true, wantCode: "authentication.token_invalid", wantEffect: realtimetest.SessionsRevoked},
+		{name: "success", wantEffects: []realtimetest.Method{}},
+		{name: "replay", replay: true, wantCode: "authentication.token_invalid", wantEffects: []realtimetest.Method{realtimetest.SessionsRevoked}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			persistence := newAuthenticationStoreFake()
 			persistence.users[user.ID.String()] = user
 			persistence.rotation = &store.SessionRotation{
 				Session: session, ReplayDetected: test.replay,
-				RevokedAccessHashes: []string{"old-access-hash"},
 			}
 			effects := &realtimetest.Publisher{}
 			credentials := []string{access, refresh}
@@ -66,8 +65,9 @@ func TestAuthenticationRefreshUsesControlledRuntimeAndPreservesReplayEffects(t *
 				require.Equal(t, refresh, tokens.RefreshToken, "tokens = %#v, want controlled credentials", tokens)
 			}
 			require.Equal(t, 2*time.Hour, persistence.rotationInput.IdleTTL)
-			// Contract: the rotation publishes exactly one effect.
-			require.Equal(t, []realtimetest.Method{test.wantEffect}, publishedMethods(effects), "effect")
+			// Contract: a successful rotation leaves the Session's connections
+			// open; a replay revokes the Session and publishes exactly that.
+			require.Equal(t, test.wantEffects, publishedMethods(effects), "effects")
 		})
 	}
 }
@@ -91,7 +91,7 @@ func TestRefreshReturnsCommittedTokensWithoutAnotherUserRead(t *testing.T) {
 	require.Equal(t, session.ID, refreshed.ID)
 	require.NotEmpty(t, tokens.AccessToken)
 	require.NotEmpty(t, tokens.RefreshToken)
-	require.Equal(t, []realtimetest.Method{realtimetest.AuthenticationCacheInvalidated}, publishedMethods(effects))
+	require.Empty(t, publishedMethods(effects))
 }
 
 func TestRefreshWithdrawalPublishesFencedAttempts(t *testing.T) {
@@ -110,7 +110,7 @@ func TestRefreshWithdrawalPublishesFencedAttempts(t *testing.T) {
 	persistence.sessions[session.ID.String()] = session
 	persistence.accessByHash[accessHash] = &model.SessionCredential{SessionID: session.ID}
 	persistence.rotation = &store.SessionRotation{
-		Session: session, InactiveUser: true, RevokedAccessHashes: []string{accessHash},
+		Session: session, InactiveUser: true,
 		FencedAttempts: []model.SessionFencedAttempt{fenced},
 	}
 	effects := &realtimetest.Publisher{}
@@ -122,5 +122,5 @@ func TestRefreshWithdrawalPublishesFencedAttempts(t *testing.T) {
 	require.Nil(t, tokens)
 	require.Equal(t, []realtimetest.Method{realtimetest.SessionsRevoked}, publishedMethods(effects))
 	require.Equal(t, realtimetest.Call{Method: realtimetest.SessionsRevoked, UserID: user.ID,
-		SessionIDs: []model.SessionID{session.ID}, AccessTokenHashes: []string{accessHash}, FencedAttempts: []model.SessionFencedAttempt{fenced}}, effects.Calls()[0])
+		SessionIDs: []model.SessionID{session.ID}, FencedAttempts: []model.SessionFencedAttempt{fenced}}, effects.Calls()[0])
 }

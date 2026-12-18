@@ -42,54 +42,12 @@ func (s *Service) ReauthenticatePassword(
 		return nil, apperror.New("authentication.reauthentication_method_required")
 	}
 
-	receipt, limited, err := s.attempts.account(ctx, authenticationAttemptIntent{
-		purpose: authenticationAttemptPurposeReauthentication,
-		window:  s.loginRateLimit.Window,
-		limits: []AttemptLimit{
-			{
-				dimension: authenticationAttemptDimensionIdentitySource,
-				maximum:   s.loginRateLimit.MaximumAttempts,
-				identity:  principal.UserID.String(),
-				source:    command.Source,
-			},
-			{dimension: authenticationAttemptDimensionSource, maximum: s.loginRateLimit.MaximumSourceAttempts, source: command.Source},
-		},
-	})
+	receipt, err := s.limitReauthentication(ctx, principal.UserID, command.Source)
 	if err != nil {
-		return nil, RateLimitUnavailableAppError(err)
-	}
-	if limited {
-		return nil, RateLimitedAppError(s.loginRateLimit.Window)
+		return nil, err
 	}
 
-	allowed, err := s.accessPolicy.AllowsLocalLogin(ctx)
-	if err != nil {
-		return nil, authenticationUnavailable(err)
-	}
-	if !allowed || command.Password == "" || len(command.Password) > model.PasswordMaximumBytes {
-		return nil, invalidCredentialsAppError()
-	}
-
-	user, err := s.users.Get(ctx, principal.UserID)
-	if err != nil {
-		return nil, reauthenticationStoreErrors.Translate(err)
-	}
-	if !user.IsActive() {
-		return nil, invalidCredentialsAppError()
-	}
-
-	credential, err := s.passwords.GetByUser(ctx, principal.UserID)
-	if err != nil {
-		return nil, reauthenticationStoreErrors.Translate(err)
-	}
-
-	if err = s.hasher.Verify(ctx, credential.PasswordHash, command.Password); err != nil {
-		if errors.Is(err, ErrPasswordMismatch) {
-			return nil, invalidCredentialsAppError()
-		}
-		return nil, passwordWorkError(err, "authentication.internal")
-	}
-
+	var proof *reauthenticationProof
 	result, err := access.RunAudited(ctx, s.auditor, access.Mutation{
 		Invocation: inv,
 		Action:     model.ActionAuthenticationReauthenticate,
@@ -98,18 +56,21 @@ func (s *Service) ReauthenticatePassword(
 		Value:      map[string]any{"session_id": principal.SessionID.String()},
 		At:         s.now(),
 	}, func(ctx context.Context, reference access.MutationReference) (*store.SessionReauthenticationResult, error) {
-		auditID := reference.ID
 		credentialID, parseErr := model.ParseSessionCredentialID(principal.CredentialID.String())
 		if parseErr != nil {
 			return nil, parseErr
+		}
+		var proveErr error
+		if proof, proveErr = s.proveReauthenticationPassword(ctx, principal.UserID, command.Password); proveErr != nil {
+			return nil, proveErr
 		}
 
 		return s.sessions.ReauthenticatePassword(ctx, &store.SessionPasswordReauthentication{
 			SessionID:     principal.SessionID,
 			UserID:        principal.UserID,
 			CredentialID:  credentialID,
-			PasswordProof: store.PasswordCredentialProof{ID: credential.ID, Revision: credential.Revision},
-			AuditEventID:  auditID,
+			PasswordProof: proof.password,
+			AuditEventID:  reference.ID,
 		})
 	}, reauthenticationStoreErrors.Translate)
 	if err != nil {
@@ -119,12 +80,108 @@ func (s *Service) ReauthenticatePassword(
 		return nil, authenticationUnavailable(errors.New("reauthentication returned no Session"))
 	}
 
-	s.security.AuthenticationCacheInvalidated(ctx, principal.UserID, result.AccessTokenHashes)
-	if err := s.attempts.reset(ctx, receipt, authenticationAttemptDimensionIdentitySource); err != nil {
-		s.warn(ctx, "reauthentication rate-limit reset failed", err)
+	s.resetReauthenticationAttempts(ctx, receipt, proof)
+	return result.Session, nil
+}
+
+// limitReauthentication counts one password reauthentication attempt per
+// account and source, and per source. A refusal here is not audited, as a
+// sign-in's is not, so a flood cannot grow the audit table.
+func (s *Service) limitReauthentication(
+	ctx context.Context,
+	userID model.UserID,
+	source string,
+) (authenticationAttemptReceipt, error) {
+	receipt, limited, err := s.attempts.account(ctx, authenticationAttemptIntent{
+		purpose: authenticationAttemptPurposeReauthentication,
+		window:  s.loginRateLimit.Window,
+		limits: []AttemptLimit{
+			{
+				dimension: authenticationAttemptDimensionIdentitySource,
+				maximum:   s.loginRateLimit.MaximumAttempts,
+				identity:  userID.String(),
+				source:    source,
+			},
+			{dimension: authenticationAttemptDimensionSource, maximum: s.loginRateLimit.MaximumSourceAttempts, source: source},
+		},
+	})
+	if err != nil {
+		return receipt, RateLimitUnavailableAppError(err)
+	}
+	if limited {
+		return receipt, RateLimitedAppError(s.loginRateLimit.Window)
+	}
+	return receipt, nil
+}
+
+// reauthenticationProof is a signed-in user's checked password.
+type reauthenticationProof struct {
+	password store.PasswordCredentialProof
+	failures authenticationFailureSubject
+}
+
+// proveReauthenticationPassword checks the password of a user who is
+// already signed in, for the web or Desktop reauthentication. A wrong
+// password counts as a failed sign-in of the account: the two share the
+// account's failure delay, so alternating them gains no guesses. The
+// caller audits a refusal.
+func (s *Service) proveReauthenticationPassword(
+	ctx context.Context,
+	userID model.UserID,
+	password string,
+) (*reauthenticationProof, error) {
+	allowed, err := s.accessPolicy.AllowsLocalLogin(ctx)
+	if err != nil {
+		return nil, authenticationUnavailable(err)
+	}
+	if !allowed || password == "" || len(password) > model.PasswordMaximumBytes {
+		return nil, invalidCredentialsAppError()
 	}
 
-	return result.Session, nil
+	user, err := s.users.Get(ctx, userID)
+	if err != nil {
+		return nil, reauthenticationStoreErrors.Translate(err)
+	}
+	if user == nil || !user.IsActive() {
+		return nil, invalidCredentialsAppError()
+	}
+
+	failures, err := s.delayAfterLoginFailures(ctx, "", user)
+	if err != nil {
+		return nil, err
+	}
+
+	credential, err := s.passwords.GetByUser(ctx, userID)
+	if err != nil {
+		return nil, reauthenticationStoreErrors.Translate(err)
+	}
+
+	if err = s.hasher.Verify(ctx, credential.PasswordHash, password); err != nil {
+		if errors.Is(err, ErrPasswordMismatch) {
+			return nil, s.recordLoginFailure(ctx, failures)
+		}
+		return nil, passwordWorkError(err, "authentication.internal")
+	}
+
+	return &reauthenticationProof{
+		password: store.PasswordCredentialProof{ID: credential.ID, Revision: credential.Revision},
+		failures: failures,
+	}, nil
+}
+
+// resetReauthenticationAttempts forgets the account's attempts from this
+// source and its failed sign-ins once the password was proved.
+func (s *Service) resetReauthenticationAttempts(
+	ctx context.Context,
+	receipt authenticationAttemptReceipt,
+	proof *reauthenticationProof,
+) {
+	if err := errors.Join(
+		s.attempts.reset(ctx, receipt, authenticationAttemptDimensionIdentitySource),
+		s.attempts.clearFailures(ctx, proof.failures),
+	); err != nil {
+		s.warn(ctx, "reauthentication rate-limit reset failed", err)
+	}
 }
 
 var reauthenticationStoreErrors = apperror.StoreTable{

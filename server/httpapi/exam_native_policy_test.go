@@ -45,7 +45,7 @@ func TestExamNativePolicyHTTPStrictBoundary(t *testing.T) {
 				want = http.StatusOK
 			}
 			require.Equal(t, want, response.Code, "status = %d: %s", response.Code, response.Body.String())
-			require.Equal(t, name == "valid", len(f.exams.nativePolicyUpdates) == 1, "invalid command crossed boundary")
+			require.Equal(t, name == "valid", len(f.exams.draftEdits) == 1, "invalid command crossed boundary")
 		})
 	}
 }

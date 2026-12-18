@@ -70,7 +70,7 @@ func (s *Service) ReadExamSitting(
 
 	// Private reasons are for the sitting's managers; a viewer who may not
 	// manage it reads the sitting without them.
-	if _, err = s.authorizeSittingManage(ctx, inv, sittingID); err != nil {
+	if _, err = s.AuthorizeSittingManage(ctx, inv, sittingID); err != nil {
 		var fault *apperror.Error
 		if !errors.As(err, &fault) || fault.Code() != "authorization.denied" {
 			return Read{}, err

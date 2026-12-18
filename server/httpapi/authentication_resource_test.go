@@ -71,8 +71,7 @@ func (s *signinSessionStore) Revoke(_ context.Context, input *store.SessionRevoc
 	defer s.mu.Unlock()
 	s.revocations = append(s.revocations, input)
 	return &store.SessionRevocationResult{
-		Session:     &model.Session{ID: input.SessionID, UserID: input.UserID, RevocationReason: input.Reason},
-		TokenHashes: []string{model.HashToken("access")},
+		Session: &model.Session{ID: input.SessionID, UserID: input.UserID, RevocationReason: input.Reason},
 	}, nil
 }
 

@@ -41,7 +41,7 @@ func TestLocalAuthenticationRejectsRehashCapacityBeforeProofAndMutation(t *testi
 			competed.Do(func() { saturatePasswordWork(t, passwordHasherOf(t, service)) })
 		}
 	}}
-	proof, err := service.authenticateLocal(ctx, LoginCommand{
+	proof, _, err := service.proveLocal(ctx, LoginCommand{
 		LoginID: user.Email, Password: password, ClientType: model.SessionClientWeb, Source: "192.0.2.8",
 	})
 	require.Nil(t, proof, "saturated rehash = %#v/%v, rejected work", proof, err)
@@ -76,7 +76,7 @@ func TestLocalAuthenticationRejectsRehashConflictBeforeReturningProof(t *testing
 	service.mfaCredentials = &mfaApplicationStoreFake{
 		afterCredentialGet: func() { delete(persistence.passwords, user.ID.String()) },
 	}
-	proof, err := service.authenticateLocal(ctx, LoginCommand{
+	proof, _, err := service.proveLocal(ctx, LoginCommand{
 		LoginID: user.Email, Password: password, ClientType: model.SessionClientWeb, Source: "192.0.2.11",
 	})
 	require.Nil(t, proof, "authenticate removed password = %#v, %v", proof, err)
@@ -104,7 +104,7 @@ func TestLocalAuthenticationRehashPreservesPasswordProof(t *testing.T) {
 		require.Equal(t, int64(2), recorder.finished.Load(), "MFA ran before password work completed and released its permits")
 		require.Empty(t, passwordHasherOf(t, service).work, "MFA ran before password work completed and released its permits")
 	}}
-	proof, err := service.authenticateLocal(ctx, LoginCommand{
+	proof, _, err := service.proveLocal(ctx, LoginCommand{
 		LoginID: user.Email, Password: password, ClientType: model.SessionClientWeb, Source: "192.0.2.12",
 	})
 	require.NoError(t, err)

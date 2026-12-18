@@ -22,13 +22,7 @@ import (
 type createExamRequest struct {
 	AcademicUnitID       string `json:"academic_unit_id"`
 	Title                string `json:"title"`
-	InstructionsMarkdown string `json:"instructions_markdown"`
-}
-
-type editExamDraftTextRequest struct {
-	ExpectedDraftRevision int64                  `json:"expected_revision"`
-	Title                 route.Optional[string] `json:"title"`
-	InstructionsMarkdown  route.Optional[string] `json:"instructions_markdown"`
+	InstructionsMarkdown string `json:"instructions_markdown,omitempty"`
 }
 
 type archiveExamRequest struct {
@@ -130,12 +124,6 @@ type examPolicyResponse struct {
 	Help           examHelpPolicyDocument       `json:"help"`
 }
 
-// examHelpPolicyDocument is the help policy, as requested and as returned.
-type examHelpPolicyDocument struct {
-	Enabled  bool `json:"enabled"`
-	Requests int  `json:"requests"`
-}
-
 type examConnectionPolicyResponse struct {
 	Outcome string `json:"outcome"`
 }
@@ -222,169 +210,13 @@ func examResource(app *exam.Authoring, resolver *people.Resolver) route.Resource
 			},
 			Handle: h.get,
 		},
-		route.Endpoint{
-			Method:      http.MethodPatch,
-			Path:        draft,
-			Auth:        route.AuthPrincipalRequired,
-			Idempotency: route.IdempotencyRequired,
-			Errors: []string{
-				"authorization.request.invalid",
-				"authorization.unavailable",
-				"audit.unavailable",
-				"request.invalid",
-				"resource.not_found",
-				"exam.invalid",
-				"exam.archived",
-				"exam.draft.revision_conflict",
-				"exam.draft.no_changes",
-				"exam.unavailable",
-				"idempotency.key_required",
-				"idempotency.key_invalid",
-				"idempotency.conflict",
-				"idempotency.in_progress",
-			},
-			Handle: h.editDraftText,
-		},
-		route.Endpoint{
-			Method:      http.MethodPut,
-			Path:        focusLossPolicy,
-			Auth:        route.AuthPrincipalRequired,
-			Idempotency: route.IdempotencyRequired,
-			Errors: []string{
-				"authorization.request.invalid",
-				"authorization.unavailable",
-				"audit.unavailable",
-				"request.invalid",
-				"resource.not_found",
-				"exam.invalid",
-				"exam.archived",
-				"exam.draft.revision_conflict",
-				"exam.draft.no_changes",
-				"exam.unavailable",
-				"idempotency.key_required",
-				"idempotency.key_invalid",
-				"idempotency.conflict",
-				"idempotency.in_progress",
-			},
-			Handle: h.configureDraftFocusLoss,
-		},
-		route.Endpoint{
-			Method:      http.MethodPut,
-			Path:        helpPolicy,
-			Auth:        route.AuthPrincipalRequired,
-			Idempotency: route.IdempotencyRequired,
-			Errors: []string{
-				"authorization.request.invalid",
-				"authorization.unavailable",
-				"audit.unavailable",
-				"request.invalid",
-				"resource.not_found",
-				"exam.invalid",
-				"exam.archived",
-				"exam.draft.revision_conflict",
-				"exam.draft.no_changes",
-				"exam.unavailable",
-				"idempotency.key_required",
-				"idempotency.key_invalid",
-				"idempotency.conflict",
-				"idempotency.in_progress",
-			},
-			Handle: h.configureDraftHelp,
-		},
-		route.Endpoint{
-			Method:      http.MethodPut,
-			Path:        executionPolicy,
-			Auth:        route.AuthPrincipalRequired,
-			Idempotency: route.IdempotencyRequired,
-			Errors: []string{
-				"authorization.request.invalid",
-				"authorization.unavailable",
-				"audit.unavailable",
-				"request.invalid",
-				"resource.not_found",
-				"exam.invalid",
-				"exam.archived",
-				"exam.draft.revision_conflict",
-				"exam.draft.no_changes",
-				"exam.execution.profile_unusable",
-				"exam.unavailable",
-				"idempotency.key_required",
-				"idempotency.key_invalid",
-				"idempotency.conflict",
-				"idempotency.in_progress",
-			},
-			Handle: h.configureDraftExecution,
-		},
-		route.Endpoint{
-			Method:      http.MethodPut,
-			Path:        assistantPolicy,
-			Auth:        route.AuthPrincipalRequired,
-			Idempotency: route.IdempotencyRequired,
-			Errors: []string{
-				"authorization.request.invalid",
-				"authorization.unavailable",
-				"audit.unavailable",
-				"request.invalid",
-				"resource.not_found",
-				"exam.invalid",
-				"exam.archived",
-				"exam.draft.revision_conflict",
-				"exam.draft.no_changes",
-				"exam.assistant.profile_unusable",
-				"exam.unavailable",
-				"idempotency.key_required",
-				"idempotency.key_invalid",
-				"idempotency.conflict",
-				"idempotency.in_progress",
-			},
-			Handle: h.configureDraftAssistant,
-		},
-		route.Endpoint{
-			Method:      http.MethodPut,
-			Path:        nativePolicy,
-			Auth:        route.AuthPrincipalRequired,
-			Idempotency: route.IdempotencyRequired,
-			Errors: []string{
-				"authorization.request.invalid",
-				"authorization.unavailable",
-				"audit.unavailable",
-				"request.invalid",
-				"resource.not_found",
-				"exam.invalid",
-				"exam.archived",
-				"exam.draft.revision_conflict",
-				"exam.draft.no_changes",
-				"exam.unavailable",
-				"idempotency.key_required",
-				"idempotency.key_invalid",
-				"idempotency.conflict",
-				"idempotency.in_progress",
-			},
-			Handle: h.configureDraftNativePolicy,
-		},
-		route.Endpoint{
-			Method:      http.MethodPut,
-			Path:        browserPolicy,
-			Auth:        route.AuthPrincipalRequired,
-			Idempotency: route.IdempotencyRequired,
-			Errors: []string{
-				"authorization.request.invalid",
-				"authorization.unavailable",
-				"audit.unavailable",
-				"request.invalid",
-				"resource.not_found",
-				"exam.invalid",
-				"exam.archived",
-				"exam.draft.revision_conflict",
-				"exam.draft.no_changes",
-				"exam.unavailable",
-				"idempotency.key_required",
-				"idempotency.key_invalid",
-				"idempotency.conflict",
-				"idempotency.in_progress",
-			},
-			Handle: h.configureDraftBrowserPolicy,
-		},
+		draftEditEndpoint(http.MethodPatch, draft, h.editDraftText),
+		draftEditEndpoint(http.MethodPut, focusLossPolicy, h.configureDraftFocusLoss),
+		draftEditEndpoint(http.MethodPut, helpPolicy, h.configureDraftHelp),
+		draftEditEndpoint(http.MethodPut, executionPolicy, h.configureDraftExecution, "exam.execution.profile_unusable"),
+		draftEditEndpoint(http.MethodPut, assistantPolicy, h.configureDraftAssistant, "exam.assistant.profile_unusable"),
+		draftEditEndpoint(http.MethodPut, nativePolicy, h.configureDraftNativePolicy),
+		draftEditEndpoint(http.MethodPut, browserPolicy, h.configureDraftBrowserPolicy),
 		route.Endpoint{
 			Method:      http.MethodPost,
 			Path:        archive,
@@ -604,40 +436,6 @@ func (h examHandlers) get(request route.Request) (route.Result, error) {
 	if err != nil {
 		return route.Result{}, err
 	}
-	return h.examJSON(request, http.StatusOK, view)
-}
-
-func (h examHandlers) editDraftText(request route.Request) (route.Result, error) {
-	examID, err := route.PathID[model.ExamID](request, "exam_id")
-	if err != nil {
-		return route.Result{}, err
-	}
-
-	var body editExamDraftTextRequest
-	if err = request.DecodeJSON(&body); err != nil {
-		return route.Result{}, err
-	}
-
-	title := body.Title.ValuePointer()
-	instructions := body.InstructionsMarkdown.ValuePointer()
-	if title == nil && instructions == nil {
-		return route.Result{}, route.InvalidRequest(errors.New("at least one authored field is required"))
-	}
-	if body.ExpectedDraftRevision < 1 {
-		return route.Result{}, route.InvalidRequest(errors.New("must be positive"))
-	}
-
-	view, err := h.app.EditExamDraftText(request.Context, request.Invocation(), exam.EditDraftTextCommand{
-		ExamID:                examID,
-		ExpectedDraftRevision: body.ExpectedDraftRevision,
-		Title:                 title,
-		InstructionsMarkdown:  instructions,
-		IdempotencyKey:        request.IdempotencyKey,
-	})
-	if err != nil {
-		return route.Result{}, err
-	}
-
 	return h.examJSON(request, http.StatusOK, view)
 }
 
@@ -891,10 +689,10 @@ func examPolicyResponseFromModel(policy model.ExamPolicySet) examPolicyResponse 
 		},
 		Execution: examExecutionPolicyDocument{
 			Enabled:     policy.Execution.Enabled,
-			ProfileID:   policy.Execution.Profile.String(),
+			ProfileID:   optionalID(policy.Execution.Profile),
 			RecordInput: policy.Execution.RecordInput,
 			Terminals:   policy.Execution.Terminals,
-			Preview:     policy.Execution.Preview.Clone(),
+			Preview:     examPreviewPolicyDocument(policy.Execution.Preview.Clone()),
 		},
 		Help: examHelpPolicyDocument{Enabled: policy.Help.Enabled, Requests: policy.Help.Requests},
 	}

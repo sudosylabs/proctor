@@ -91,16 +91,11 @@ func (s *Service) ReleaseSittingResults(
 	if s.authorizer.Sittings == nil {
 		return ResultReleaseBatchResult{}, apperror.New("exam.integrity_review.unavailable")
 	}
-	management, unitID, err := s.authorizer.Sittings.AuthorizeSittingRelease(ctx, inv, command.ExamID, command.SittingID)
+	authority, unitID, err := s.authorizer.Sittings.AuthorizeSittingRelease(ctx, inv, command.ExamID, command.SittingID)
 	if err != nil {
 		return ResultReleaseBatchResult{}, err
 	}
-	action := model.ActionSubmissionRelease
-	if management.Override {
-		action = model.ActionSubmissionReleaseOverride
-	}
-
-	audit, err := s.auditor.PrepareAtScope(ctx, inv, action,
+	audit, err := s.auditor.PrepareAtScope(ctx, inv, authority.Action,
 		model.Resource{Type: model.ResourceExamSitting, ID: command.SittingID.String()},
 		model.RoleScopeAcademicUnit, unitID.String(), ResultReleaseBatchOperation, map[string]any{
 			"exam_id":         command.ExamID.String(),
@@ -229,9 +224,9 @@ func (s *Service) releaseBatchItem(
 		item.Outcome = ResultReleaseDenied
 		return item
 	}
-	override, authorization, err := s.authorizeReleaseMutation(ctx, inv, submissionID)
+	authority, authorization, err := s.authorizeReleaseMutation(ctx, inv, submissionID)
 	if err != nil {
-		return releaseBatchAuthorizationFailure(item, err)
+		return releaseBatchFailure(item, err)
 	}
 	review := row.Review
 	if review == nil || review.State != model.SubmissionReviewFinalized {
@@ -251,7 +246,7 @@ func (s *Service) releaseBatchItem(
 	if err == nil {
 		_, err = s.authorizedTerminalMutation(ctx, inv, terminalRun{
 			kind: terminalRelease, operation: store.ExamIntegrityReviewReleaseOperation, command: command,
-			override: override, authorization: authorization, submissionID: submissionID, reviewID: review.ID,
+			authority: authority, authorization: authorization, submissionID: submissionID, reviewID: review.ID,
 			expectedRevision: expected, inBatch: true,
 		})
 	}
@@ -261,12 +256,12 @@ func (s *Service) releaseBatchItem(
 	}
 	code := apperror.CodeOf(publicFailures.Conceal(err), "exam.integrity_review.unavailable")
 	if code != "exam.integrity_review.revision_conflict" && code != "exam.integrity_review.state_conflict" {
-		item.Outcome, item.ErrorCode = ResultReleaseFailed, code
-		return item
+		// The caller may have lost the authority since the check above.
+		return releaseBatchFailure(item, err)
 	}
 	// Recheck the caller's release authority before reading the current state.
 	if _, _, err = s.authorizeReleaseMutation(ctx, inv, submissionID); err != nil {
-		return releaseBatchAuthorizationFailure(item, err)
+		return releaseBatchFailure(item, err)
 	}
 	item.Outcome = ResultReleaseNotFinalized
 	now, readErr := s.reviews.ListSubmissions(ctx, store.SubmissionListOptions{
@@ -289,7 +284,9 @@ func (s *Service) releaseBatchItem(
 	return item
 }
 
-func releaseBatchAuthorizationFailure(item ResultReleaseBatchItem, err error) ResultReleaseBatchItem {
+// releaseBatchFailure reports an item the caller may not release as denied, and
+// anything else as a failure with its code.
+func releaseBatchFailure(item ResultReleaseBatchItem, err error) ResultReleaseBatchItem {
 	if concealedDenial(err) {
 		item.Outcome = ResultReleaseDenied
 	} else {

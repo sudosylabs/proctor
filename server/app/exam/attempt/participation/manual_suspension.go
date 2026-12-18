@@ -75,8 +75,7 @@ func (s *Service) SuspendExamAttempt(
 		return ManualSuspensionResult{}, err
 	}
 
-	management, err := s.sittingAccess.AuthorizeSittingManage(ctx, inv, command.SittingID)
-	override := management.Override
+	authority, err := s.sittingAccess.AuthorizeSittingManage(ctx, inv, command.SittingID)
 	if err != nil {
 		return ManualSuspensionResult{}, err
 	}
@@ -86,14 +85,9 @@ func (s *Service) SuspendExamAttempt(
 		return ManualSuspensionResult{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 
-	action := model.ActionExamSittingManage
-	if override {
-		action = model.ActionExamSittingManageOverride
-	}
-
 	auditID, err := s.auditor.Begin(ctx, access.Mutation{
 		Invocation: inv,
-		Action:     action,
+		Action:     authority.Action,
 		Resource:   model.Resource{Type: model.ResourceExamSitting, ID: command.SittingID.String()},
 		ScopeType:  model.RoleScopeClass,
 		ScopeID:    sitting.Sitting.ClassID.String(),
@@ -139,8 +133,7 @@ func (s *Service) SuspendExamAttempt(
 		SittingID:        command.SittingID,
 		AttemptID:        command.AttemptID,
 		SuspensionID:     suspensionID,
-		ActorUserID:      principal.UserID,
-		ManagerOverride:  override,
+		Authority:        authority,
 		ExpectedRevision: command.ExpectedAttemptRevision,
 		PrivateReason:    command.PrivateReason,
 		AuditEventID:     auditID,

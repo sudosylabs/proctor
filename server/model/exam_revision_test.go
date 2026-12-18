@@ -188,3 +188,27 @@ func TestNewLiveCorrectionExamRevisionRejectsInvalidBaseOrOrdering(t *testing.T)
 		AffectedCapabilities: []CandidateCapability{CandidateCapabilityBrowser, CandidateCapabilitySubmission, CandidateCapabilityWorkspace}, CandidateSummary: "Correction.", PublishedByUserID: NewUserID(), PublishedAt: time.Now().UTC()})
 	require.Error(t, err, "non-increasing Revision number was accepted")
 }
+
+// testdata/published_exam_policy_v3.json is the canonical policy of a revision
+// published with policy schema version 3, as stored in policy_canonical. A
+// published revision keeps its bytes and digest forever, so never regenerate
+// this file or its digest: if this test fails, the code no longer reads a
+// revision that exists. Read DecodeExamPolicySet on changing the policy's
+// shape, keep this file and add one for the new version.
+func TestPublishedExamPolicyKeepsItsBytesAndDigest(t *testing.T) {
+	t.Parallel()
+	const digest = "d28024c404b94033467dc562497a09da0931252d24cc6eb25b8c549243ad3899"
+	stored, err := os.ReadFile("testdata/published_exam_policy_v3.json")
+	require.NoError(t, err)
+	require.Equal(t, digest, fmt.Sprintf("%x", sha256.Sum256(stored)), "the stored policy file was changed")
+
+	policy, err := CanonicalizeExamRevisionPolicy(stored)
+	require.NoError(t, err, "a revision published with policy schema version 3 no longer loads")
+	require.Equal(t, 3, policy.SchemaVersion)
+	require.True(t, bytes.Equal(stored, policy.Bytes), "a published policy reads back as different bytes")
+	require.Equal(t, digest, policy.SHA256)
+	require.NoError(t, policy.Validate())
+	// The stores that enforce a revision's policy decode its bytes directly.
+	_, err = DecodeExamPolicySet(stored)
+	require.NoError(t, err, "a store reading a revision published with policy schema version 3 refuses it")
+}

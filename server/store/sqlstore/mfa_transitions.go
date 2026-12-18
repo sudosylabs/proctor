@@ -222,8 +222,8 @@ func (s SQLMFAStore) SavePending(ctx context.Context, input *store.MFAPendingEnr
 
 // Challenge verifies and consumes exactly one TOTP time step or recovery code
 // of the active MFA credential, upgrades the caller's session to multi-factor,
-// and returns the session with its active access token hashes. VerifiedAt more
-// than a minute from database time is a verification_expired conflict.
+// and returns the session. VerifiedAt more than a minute from database time is
+// a verification_expired conflict.
 func (s SQLMFAStore) Challenge(ctx context.Context, input *store.MFAChallenge) (*store.SessionReauthenticationResult, error) {
 	if input == nil ||
 		!input.CredentialID.IsValid() ||
@@ -267,11 +267,6 @@ func (s SQLMFAStore) Challenge(ctx context.Context, input *store.MFAChallenge) (
 			return nil, err
 		}
 
-		hashes, err := selectActiveAccessTokenHashes(ctx, tx, session.ID.String())
-		if err != nil {
-			return nil, err
-		}
-
 		encoded, err := model.EncodeAuditData(session.Auditable())
 		if err != nil {
 			return nil, err
@@ -280,7 +275,7 @@ func (s SQLMFAStore) Challenge(ctx context.Context, input *store.MFAChallenge) (
 			return nil, err
 		}
 
-		return &store.SessionReauthenticationResult{Session: session, AccessTokenHashes: hashes}, nil
+		return &store.SessionReauthenticationResult{Session: session}, nil
 	})
 }
 
@@ -294,8 +289,9 @@ func consumeExactMFAFactor(
 	at time.Time,
 ) error {
 	if step > 0 {
-		currentStep := at.Unix() / 30
-		if step < currentStep-1 || step > currentStep+1 {
+		// The replay guard below, not this window, is what makes a step
+		// usable once.
+		if !totpStepCurrent(step, at) {
 			return store.NewErrConflict("mfa_credential", "verification_expired", nil)
 		}
 
@@ -341,7 +337,7 @@ func consumeExactMFAFactor(
 	result, err := tx.Exec(
 		ctx,
 		`UPDATE mfa_recovery_codes
-		SET updated_at = GREATEST(updated_at, ?), consumed_at = ?
+		SET updated_at = GREATEST(updated_at, ?), consumed_at = GREATEST(created_at, ?)
 		WHERE user_id = ?
 			AND code_hash = ?
 			AND archived_at IS NULL
@@ -356,4 +352,13 @@ func consumeExactMFAFactor(
 	}
 
 	return requireAffected(result, "mfa_recovery_code", "")
+}
+
+// totpStepCurrent reports whether a TOTP time step the node verified is still
+// current by the database's clock at. The node accepts a code within one step
+// of its own clock; one more step here absorbs node-database skew, so a code
+// verified just across a step boundary is not refused.
+func totpStepCurrent(step int64, at time.Time) bool {
+	currentStep := at.Unix() / 30
+	return step >= currentStep-2 && step <= currentStep+2
 }

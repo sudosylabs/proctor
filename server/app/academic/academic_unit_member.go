@@ -69,7 +69,9 @@ func (s *Service) CreateAcademicUnitMember(
 	}
 	at := model.TimeUTC(s.now())
 	candidate.PrepareCreate(memberID, at)
-	input := &store.AcademicUnitMemberCreation{Member: candidate}
+	// With no start the membership begins when the store decides it, by the
+	// database's clock; the start prepared here only satisfies validation.
+	input := &store.AcademicUnitMemberCreation{Member: candidate, Immediate: command.StartAt == 0}
 	if validateErr := input.Validate(); validateErr != nil {
 		return nil, apperror.DomainInvalid("academic_unit_member.invalid", validateErr)
 	}
@@ -222,6 +224,7 @@ func (s *Service) EndAcademicUnitMember(
 			input := &store.AcademicUnitMemberEnd{
 				ID:               id,
 				ExpectedRevision: current.Revision,
+				Immediate:        true,
 				EndAt:            reference.MutationAt,
 				Recipient:        recipient,
 				Notice:           notice,

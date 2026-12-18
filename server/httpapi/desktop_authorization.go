@@ -146,6 +146,7 @@ func desktopAuthorizationResource(app *identity.Service, cookies route.Cookies) 
 			Path:   "/auth/desktop/authorizations/authenticate/password",
 			Auth:   route.AuthPublic,
 			Errors: []string{
+				"audit.unavailable",
 				"request.invalid",
 				"authentication.mfa.enrollment_required",
 				"authentication.desktop_authorization.invalid",

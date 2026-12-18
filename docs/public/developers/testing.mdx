@@ -80,10 +80,9 @@ module-root, `app`, `cmd/proctor/commands` and `store/sqlstore` packages, so a
 new PostgreSQL test doesn't need a Makefile change. It only skips the
 WebSocket and Mailpit tests, which belong to `integration-realtime` and
 `phase-transactional-mail`. The S3 variants skip themselves unless `VFS_S3_*`
-is set. The SQL package also runs the Store conformance suites through the
-local cache layer, which is why these targets allow a long timeout per
-package. Each operation and fixture still has its own deadline, which limits
-each test. `conformance-postgres` and `conformance-realtime` still work as
+is set. The SQL package is large, which is why these targets allow a long
+timeout per package. Each operation and fixture still has its own deadline,
+which limits each test. `conformance-postgres` and `conformance-realtime` still work as
 aliases of `integration-postgres` and `integration-realtime`.
 
 The checked-in PostgreSQL service keeps its database on a temporary

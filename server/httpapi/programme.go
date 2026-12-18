@@ -40,7 +40,7 @@ type createProgrammeRequest struct {
 	Kind        string `json:"kind,omitempty"`
 	Name        string `json:"name"`
 	DisplayName string `json:"display_name"`
-	Description string `json:"description"`
+	Description string `json:"description,omitempty"`
 }
 
 type updateProgrammeRequest struct {

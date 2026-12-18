@@ -70,15 +70,13 @@ type ExamAttemptConnectResult struct {
 	// converging on an already-open connection of the same session, so
 	// post-commit effects are not duplicated.
 	ConnectionOpened bool
-	// RevokedSessionIDs and RevokedAccessTokenDigests select the other
-	// interactive sessions fenced when this attempt became active, for
-	// post-commit invalidation. RevokedFencedAttempts identifies attempts
-	// suspended because their Session was revoked. Personal access tokens
-	// are never included.
-	RevokedSessionIDs         []model.SessionID
-	RevokedAccessTokenDigests []string
-	RevokedFencedAttempts     []model.SessionFencedAttempt
-	Replayed                  bool
+	// RevokedSessionIDs selects the other interactive sessions fenced when
+	// this attempt became active, for post-commit invalidation.
+	// RevokedFencedAttempts identifies attempts suspended because their
+	// Session was revoked. Personal access tokens are never included.
+	RevokedSessionIDs     []model.SessionID
+	RevokedFencedAttempts []model.SessionFencedAttempt
+	Replayed              bool
 }
 
 // ConsistentWith reports whether the outcome carries a valid attempt, attempt
@@ -420,8 +418,7 @@ type ExamAttemptReallow struct {
 	SittingID        model.ExamSittingID
 	AttemptID        model.ExamAttemptID
 	SuspensionID     model.AttemptSuspensionID
-	ActorUserID      model.UserID
-	ManagerOverride  bool
+	Authority        ExamAuthority
 	ExpectedRevision int64
 	PrivateReason    string
 	AuditEventID     model.AuditEventID
@@ -499,8 +496,7 @@ type ExamAttemptManualSuspension struct {
 	SittingID        model.ExamSittingID
 	AttemptID        model.ExamAttemptID
 	SuspensionID     model.AttemptSuspensionID
-	ActorUserID      model.UserID
-	ManagerOverride  bool
+	Authority        ExamAuthority
 	ExpectedRevision int64
 	PrivateReason    string
 	AuditEventID     model.AuditEventID

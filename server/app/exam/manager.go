@@ -14,7 +14,6 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
-	"github.com/sudosylabs/proctor/server/app/exam/manageraccess"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -67,7 +66,7 @@ func (a *Authoring) ListExamManagers(
 		return ManagerPage{}, apperror.Invalid("exam.invalid", "manager_list")
 	}
 
-	if _, _, err := a.authorizeManagement(ctx, inv, query.ExamID, model.TimeUTC(a.now())); err != nil {
+	if _, _, err := a.authorizeManagement(ctx, inv, query.ExamID); err != nil {
 		return ManagerPage{}, err
 	}
 
@@ -188,15 +187,14 @@ func (a *Authoring) changeManager(
 		return store.ExamManagerCommandResult{}, err
 	}
 
-	decisionAt := model.TimeUTC(a.now())
-	examAccess, action, err := a.authorizeManagement(ctx, inv, command.ExamID, decisionAt)
+	examAccess, action, err := a.authorizeManagement(ctx, inv, command.ExamID)
 	if err != nil {
 		return store.ExamManagerCommandResult{}, err
 	}
 
 	eligible := false
 	if transition.eligibilityRequired {
-		eligible, err = a.isEligibleManager(ctx, command.UserID, examAccess.Exam.AcademicUnitID, decisionAt)
+		eligible, err = a.isEligibleManager(ctx, command.UserID, examAccess.Exam.AcademicUnitID)
 		if err != nil {
 			return store.ExamManagerCommandResult{}, err
 		}
@@ -234,8 +232,7 @@ func (a *Authoring) changeManager(
 		return store.ExamManagerCommandResult{}, err
 	}
 
-	at := model.TimeUTC(decisionAt)
-	notices, err := a.prepareManagerNotices(ctx, examAccess.Exam.OwnerUserID, command.UserID, snapshot.Draft.Title, at, transition)
+	notices, err := a.prepareManagerNotices(ctx, examAccess.Exam.OwnerUserID, command.UserID, snapshot.Draft.Title, model.TimeUTC(a.now()), transition)
 	if err != nil {
 		mapped := apperror.New("exam.unavailable").Wrap(err)
 		if auditErr := a.auditor.Fail(ctx, auditID, apperror.CodeOf(mapped, "exam.unavailable")); auditErr != nil {
@@ -247,13 +244,10 @@ func (a *Authoring) changeManager(
 
 	result, err := mutate(ctx, &store.ExamManagerMutation{
 		ExamID:           command.ExamID,
-		ActorUserID:      principal.UserID,
+		Authority:        store.ExamAuthority{Principal: principal, Action: action},
 		TargetUserID:     command.UserID,
-		ManagerOverride:  action == model.ActionExamManageOverride,
 		ExpectedRevision: command.ExpectedExamRevision,
-		ChangedAt:        at,
 		AuditEventID:     auditID,
-		AuditAt:          at,
 		Notices:          notices,
 	}, commandIdempotency)
 	if err != nil {
@@ -270,7 +264,7 @@ func (a *Authoring) changeManager(
 	}
 
 	if !result.Replayed {
-		effectErr := transition.publish(a, ctx, result.Exam.ID, command.UserID, result.Exam.Revision, at)
+		effectErr := transition.publish(a, ctx, result.Exam.ID, command.UserID, result.Exam.Revision, result.Exam.UpdatedAt)
 		if effectErr != nil {
 			a.publisher.Report(ctx, transition.operation, effectErr)
 		}
@@ -328,7 +322,6 @@ func (a *Authoring) authorizeManagement(
 	ctx context.Context,
 	inv invocation.Invocation,
 	examID model.ExamID,
-	at time.Time,
 ) (*store.ExamAccessSnapshot, model.Action, error) {
 	principal := inv.Principal()
 	examAccess, err := a.exams.Access(ctx, examID, principal.UserID)
@@ -336,7 +329,7 @@ func (a *Authoring) authorizeManagement(
 		return nil, "", examStoreErrors.Translate(err)
 	}
 
-	action, err := a.actionForAccess(ctx, principal.UserID, examAccess, at, model.ActionExamManage, model.ActionExamManageOverride)
+	action, err := a.actionForAccess(ctx, principal.UserID, examAccess, model.ActionExamManage)
 	if err != nil {
 		return nil, "", err
 	}
@@ -347,7 +340,7 @@ func (a *Authoring) authorizeManagement(
 	return examAccess, action, nil
 }
 
-func (a *Authoring) isEligibleManager(ctx context.Context, userID model.UserID, unitID model.AcademicUnitID, at time.Time) (bool, error) {
+func (a *Authoring) isEligibleManager(ctx context.Context, userID model.UserID, unitID model.AcademicUnitID) (bool, error) {
 	user, err := a.users.Get(ctx, userID)
 	if err != nil {
 		if store.IsNotFound(err) {
@@ -358,7 +351,7 @@ func (a *Authoring) isEligibleManager(ctx context.Context, userID model.UserID, 
 	if user == nil || !user.IsActive() {
 		return false, nil
 	}
-	eligible, err := manageraccess.HasCurrentMembership(ctx, a.academicUnitMembers, userID, unitID, at)
+	eligible, err := a.academicUnitMembers.IsCurrentMember(ctx, userID, unitID)
 	if err != nil {
 		return false, apperror.New("exam.unavailable").Wrap(err)
 	}

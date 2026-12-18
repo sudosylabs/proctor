@@ -36,11 +36,12 @@ var storeErrors = apperror.StoreTable{
 		"exam_correction_resource_manifest": "exam.sitting.correction.manifest_conflict",
 		"exam_correction_resource_stage":    "exam.sitting.correction.stage_conflict",
 	},
-	NotFound:     "exam.sitting.correction.not_found",
-	Conflict:     "exam.sitting.correction.conflict",
-	Invalid:      "exam.sitting.correction.invalid",
-	InvalidField: "value",
-	Unavailable:  "exam.sitting.correction.unavailable",
+	AuthorityLost: "exam.sitting.correction.not_found",
+	NotFound:      "exam.sitting.correction.not_found",
+	Conflict:      "exam.sitting.correction.conflict",
+	Invalid:       "exam.sitting.correction.invalid",
+	InvalidField:  "value",
+	Unavailable:   "exam.sitting.correction.unavailable",
 }
 
 func mapContentError(err error) error {

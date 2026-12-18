@@ -95,7 +95,7 @@ func serveTerminal(
 		return websocket.BinarySocketDone
 	}
 	if checkErr := session.Check(ctx); checkErr != nil {
-		return terminalCheckFailure(ctx, checkErr)
+		return accessCheckFailure(ctx, checkErr)
 	}
 	var from uint64
 	switch {
@@ -132,7 +132,7 @@ func serveTerminal(
 				return
 			case <-ticker.C:
 				if err := session.Check(ctx); err != nil {
-					ended <- terminalCheckFailure(ctx, err)
+					ended <- accessCheckFailure(ctx, err)
 					return
 				}
 			}
@@ -145,11 +145,14 @@ func serveTerminal(
 	return outcome
 }
 
-func terminalCheckFailure(ctx context.Context, err error) websocket.BinarySocketOutcome {
+// accessCheckFailure closes a terminal or preview whose access no longer holds
+// as ended, and one whose access could not be judged as failed, so its client
+// may connect again.
+func accessCheckFailure(ctx context.Context, err error) websocket.BinarySocketOutcome {
 	switch {
 	case ctx.Err() != nil:
 		return websocket.BinarySocketDone
-	case errors.Is(err, environment.ErrTerminalAccessEnded):
+	case errors.Is(err, environment.ErrAccessEnded):
 		return websocket.BinarySocketAccessEnded
 	default:
 		return websocket.BinarySocketFailed
@@ -168,7 +171,7 @@ func pumpTerminalOutput(
 		switch {
 		case errors.Is(err, io.EOF), ctx.Err() != nil:
 			return websocket.BinarySocketDone
-		case errors.Is(err, environment.ErrTerminalEnded), errors.Is(err, environment.ErrTerminalAccessEnded):
+		case errors.Is(err, environment.ErrTerminalEnded), errors.Is(err, environment.ErrAccessEnded):
 			return websocket.BinarySocketAccessEnded
 		case err != nil:
 			logger.WarnContext(ctx, "terminal output failed", logging.Err(err))
@@ -269,7 +272,7 @@ func applyTerminalFrame(
 // machine that ended ends the access.
 func terminalRefusal(err error) (websocket.BinarySocketOutcome, bool) {
 	switch {
-	case errors.Is(err, environment.ErrTerminalEnded), errors.Is(err, environment.ErrTerminalAccessEnded):
+	case errors.Is(err, environment.ErrTerminalEnded), errors.Is(err, environment.ErrAccessEnded):
 		return websocket.BinarySocketAccessEnded, true
 	case errors.Is(err, context.Canceled):
 		return websocket.BinarySocketDone, true

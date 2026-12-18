@@ -70,7 +70,7 @@ func TestS3DraftCleansUpAfterLostPutResponse(t *testing.T) {
 	require.NotEmpty(t, endpoint)
 	upstream, err := url.Parse("http://" + endpoint)
 	require.NoError(t, err)
-	proxy := httputil.NewSingleHostReverseProxy(upstream)
+	proxy := httputil.NewSingleHostReverseProxy(upstream) //nolint:gosec // G704: forwards only to the test's own S3 endpoint.
 	var stored atomic.Bool
 	proxy.ModifyResponse = func(resp *http.Response) error {
 		if resp.Request.Method == http.MethodPut && resp.StatusCode == http.StatusOK {

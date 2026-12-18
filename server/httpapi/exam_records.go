@@ -9,6 +9,7 @@ package httpapi
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
@@ -166,14 +167,14 @@ func examRecordsResource(app *exam.Records, resolver *people.Resolver) route.Res
 }
 
 type completeExamRecordsRequest struct {
-	ExpectedRevision             route.Optional[int64] `json:"expected_revision"`
-	AcknowledgedEvidenceRevision route.Optional[int64] `json:"acknowledged_evidence_revision"`
+	ExpectedRevision             int64 `json:"expected_revision"`
+	AcknowledgedEvidenceRevision int64 `json:"acknowledged_evidence_revision"`
 }
 type waiveSubmissionReviewRequest struct {
 	ExpectedDeliveryInventoryRevision route.Optional[int64] `json:"expected_delivery_inventory_revision,omitempty"`
-	ExpectedRevision                  route.Optional[int64] `json:"expected_revision"`
-	ExpectedReviewRevision            route.Optional[int64] `json:"expected_review_revision"`
-	ExpectedDiscrepancyCount          route.Optional[int64] `json:"expected_discrepancy_count"`
+	ExpectedRevision                  int64                 `json:"expected_revision"`
+	ExpectedReviewRevision            int64                 `json:"expected_review_revision"`
+	ExpectedDiscrepancyCount          int64                 `json:"expected_discrepancy_count"`
 	ReasonCode                        string                `json:"reason_code"`
 	PrivateReason                     string                `json:"private_reason"`
 }
@@ -187,46 +188,9 @@ type createRetentionHoldRequest struct {
 type releaseRetentionHoldRequest struct {
 	SittingID        route.Optional[string] `json:"exam_sitting_id"`
 	SubmissionID     route.Optional[string] `json:"submission_id"`
-	ExpectedRevision route.Optional[int64]  `json:"expected_revision"`
+	ExpectedRevision int64                  `json:"expected_revision"`
 	ReasonCode       string                 `json:"reason_code"`
 	PrivateReason    string                 `json:"private_reason"`
-}
-
-func (b *completeExamRecordsRequest) UnmarshalJSON(data []byte) error {
-	type wire completeExamRecordsRequest
-	var value wire
-	if err := decodeUTF8JSONObject(data, &value); err != nil {
-		return err
-	}
-	*b = completeExamRecordsRequest(value)
-	return nil
-}
-func (b *waiveSubmissionReviewRequest) UnmarshalJSON(data []byte) error {
-	type wire waiveSubmissionReviewRequest
-	var value wire
-	if err := decodeUTF8JSONObject(data, &value); err != nil {
-		return err
-	}
-	*b = waiveSubmissionReviewRequest(value)
-	return nil
-}
-func (b *createRetentionHoldRequest) UnmarshalJSON(data []byte) error {
-	type wire createRetentionHoldRequest
-	var value wire
-	if err := decodeUTF8JSONObject(data, &value); err != nil {
-		return err
-	}
-	*b = createRetentionHoldRequest(value)
-	return nil
-}
-func (b *releaseRetentionHoldRequest) UnmarshalJSON(data []byte) error {
-	type wire releaseRetentionHoldRequest
-	var value wire
-	if err := decodeUTF8JSONObject(data, &value); err != nil {
-		return err
-	}
-	*b = releaseRetentionHoldRequest(value)
-	return nil
 }
 
 type examRecordsCompletionResponse struct {
@@ -319,12 +283,12 @@ func (h examRecordsHandlers) complete(request route.Request) (route.Result, erro
 		return route.Result{}, err
 	}
 
-	revision, err := requiredRecordsInteger("expected_revision", body.ExpectedRevision, 1)
+	revision, err := recordsMinimum("expected_revision", body.ExpectedRevision, 1)
 	if err != nil {
 		return route.Result{}, err
 	}
 
-	evidence, err := requiredRecordsInteger("acknowledged_evidence_revision", body.AcknowledgedEvidenceRevision, 0)
+	evidence, err := recordsMinimum("acknowledged_evidence_revision", body.AcknowledgedEvidenceRevision, 0)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -377,17 +341,17 @@ func (h examRecordsHandlers) waive(request route.Request) (route.Result, error) 
 		return route.Result{}, err
 	}
 
-	revision, err := requiredRecordsInteger("expected_revision", body.ExpectedRevision, 0)
+	revision, err := recordsMinimum("expected_revision", body.ExpectedRevision, 0)
 	if err != nil {
 		return route.Result{}, err
 	}
 
-	reviewRevision, err := requiredRecordsInteger("expected_review_revision", body.ExpectedReviewRevision, 0)
+	reviewRevision, err := recordsMinimum("expected_review_revision", body.ExpectedReviewRevision, 0)
 	if err != nil {
 		return route.Result{}, err
 	}
 
-	discrepancies, err := requiredRecordsInteger("expected_discrepancy_count", body.ExpectedDiscrepancyCount, 0)
+	discrepancies, err := recordsMinimum("expected_discrepancy_count", body.ExpectedDiscrepancyCount, 0)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -397,7 +361,7 @@ func (h examRecordsHandlers) waive(request route.Request) (route.Result, error) 
 
 	var deliveryRevision int64
 	if body.ExpectedDeliveryInventoryRevision.IsSet() {
-		deliveryRevision, err = requiredRecordsInteger("expected_delivery_inventory_revision", body.ExpectedDeliveryInventoryRevision, 0)
+		deliveryRevision, err = optionalRecordsInteger("expected_delivery_inventory_revision", body.ExpectedDeliveryInventoryRevision, 0)
 		if err != nil {
 			return route.Result{}, err
 		}
@@ -502,7 +466,7 @@ func (h examRecordsHandlers) releaseHold(request route.Request) (route.Result, e
 		return route.Result{}, err
 	}
 
-	revision, err := requiredRecordsInteger("expected_revision", body.ExpectedRevision, 1)
+	revision, err := recordsMinimum("expected_revision", body.ExpectedRevision, 1)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -624,12 +588,19 @@ func (h examRecordsHandlers) listHolds(request route.Request) (route.Result, err
 	return route.JSON(http.StatusOK, response).WithHeaders(privateNoStoreHeaders()), nil
 }
 
-func requiredRecordsInteger(field string, value route.Optional[int64], minimum int64) (int64, error) {
-	p := value.ValuePointer()
-	if p == nil || *p < minimum {
-		return 0, route.InvalidRequest(nil)
+func recordsMinimum(field string, value, minimum int64) (int64, error) {
+	if value < minimum {
+		return 0, route.InvalidRequest(&route.MemberError{Path: field, Problem: fmt.Sprintf("must be at least %d", minimum)})
 	}
-	return *p, nil
+	return value, nil
+}
+
+func optionalRecordsInteger(field string, value route.Optional[int64], minimum int64) (int64, error) {
+	p := value.ValuePointer()
+	if p == nil {
+		return 0, route.InvalidRequest(&route.MemberError{Path: field, Problem: "must not be null"})
+	}
+	return recordsMinimum(field, *p, minimum)
 }
 func recordsSubmissionScope(request route.Request) (model.RetentionHoldScope, error) {
 	examID, sittingID, err := examSittingIDs(request)

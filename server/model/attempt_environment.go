@@ -8,6 +8,8 @@
 package model
 
 import (
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -77,7 +79,7 @@ func (s AttemptEnvironmentState) IsValid() bool {
 	}
 }
 
-// AttemptEnvironment is the one execution environment of an attempt whose
+// AttemptEnvironment is the execution environment of one attempt whose exam
 // revision enables execution. It belongs to the attempt, not a participation:
 // a disconnect freezes it and a reconnect thaws it. Its profile is copied in,
 // so retiring the profile later changes nothing. One owner node acts on it at
@@ -98,10 +100,33 @@ type AttemptEnvironment struct {
 	Preview     PreviewPolicy
 
 	Desired AttemptEnvironmentDesired
-	State   AttemptEnvironmentState
 	// Generation is the newest participation generation the environment has
 	// heard of; a fact from an older one changes nothing.
 	Generation int64
+	// SettleRequested counts the settles asked of the environment before a
+	// seal. A settle is pending while SettleCompleted is behind it.
+	// SettleRequestedAt is when the last of them was asked: its budget
+	// counts from then.
+	SettleRequested        int64
+	SettleRequestedAt      time.Time
+	ClosingSettleRequested bool
+	// ReplaceBefore is the incarnation a manager's replacement asked for:
+	// while Incarnation is below it, the owner replaces the machine.
+	ReplaceBefore int64
+
+	AttemptEnvironmentProgress
+
+	// Revision fences the owner's writes.
+	Revision  int64
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// AttemptEnvironmentProgress is the part of an environment its owner writes:
+// the machine it runs and how far it has brought it. The rest of the row is
+// what the attempt asks of the owner, which others write while it works.
+type AttemptEnvironmentProgress struct {
+	State AttemptEnvironmentState
 	// Incarnation counts machines: each replacement of a lost one raises it.
 	Incarnation int64
 
@@ -133,28 +158,31 @@ type AttemptEnvironment struct {
 	EvidenceSequence int64
 	// WaitingSince is when the current wait for capacity began, or zero.
 	WaitingSince time.Time
-	// SettleRequested counts the settles asked of the environment before a
-	// seal; SettleCompleted is the last of them the owner finished, or that
-	// was recorded as incomplete. A settle is pending while it is behind.
-	// SettleRequestedAt is when the last of them was asked: its budget
-	// counts from then.
-	SettleRequested        int64
-	SettleCompleted        int64
-	SettleRequestedAt      time.Time
-	ClosingSettleRequested bool
+	// SettleCompleted is the last settle the owner finished. The store also
+	// raises it, for a settle that outlasted its budget.
+	SettleCompleted int64
 	// SyncPaths is the latest sync status of each guest path the owner did not
 	// store, oldest first, at most AttemptEnvironmentSyncPathsMaximum. A path the
 	// workspace holds is synced and not listed. It is derived from harvests and
 	// is not authoritative.
 	SyncPaths []AttemptEnvironmentSyncPath
-	// ReplaceBefore is the incarnation a manager's replacement asked for:
-	// while Incarnation is below it, the owner replaces the machine.
-	ReplaceBefore int64
+}
 
-	// Revision fences the owner's writes.
-	Revision  int64
-	CreatedAt time.Time
-	UpdatedAt time.Time
+// Clone copies the progress with maps and slices of its own.
+func (p AttemptEnvironmentProgress) Clone() AttemptEnvironmentProgress {
+	p.ProjectedVersions, p.SyncPaths = maps.Clone(p.ProjectedVersions), slices.Clone(p.SyncPaths)
+	return p
+}
+
+// Equal reports whether both describe the same progress.
+func (p AttemptEnvironmentProgress) Equal(other AttemptEnvironmentProgress) bool {
+	return p.State == other.State && p.Incarnation == other.Incarnation &&
+		p.HostRevision == other.HostRevision && p.Host == other.Host && p.GrantID == other.GrantID &&
+		p.Epoch == other.Epoch && p.Seed == other.Seed && p.ControlFence == other.ControlFence &&
+		p.ProjectionCursor == other.ProjectionCursor && p.ObservationCursor == other.ObservationCursor &&
+		p.ProcessCursor == other.ProcessCursor && maps.Equal(p.ProjectedVersions, other.ProjectedVersions) &&
+		p.EvidenceSequence == other.EvidenceSequence && p.WaitingSince.Equal(other.WaitingSince) &&
+		p.SettleCompleted == other.SettleCompleted && slices.Equal(p.SyncPaths, other.SyncPaths)
 }
 
 // Validate checks the environment's fields and bounds.
@@ -324,6 +352,13 @@ func (e *AttemptEnvironment) clearSyncPath(name string, descendants bool) {
 		kept = nil
 	}
 	e.SyncPaths = kept
+}
+
+// Usable reports whether the candidate may reach the environment now: the
+// attempt still wants it running and the owner observed it running. Callers
+// that hold an earlier sighting also compare its grant, epoch or generation.
+func (e *AttemptEnvironment) Usable() bool {
+	return e.Desired == AttemptEnvironmentDesiredRunning && e.State == AttemptEnvironmentRunning
 }
 
 // Done reports whether nothing is left to do: the attempt is sealed and its

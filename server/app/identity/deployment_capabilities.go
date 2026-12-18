@@ -28,10 +28,7 @@ type DeploymentCapabilities struct {
 // and each configured provider that is currently available.
 func (c DeploymentCapabilities) Snapshot() AccessPolicyCapabilitySnapshot {
 	durableMail := c.Mail != nil && c.Mail.Enabled() && c.Health != nil && c.Health.Code() == mail.HealthHealthy
-	result := AccessPolicyCapabilitySnapshot{DurableMail: durableMail, MFA: c.MFAEnabled}
-	if current := c.LiveAuthentication.Active(); current != nil {
-		result.MFA = current.MFA.Enabled
-	}
+	result := AccessPolicyCapabilitySnapshot{DurableMail: durableMail, MFA: c.LiveAuthentication.MFAEnabled(c.MFAEnabled)}
 	if c.Providers == nil {
 		return result
 	}

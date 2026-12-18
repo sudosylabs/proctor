@@ -213,9 +213,9 @@ func (p NativeSecurityPolicy) Clone() NativeSecurityPolicy {
 }
 
 // completeNativeScreenRecording reports whether the recorder member names
-// its one member, so an omitted switch is never read as off.
+// its one member, so an omitted or null switch is never read as off.
 func completeNativeScreenRecording(member json.RawMessage) bool {
-	var members map[string]json.RawMessage
+	var members map[string]*bool
 	return json.Unmarshal(member, &members) == nil && len(members) == 1 && members["enabled"] != nil
 }
 

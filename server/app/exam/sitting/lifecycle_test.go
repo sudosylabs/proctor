@@ -257,7 +257,7 @@ func TestPauseUsesExplicitOverrideWithoutCurrentExactUnitMembership(t *testing.T
 	fixture.requireDecision(t, model.ActionExamSittingManageOverride,
 		model.Resource{Type: model.ResourceExamSitting, ID: fixture.sittingID.String()}, model.AuditStatusSuccess)
 	require.NotNil(t, fixture.persistence.pause, "override authorization/store")
-	require.True(t, fixture.persistence.pause.ManagerOverride, "override authorization/store")
+	require.False(t, fixture.persistence.pause.Authority.NeedsManager(), "override authorization/store")
 }
 
 func TestLifecycleCommandsValidatePrivateReasonBounds(t *testing.T) {

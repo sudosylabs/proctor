@@ -85,7 +85,7 @@ func (s SQLExamAuthoringStore) AddManager(
 	input *store.ExamManagerMutation,
 	command *store.CommandIdempotency,
 ) (*store.ExamManagerCommandResult, error) {
-	return s.runManagerMutation(ctx, "Exam Manager addition", input, command, addExamManager)
+	return s.runManagerMutation(ctx, "Exam Manager addition", input, command, true, addExamManager)
 }
 
 func (s SQLExamAuthoringStore) RemoveManager(
@@ -93,7 +93,7 @@ func (s SQLExamAuthoringStore) RemoveManager(
 	input *store.ExamManagerMutation,
 	command *store.CommandIdempotency,
 ) (*store.ExamManagerCommandResult, error) {
-	return s.runManagerMutation(ctx, "Exam Manager removal", input, command, removeExamManager)
+	return s.runManagerMutation(ctx, "Exam Manager removal", input, command, false, removeExamManager)
 }
 
 func (s SQLExamAuthoringStore) TransferOwner(
@@ -101,31 +101,59 @@ func (s SQLExamAuthoringStore) TransferOwner(
 	input *store.ExamManagerMutation,
 	command *store.CommandIdempotency,
 ) (*store.ExamManagerCommandResult, error) {
-	return s.runManagerMutation(ctx, "Exam ownership transfer", input, command, transferExamOwner)
+	return s.runManagerMutation(ctx, "Exam ownership transfer", input, command, true, transferExamOwner)
 }
 
-type executeManagerMutation func(context.Context, *sqlxTxWrapper, *store.ExamManagerMutation) (*store.ExamManagerCommandResult, error)
+// executeManagerMutation changes who manages or owns the exam and returns the
+// manager it concerned. runManagerMutation saves the exam.
+type executeManagerMutation func(context.Context, *sqlxTxWrapper, *store.ExamManagerMutation, *lockedExam) (*model.ExamManager, error)
 
 func (s SQLExamAuthoringStore) runManagerMutation(
 	ctx context.Context,
 	label string,
 	input *store.ExamManagerMutation,
 	command *store.CommandIdempotency,
+	targetBecomesManager bool,
 	execute executeManagerMutation,
 ) (*store.ExamManagerCommandResult, error) {
-	prepared, err := prepareExamManagerMutation(input)
-	if err != nil {
-		return nil, err
-	}
-	if command == nil {
-		return nil, store.NewErrInvalidInput("exam_manager", "idempotency", nil)
+	if input == nil ||
+		!input.ExamID.IsValid() ||
+		!input.Authority.IsFor(model.ActionExamManage) ||
+		!input.TargetUserID.IsValid() ||
+		input.ExpectedRevision < 1 ||
+		!input.AuditEventID.IsValid() ||
+		command == nil {
+		return nil, store.NewErrInvalidInput("exam_manager", "mutation", nil)
 	}
 
 	result, err := runIdempotentMutation(ctx, s.SQLStore, label, idempotentMutation[*store.ExamManagerCommandResult]{
 		command:      command,
-		auditEventID: prepared.AuditEventID,
+		auditEventID: input.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (*store.ExamManagerCommandResult, error) {
-			return execute(ctx, tx, prepared)
+			if targetBecomesManager {
+				// Admission to an exam locks the candidate before the exam too.
+				if err := lockCandidateUser(ctx, tx, input.TargetUserID.String()); err != nil {
+					return nil, err
+				}
+				if err := lockExamManagerCandidateFence(ctx, tx, input.TargetUserID); err != nil {
+					return nil, err
+				}
+			}
+			return changeActiveExam(ctx, tx, input.ExamID, input.Authority, lockExamToChange, func(exam *lockedExam) (*store.ExamManagerCommandResult, error) {
+				if exam.Revision != input.ExpectedRevision {
+					return nil, store.NewErrConflict("exam", "exam_revision", nil)
+				}
+				if targetBecomesManager {
+					if err := requireExamManagerEligible(ctx, tx, exam.Exam, input.TargetUserID); err != nil {
+						return nil, err
+					}
+				}
+				manager, err := execute(ctx, tx, input, exam)
+				if err != nil {
+					return nil, err
+				}
+				return completeExamManagerMutation(ctx, tx, exam, manager, input)
+			})
 		},
 		encode: func(result *store.ExamManagerCommandResult) ([]byte, error) {
 			return encodeOutcome(examManagerOutcome{Exam: newExamDocument(result.Exam), Manager: examManagerDocument{
@@ -159,19 +187,13 @@ func (s SQLExamAuthoringStore) runManagerMutation(
 			return &store.ExamManagerCommandResult{Exam: exam, Manager: manager}, nil
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, result *store.ExamManagerCommandResult, originalAuditID string) error {
-			encoded, encodeErr := model.EncodeAuditData(map[string]any{
+			return completeCommandAuditNow(ctx, tx, input.AuditEventID, commandAudit{result: map[string]any{
 				"exam_id":                 result.Exam.ID.String(),
 				"user_id":                 result.Manager.UserID.String(),
 				"exam_revision":           result.Exam.Revision,
 				"idempotency_replayed":    true,
 				"original_audit_event_id": originalAuditID,
-			})
-			if encodeErr != nil {
-				return encodeErr
-			}
-
-			_, encodeErr = completeAuditEvent(ctx, tx, prepared.AuditEventID, model.AuditStatusSuccess, "", encoded, prepared.AuditAt)
-			return encodeErr
+			}})
 		},
 	})
 	if err != nil {
@@ -182,44 +204,12 @@ func (s SQLExamAuthoringStore) runManagerMutation(
 	return result.Value, nil
 }
 
-func prepareExamManagerMutation(input *store.ExamManagerMutation) (*store.ExamManagerMutation, error) {
-	if input == nil ||
-		!input.ExamID.IsValid() ||
-		!input.ActorUserID.IsValid() ||
-		!input.TargetUserID.IsValid() ||
-		input.ExpectedRevision < 1 ||
-		input.ChangedAt.IsZero() ||
-		!input.AuditEventID.IsValid() ||
-		input.AuditAt.IsZero() {
-		return nil, store.NewErrInvalidInput("exam_manager", "mutation", nil)
-	}
-
-	prepared := *input
-	return &prepared, nil
-}
-
-func addExamManager(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamManagerMutation) (*store.ExamManagerCommandResult, error) {
-	if err := lockCandidateUser(ctx, tx, input.TargetUserID.String()); err != nil {
-		return nil, err
-	}
-	if err := lockExamManagerCandidateFence(ctx, tx, input.TargetUserID); err != nil {
-		return nil, err
-	}
-
-	exam, actorIsManager, err := lockExamForManagerMutation(ctx, tx, input)
-	if err != nil {
-		return nil, err
-	}
-	if guardErr := guardExamManagerMutation(ctx, tx, exam, actorIsManager, input, true); guardErr != nil {
-		return nil, guardErr
-	}
-
-	manager, err := model.NewExamManager(input.ExamID, input.TargetUserID, input.ActorUserID, model.TimeUTC(input.ChangedAt))
+func addExamManager(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamManagerMutation, exam *lockedExam) (*model.ExamManager, error) {
+	manager, err := model.NewExamManager(exam.ID, input.TargetUserID, input.Authority.UserID(), exam.at)
 	if err != nil {
 		return nil, store.NewErrInvalidInput("exam_manager", "value", nil).Wrap(err)
 	}
-
-	if _, err := tx.Exec(
+	if _, err = tx.Exec(
 		ctx,
 		`INSERT INTO exam_managers (exam_id, user_id, granted_by_user_id, granted_at)
 		VALUES (?, ?, ?, ?)`,
@@ -233,94 +223,43 @@ func addExamManager(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamMan
 		if errors.As(translated, &conflict) && conflict.Constraint == "exam_managers_pkey" {
 			return nil, store.NewErrConflict("exam_manager", "exam_manager_exists", nil)
 		}
-
 		return nil, fmt.Errorf("add Exam Manager: %w", translated)
 	}
-
-	if err := insertExamManagerMail(
-		ctx,
-		tx,
-		input.Notices,
-		[]examManagerMailExpectation{{userID: input.TargetUserID, key: model.MailTemplateExamManagerAdded}},
-		input.ChangedAt,
-	); err != nil {
-		return nil, err
-	}
-
-	return completeExamManagerMutation(ctx, tx, exam, manager, input)
+	return manager, insertExamManagerMail(ctx, tx, input.Notices,
+		[]examManagerMailExpectation{{userID: input.TargetUserID, key: model.MailTemplateExamManagerAdded}})
 }
 
-func removeExamManager(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamManagerMutation) (*store.ExamManagerCommandResult, error) {
-	exam, actorIsManager, err := lockExamForManagerMutation(ctx, tx, input)
-	if err != nil {
-		return nil, err
-	}
-	if guardErr := guardExamManagerMutation(ctx, tx, exam, actorIsManager, input, false); guardErr != nil {
-		return nil, guardErr
-	}
-
-	manager, err := getExamManager(ctx, tx, input.ExamID, input.TargetUserID)
+func removeExamManager(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamManagerMutation, exam *lockedExam) (*model.ExamManager, error) {
+	manager, err := getExamManager(ctx, tx, exam.ID, input.TargetUserID)
 	if err != nil {
 		return nil, err
 	}
 	if exam.OwnerUserID == input.TargetUserID {
 		return nil, store.NewErrConflict("exam_manager", "exam_owner_manager", nil)
 	}
-
-	result, err := tx.Exec(ctx, `DELETE FROM exam_managers
+	if _, err = tx.Exec(ctx, `DELETE FROM exam_managers
 		WHERE exam_id = ?
-			AND user_id = ?`, input.ExamID.String(), input.TargetUserID.String())
-	if err != nil {
+			AND user_id = ?`, exam.ID.String(), input.TargetUserID.String()); err != nil {
 		return nil, fmt.Errorf("remove Exam Manager: %w", err)
 	}
-
-	if affected, err := result.RowsAffected(); err != nil || affected != 1 {
-		if err != nil {
-			return nil, fmt.Errorf("inspect Exam Manager removal: %w", err)
-		}
-		return nil, store.NewErrConflict("exam_manager", "exam_manager_missing", nil)
-	}
-
-	if err := insertExamManagerMail(
-		ctx,
-		tx,
-		input.Notices,
-		[]examManagerMailExpectation{{userID: input.TargetUserID, key: model.MailTemplateExamManagerRemoved}},
-		input.ChangedAt,
-	); err != nil {
-		return nil, err
-	}
-
-	return completeExamManagerMutation(ctx, tx, exam, manager, input)
+	return manager, insertExamManagerMail(ctx, tx, input.Notices,
+		[]examManagerMailExpectation{{userID: input.TargetUserID, key: model.MailTemplateExamManagerRemoved}})
 }
 
-func transferExamOwner(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamManagerMutation) (*store.ExamManagerCommandResult, error) {
-	if err := lockExamManagerCandidateFence(ctx, tx, input.TargetUserID); err != nil {
-		return nil, err
-	}
-	exam, actorIsManager, err := lockExamForManagerMutation(ctx, tx, input)
-	if err != nil {
-		return nil, err
-	}
-	if guardErr := guardExamManagerMutation(ctx, tx, exam, actorIsManager, input, true); guardErr != nil {
-		return nil, guardErr
-	}
+func transferExamOwner(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamManagerMutation, exam *lockedExam) (*model.ExamManager, error) {
 	if exam.OwnerUserID == input.TargetUserID {
 		return nil, store.NewErrConflict("exam", "exam_owner_no_changes", nil)
 	}
-	manager, err := getExamManager(ctx, tx, input.ExamID, input.TargetUserID)
+	manager, err := getExamManager(ctx, tx, exam.ID, input.TargetUserID)
 	if err != nil {
 		return nil, err
 	}
 	previousOwnerID := exam.OwnerUserID
 	exam.OwnerUserID = input.TargetUserID
-	if err := insertExamManagerMail(ctx, tx, input.Notices, []examManagerMailExpectation{
+	return manager, insertExamManagerMail(ctx, tx, input.Notices, []examManagerMailExpectation{
 		{userID: previousOwnerID, key: model.MailTemplateExamOwnershipTransferredFromYou},
 		{userID: input.TargetUserID, key: model.MailTemplateExamOwnershipTransferredToYou},
-	}, input.ChangedAt); err != nil {
-		return nil, err
-	}
-	return completeExamManagerMutation(ctx, tx, exam, manager, input)
+	})
 }
 
 type examManagerMailExpectation struct {
@@ -333,13 +272,11 @@ func insertExamManagerMail(
 	tx *sqlxTxWrapper,
 	notices []store.ExamManagerMail,
 	expected []examManagerMailExpectation,
-	at time.Time,
 ) error {
 	if len(notices) != len(expected) {
 		return store.NewErrInvalidInput("exam_manager", "mail_count", nil)
 	}
 
-	when := model.TimeUTC(at)
 	seenUsers := make(map[model.UserID]struct{}, len(expected))
 	for index, expectation := range expected {
 		notice := notices[index]
@@ -353,7 +290,6 @@ func insertExamManagerMail(
 			notice.Delivery.TargetUserID != expectation.userID ||
 			notice.Delivery.TemplateKey != expectation.key ||
 			notice.Job.Type != model.JobTypeMailDeliver ||
-			!notice.Occurrence.CreatedAt.Equal(when) ||
 			notice.Delivery.Deadline.Sub(notice.Delivery.CreatedAt) != 72*time.Hour {
 			return store.NewErrInvalidInput("exam_manager", "mail", nil)
 		}
@@ -382,83 +318,55 @@ func insertExamManagerMail(
 	return nil
 }
 
-func lockExamForManagerMutation(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamManagerMutation) (*model.Exam, bool, error) {
-	var row examAccessRow
-	if err := tx.Get(ctx, &row, examAccessSelect+` FOR UPDATE OF e`, input.ActorUserID.String(), input.ExamID.String()); err != nil {
-		return nil, false, translateError("exam", input.ExamID.String(), err)
-	}
-	exam, err := row.model()
-	return exam, row.ActorIsManager, err
-}
-
-func guardExamManagerMutation(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	exam *model.Exam,
-	actorIsManager bool,
-	input *store.ExamManagerMutation,
-	requireEligibility bool,
-) error {
-	if !actorIsManager && !input.ManagerOverride {
-		return store.NewErrNotFound("exam_manager", input.ActorUserID.String())
-	}
-	if exam.IsArchived() {
-		return store.NewErrConflict("exam", "exam_archived", nil)
-	}
-	if exam.Revision != input.ExpectedRevision {
-		return store.NewErrConflict("exam", "exam_revision", nil)
+// requireExamManagerEligible refuses a manager who is sitting an attempt of the
+// exam or is not a current member of its unit.
+func requireExamManagerEligible(ctx context.Context, tx *sqlxTxWrapper, exam *model.Exam, userID model.UserID) error {
+	var unresolved bool
+	if err := tx.Get(
+		ctx,
+		&unresolved,
+		`SELECT EXISTS(
+			SELECT 1
+			FROM exam_attempts
+			WHERE exam_id = ?
+				AND candidate_user_id = ?
+				AND state IN ('ready', 'active', 'suspended')
+		)`,
+		exam.ID.String(),
+		userID.String(),
+	); err != nil {
+		return fmt.Errorf("inspect target User unresolved Exam Attempt: %w", err)
 	}
 
-	if requireEligibility {
-		var unresolved bool
-		if err := tx.Get(
-			ctx,
-			&unresolved,
-			`SELECT EXISTS(
-				SELECT 1
-				FROM exam_attempts
-				WHERE exam_id = ?
-					AND candidate_user_id = ?
-					AND state IN ('ready', 'active', 'suspended')
-			)`,
-			exam.ID.String(),
-			input.TargetUserID.String(),
-		); err != nil {
-			return fmt.Errorf("inspect target User unresolved Exam Attempt: %w", err)
-		}
-
-		if unresolved {
-			return store.NewErrConflict("exam_manager", "exam_manager_candidate_conflict", nil)
-		}
-
-		var memberships []struct {
-			Start time.Time    `db:"start_at"`
-			End   sql.NullTime `db:"end_at"`
-		}
-		if err := tx.Select(ctx, &memberships, `SELECT m.start_at, m.end_at
-			FROM users u
-			JOIN academic_unit_members m ON m.user_id = u.id
-			WHERE u.id = ?
-				AND u.archived_at IS NULL
-				AND u.disabled_at IS NULL
-				AND m.academic_unit_id = ?
-				AND m.archived_at IS NULL
-			ORDER BY m.id FOR SHARE OF u, m`, input.TargetUserID.String(), exam.AcademicUnitID.String()); err != nil {
-			return fmt.Errorf("lock Exam Manager eligibility: %w", err)
-		}
-		at, err := databaseWallTime(ctx, tx)
-		if err != nil {
-			return err
-		}
-		for _, membership := range memberships {
-			if !at.Before(membership.Start) && (!membership.End.Valid || at.Before(membership.End.Time)) {
-				return nil
-			}
-		}
-		return store.NewErrConflict("exam_manager", "exam_manager_ineligible", nil)
+	if unresolved {
+		return store.NewErrConflict("exam_manager", "exam_manager_candidate_conflict", nil)
 	}
 
-	return nil
+	var memberships []struct {
+		Start time.Time    `db:"start_at"`
+		End   sql.NullTime `db:"end_at"`
+	}
+	if err := tx.Select(ctx, &memberships, `SELECT m.start_at, m.end_at
+		FROM users u
+		JOIN academic_unit_members m ON m.user_id = u.id
+		WHERE u.id = ?
+			AND u.archived_at IS NULL
+			AND u.disabled_at IS NULL
+			AND m.academic_unit_id = ?
+			AND m.archived_at IS NULL
+		ORDER BY m.id FOR SHARE OF u, m`, userID.String(), exam.AcademicUnitID.String()); err != nil {
+		return fmt.Errorf("lock Exam Manager eligibility: %w", err)
+	}
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+	for _, membership := range memberships {
+		if !at.Before(membership.Start) && (!membership.End.Valid || at.Before(membership.End.Time)) {
+			return nil
+		}
+	}
+	return store.NewErrConflict("exam_manager", "exam_manager_ineligible", nil)
 }
 
 func lockExamManagerCandidateFence(ctx context.Context, tx *sqlxTxWrapper, userID model.UserID) error {
@@ -488,48 +396,21 @@ func getExamManager(ctx context.Context, tx *sqlxTxWrapper, examID model.ExamID,
 func completeExamManagerMutation(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
-	exam *model.Exam,
+	exam *lockedExam,
 	manager *model.ExamManager,
 	input *store.ExamManagerMutation,
 ) (*store.ExamManagerCommandResult, error) {
-	exam.UpdatedAt = latestTime(exam.UpdatedAt, model.TimeUTC(input.ChangedAt))
+	exam.UpdatedAt = latestTime(exam.UpdatedAt, exam.at)
 	exam.Revision++
-	result, err := tx.Exec(
-		ctx,
-		`UPDATE exams
-		SET owner_user_id = ?, updated_at = GREATEST(updated_at, ?), revision = ?
-		WHERE id = ?
-			AND revision = ?`,
-		exam.OwnerUserID.String(),
-		exam.UpdatedAt,
-		exam.Revision,
-		exam.ID.String(),
-		input.ExpectedRevision,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("update Exam management revision: %w", err)
-	}
-
-	if affected, rowsAffectedErr := result.RowsAffected(); rowsAffectedErr != nil || affected != 1 {
-		if rowsAffectedErr != nil {
-			return nil, fmt.Errorf("inspect Exam management revision: %w", rowsAffectedErr)
-		}
-		return nil, store.NewErrConflict("exam", "exam_revision", nil)
-	}
-
-	encoded, err := model.EncodeAuditData(map[string]any{
-		"exam_id":       exam.ID.String(),
-		"user_id":       manager.UserID.String(),
-		"exam_revision": exam.Revision,
-	})
-	if err != nil {
+	if err := saveExam(ctx, tx, exam.Exam); err != nil {
 		return nil, err
 	}
-	if _, err := completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", encoded, input.AuditAt); err != nil {
-		return nil, fmt.Errorf("complete Exam management audit: %w", err)
-	}
-
-	return &store.ExamManagerCommandResult{Exam: exam, Manager: manager}, nil
+	return &store.ExamManagerCommandResult{Exam: exam.Exam, Manager: manager},
+		completeCommandAudit(ctx, tx, input.AuditEventID, exam.at, commandAudit{operation: "Exam management", result: map[string]any{
+			"exam_id":       exam.ID.String(),
+			"user_id":       manager.UserID.String(),
+			"exam_revision": exam.Revision,
+		}})
 }
 
 func (r examManagerRow) manager() (*model.ExamManager, error) {

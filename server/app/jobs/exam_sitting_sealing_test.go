@@ -267,3 +267,35 @@ func automaticTargetsForSealingTest(sitting *model.ExamSitting, count int) []sto
 	})
 	return items
 }
+
+// An Attempt whose seal keeps failing must not hold back the rest of the
+// Sitting: the pass seals every other Attempt, and the retry starts over,
+// where only the Attempts still unsealed are listed.
+func TestExamSittingSealingJobSealsPastAnAttemptThatFails(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, time.August, 18, 9, 0, 0, 0, time.UTC)
+	sitting := closingSittingForSealingTest(t, at)
+	targets := automaticTargetsForSealingTest(sitting, 3)
+	persistence := newSittingLifecycleStore(sealingLifecycleResult(sitting, false))
+	sittings, _ := newLifecycleSittings(t, persistence)
+	jobs := &deduplicatingJobEnqueuerFake{jobs: map[string]*model.Job{}}
+	stores := &jobAttemptStores{sitting: sitting, targets: targets,
+		sealErrs: map[model.ExamAttemptID]error{targets[0].AttemptID: store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)}}
+	submissions, _ := newJobSubmission(t, stores, sittings)
+	record := mustExamSittingSealingJob(t, sitting.ID, at)
+	var checkpoints []ExamSittingSealingCheckpoint
+	execution := job.NewExecution(record, &model.JobAttempt{ID: model.NewJobAttemptID()},
+		func(_ context.Context, value job.CheckpointValue) error {
+			checkpoint, err := decodeExamSittingSealingCheckpoint(value.Document)
+			require.NoError(t, err)
+			checkpoints = append(checkpoints, checkpoint)
+			return nil
+		}, allowJobWorkReservation())
+	outcome := (examSittingSealingHandler{sittings: sittings, attempts: submissions, jobs: jobs, now: sealingTestNow, newID: model.NewJobID}).Run(context.Background(), execution)
+	require.Equal(t, job.OutcomeRetryableFailure, outcome.Kind, "outcome=%#v", outcome)
+	require.Equal(t, []model.ExamAttemptID{targets[1].AttemptID, targets[2].AttemptID}, stores.sealed(), "the other Attempts are sealed")
+	last := checkpoints[len(checkpoints)-1]
+	require.True(t, last.AfterAttemptID.IsZero(), "the retry starts a new pass: %#v", last)
+	require.Equal(t, int64(3), last.Processed, "each Attempt tried used a unit of work")
+	require.Equal(t, int64(2), last.Sealed)
+}

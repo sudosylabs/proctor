@@ -107,6 +107,16 @@ func TestSettlementStaysInsideItsReservation(t *testing.T) {
 		clampUsage(ModelUsage{Input: -1}, 100, 50), "a nonsense count keeps the whole reservation")
 }
 
+// A full file read must fit a budget several times its size. Reserving more
+// than a request could ever use ended conversations with most of it unspent.
+func TestReservationCoversTheRequestWithoutExceedingItsBytes(t *testing.T) {
+	t.Parallel()
+	read := strings.Repeat("\"quoted\"\n", readResultBytes/9)
+	reserved := estimateInputTokens("system", []ModelMessage{{Role: "tool", Text: read}}, nil)
+	require.GreaterOrEqual(t, reserved, int64(len(read)+len("system")))
+	require.Less(t, reserved, int64(60_000))
+}
+
 func TestHistoryDropsTheOldestMessagesAndStartsWithTheCandidate(t *testing.T) {
 	messages := []ModelMessage{{Role: "user", Text: strings.Repeat("a", 40)}, {Role: "assistant", Text: strings.Repeat("b", 40)},
 		{Role: "user", Text: "now"}}

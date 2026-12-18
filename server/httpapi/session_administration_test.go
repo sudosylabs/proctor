@@ -60,24 +60,22 @@ func adminSession(userID model.UserID, created time.Time) *model.Session {
 
 // adminSessions is the Session Store the administration and sign-in
 // handlers reach. It pages a User's Sessions newest first as the PostgreSQL
-// Store does, revokes them, saves new ones with their credential hashes, and
-// records every page query and revocation it is given.
+// Store does, revokes them, saves new ones, and records every page query and
+// revocation it is given.
 type adminSessions struct {
 	store.SessionStore
 	mu          sync.Mutex
 	byID        map[model.SessionID]*model.Session
-	hashes      map[model.SessionID][]string
 	queries     []store.SessionPageQuery
 	revocations []store.SessionRevocation
 	saved       []store.SessionCreation
 }
 
-// newAdminSessions holds sessions, each with one access credential.
+// newAdminSessions holds sessions.
 func newAdminSessions(sessions ...*model.Session) *adminSessions {
-	s := &adminSessions{byID: map[model.SessionID]*model.Session{}, hashes: map[model.SessionID][]string{}}
+	s := &adminSessions{byID: map[model.SessionID]*model.Session{}}
 	for _, session := range sessions {
 		s.byID[session.ID] = session
-		s.hashes[session.ID] = []string{model.HashToken("access-" + session.ID.String())}
 	}
 	return s
 }
@@ -133,7 +131,7 @@ func (s *adminSessions) Revoke(_ context.Context, input *store.SessionRevocation
 	session.RevokedAt = model.OptionalTimeFrom(input.RevokedAt)
 	session.RevocationReason = input.Reason
 	copied := *session
-	return &store.SessionRevocationResult{Session: &copied, TokenHashes: s.hashes[session.ID]}, nil
+	return &store.SessionRevocationResult{Session: &copied}, nil
 }
 
 func (s *adminSessions) Save(_ context.Context, input *store.SessionCreation) (*model.Session, []*model.SessionCredential, error) {
@@ -148,7 +146,6 @@ func (s *adminSessions) Save(_ context.Context, input *store.SessionCreation) (*
 		saved := *credential
 		saved.SessionID = session.ID
 		credentials = append(credentials, &saved)
-		s.hashes[session.ID] = append(s.hashes[session.ID], credential.TokenHash)
 	}
 	copied := session
 	return &copied, credentials, nil
@@ -276,7 +273,7 @@ func TestAdminSessionRevokeUsesApplicationCommand(t *testing.T) {
 	require.Equal(t, model.MailTemplateIdentitySessionsRevokedByAdmin, revocation.Delivery.TemplateKey)
 	require.Equal(t, []realtimetest.Call{{
 		Method: realtimetest.SessionsRevoked, UserID: subject.ID,
-		SessionIDs: []model.SessionID{session.ID}, AccessTokenHashes: sessions.hashes[session.ID],
+		SessionIDs: []model.SessionID{session.ID},
 	}}, fixture.publisher.Calls())
 }
 

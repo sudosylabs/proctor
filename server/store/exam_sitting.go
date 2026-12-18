@@ -126,18 +126,17 @@ type ExamSittingListOptions struct {
 }
 
 // ExamSittingSchedule creates a sitting. The store rechecks, in the same
-// transaction, the active exam, the current manager unless ManagerOverride is
-// set, a published revision of the same exam, the active class lineage and
-// containment in the academic period.
+// transaction, the active exam, the scheduler's authority, a published revision
+// of the same exam, the active class lineage and containment in the academic
+// period.
 type ExamSittingSchedule struct {
-	Sitting         *model.ExamSitting
-	OpenJob         *model.Job
-	DeadlineJob     *model.Job
-	ActorUserID     model.UserID
-	ManagerOverride bool
-	AuditEventID    model.AuditEventID
-	AuditAt         time.Time
-	Mail            *ExamSittingMailFanout
+	Sitting      *model.ExamSitting
+	OpenJob      *model.Job
+	DeadlineJob  *model.Job
+	Authority    ExamAuthority
+	AuditEventID model.AuditEventID
+	AuditAt      time.Time
+	Mail         *ExamSittingMailFanout
 }
 
 // ExamSittingScheduleUpdate replaces a scheduled sitting's revision, class,
@@ -146,8 +145,7 @@ type ExamSittingSchedule struct {
 type ExamSittingScheduleUpdate struct {
 	ExamID           model.ExamID
 	SittingID        model.ExamSittingID
-	ActorUserID      model.UserID
-	ManagerOverride  bool
+	Authority        ExamAuthority
 	ExpectedRevision int64
 	ExamRevisionID   model.ExamRevisionID
 	ClassID          model.ClassID
@@ -167,8 +165,7 @@ type ExamSittingScheduleUpdate struct {
 type ExamSittingManagerTransition struct {
 	ExamID           model.ExamID
 	SittingID        model.ExamSittingID
-	ActorUserID      model.UserID
-	ManagerOverride  bool
+	Authority        ExamAuthority
 	ExpectedRevision int64
 	FinalizeJob      *model.Job
 	FinalizeDelay    time.Duration
@@ -181,8 +178,7 @@ type ExamSittingManagerTransition struct {
 type ExamSittingExtension struct {
 	ExamID           model.ExamID
 	SittingID        model.ExamSittingID
-	ActorUserID      model.UserID
-	ManagerOverride  bool
+	Authority        ExamAuthority
 	ExpectedRevision int64
 	ScheduledEndAt   time.Time
 	DeadlineJob      *model.Job
@@ -266,8 +262,7 @@ type ExamSittingNoShow struct {
 type ExamSittingCancellation struct {
 	ExamID           model.ExamID
 	SittingID        model.ExamSittingID
-	ActorUserID      model.UserID
-	ManagerOverride  bool
+	Authority        ExamAuthority
 	ExpectedRevision int64
 	PrivateReason    string
 	AuditEventID     model.AuditEventID
@@ -373,7 +368,7 @@ type ExamSittingCommandResult struct {
 }
 
 // ExamSittingStore lists and schedules sittings. Every fresh mutation locks
-// and rechecks the active exam, the manager unless override is set, a sealed
+// and rechecks the active exam, the caller's authority, a sealed
 // revision of the same exam, the active class lineage in the exam's academic
 // unit, and containment in the class's academic period. The transition, audit
 // and idempotent outcome commit together. An exact replay returns the

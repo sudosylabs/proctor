@@ -522,7 +522,7 @@ func lockAutomaticExamSubmission(
 		) c ON true
 		WHERE a.id = ?
 		FOR UPDATE OF a, w, p, c
-		FOR SHARE OF e, r`, attemptID.String())
+		FOR SHARE OF r`, attemptID.String())
 	if err != nil {
 		return row, translateError("exam_attempt", attemptID.String(), err)
 	}

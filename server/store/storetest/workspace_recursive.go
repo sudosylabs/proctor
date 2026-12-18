@@ -35,7 +35,7 @@ func testStarterWorkspaceRecursiveRemoval(t *testing.T, ss store.Store, probes .
 	examID, revision := created.Value.Exam.ID, int64(1)
 	workspace := ss.ExamStarterWorkspace()
 	mutate := func(id model.StarterWorkspaceEntryID, path string) *store.ExamStarterWorkspaceMutation {
-		return starterWorkspaceMutation(t, ctx, ss, examID, user.ID, unit.ID, revision, id, path, model.NowUTC())
+		return starterWorkspaceMutation(t, ctx, ss, examID, user.ID, unit.ID, revision, id, path)
 	}
 	command := func(operation, label string) *store.CommandIdempotency {
 		value := examCommand(user.ID, "exam.starter_workspace."+operation, label, label)
@@ -62,7 +62,7 @@ func testStarterWorkspaceRecursiveRemoval(t *testing.T, ss store.Store, probes .
 	directory("srcXYZ")
 	directory("src%_!-sibling")
 	pinned := file("src%_!/nested/published.txt")
-	publication, err := ss.ExamRevision().Publish(ctx, examRevisionPublication(t, ctx, ss, examID, user.ID, unit.ID, revision, model.NowUTC()),
+	publication, err := ss.ExamRevision().Publish(ctx, examRevisionPublication(t, ctx, ss, examID, user.ID, unit.ID, revision),
 		examCommand(user.ID, "exam.revision.publish", "recursive-publish", "recursive-publish"))
 	require.NoError(t, err)
 	revision = publication.DraftRevision

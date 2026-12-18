@@ -150,7 +150,7 @@ func TestExamStarterWorkspaceHTTPDirectoryAndMoveUseStrictJSON(t *testing.T) {
 		} `json:"updated_by"`
 	}
 	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &entry))
-	require.Equal(t, f.workspaceStore.directories[0].ActorUserID.String(), entry.UpdatedByUserID)
+	require.Equal(t, f.workspaceStore.directories[0].Authority.UserID().String(), entry.UpdatedByUserID)
 	require.NotNil(t, entry.UpdatedBy, "the editor is not named: %s", created.Body.String())
 	require.Equal(t, entry.UpdatedByUserID, entry.UpdatedBy.ID)
 	move := httptest.NewRequestWithContext(t.Context(), http.MethodPatch, base+"/entries/"+f.file.Entry.ID.String(), strings.NewReader(`{"expected_revision":2,"path":"src/main.go","unexpected":true}`))

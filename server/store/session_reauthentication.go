@@ -27,11 +27,9 @@ type SessionPasswordReauthentication struct {
 	AuditEventID  model.AuditEventID
 }
 
-// SessionReauthenticationResult is the committed session and the access token
-// hashes to invalidate once the commit succeeded.
+// SessionReauthenticationResult is the committed session.
 type SessionReauthenticationResult struct {
-	Session           *model.Session
-	AccessTokenHashes []string
+	Session *model.Session
 }
 
 // SessionExternalReauthentication consumes a fresh provider proof for the

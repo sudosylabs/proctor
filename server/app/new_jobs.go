@@ -215,7 +215,7 @@ func newMailModule(deps Dependencies, shared sharedMechanics, changes *jobs.JobC
 	return jobs.MailModule(jobs.MailDeliveryDependencies{
 		Changes: notices, Deliveries: deps.Store.Mail(), Sender: deps.MailDeliverySender,
 		Sealer: deps.MailSecretSealer, Recorder: deps.MailDeliveryRecorder,
-		Health: shared.mailHealth, Relevance: mail.DeliveryIsRelevant, Now: now,
+		Health: shared.mailHealth, Now: now,
 	}, deps.Store.ExamSitting(), deps.MailSecretSealer, deps.Store.Job())
 }
 

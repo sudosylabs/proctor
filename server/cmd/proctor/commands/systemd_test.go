@@ -107,6 +107,27 @@ func TestSystemdSupervisorSendsReadyDatagram(t *testing.T) {
 	require.Equal(t, systemdReadyMessage, string(payload[:count]), "notification")
 }
 
+func TestSystemdSupervisorExtendsStartWhileMigrating(t *testing.T) {
+	t.Parallel()
+
+	temporaryDirectory, err := os.MkdirTemp("/tmp", "proctor-systemd-")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(temporaryDirectory) })
+	socketPath := filepath.Join(temporaryDirectory, "notify.sock")
+	listener, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: socketPath, Net: "unixgram"})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+
+	supervisor := newSystemdSupervisor(environment(map[string]string{"NOTIFY_SOCKET": socketPath}), os.Getpid())
+	require.NoError(t, supervisor.extendStart(context.Background()))
+	require.NoError(t, listener.SetReadDeadline(time.Now().Add(time.Second)))
+	payload := make([]byte, 64)
+	count, _, err := listener.ReadFromUnix(payload)
+	require.NoError(t, err)
+	// Three notice intervals of 20 seconds, in microseconds.
+	require.Equal(t, "EXTEND_TIMEOUT_USEC=60000000", string(payload[:count]), "notification")
+}
+
 func TestSystemdSupervisorHonorsCanceledContext(t *testing.T) {
 	t.Parallel()
 

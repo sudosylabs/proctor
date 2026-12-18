@@ -132,6 +132,25 @@ func TestWorkspaceBatchOverItsBudgetIsRefusedBeforeAnythingIsStaged(t *testing.T
 	require.Len(t, f.workspace.batches, 1, "a refused batch applies nothing")
 }
 
+// A retry answered from its recorded outcome writes an audit row, so it
+// spends the budget like any other batch.
+func TestWorkspaceBatchRetryOfACommittedBatchSpendsTheBudget(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	workspaceTargetFixture(f)
+	f.workspace.committed = f.workspace.target
+	f.workspace.replayed = true
+	require.True(t, f.service.workspaceBudget.spend(f.attemptID, model.AttemptWorkspaceAuthorCandidate, candidateWriteRate,
+		int(candidateWriteRate.mutationBurst)-1, 0, f.at))
+
+	result, err := applyBatch(f, nil, nil, createDirectory("late"))
+	require.NoError(t, err, "the burst covers the first retry")
+	require.True(t, result.Replayed)
+	_, err = applyBatch(f, nil, nil, createDirectory("late"))
+	requireBatchFault(t, err, "exam.attempt.workspace.rate_limited", "", "")
+	require.Len(t, f.workspace.batches, 1, "a refused retry writes no audit row and applies nothing")
+}
+
 func TestAssistantWriteBudgetIsSeparateAndRefillsAtItsLowerRate(t *testing.T) {
 	t.Parallel()
 	budget := newWorkspaceWriteBudget()

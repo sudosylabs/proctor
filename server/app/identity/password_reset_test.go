@@ -162,7 +162,6 @@ func TestCompletePasswordResetCommitsBeforeEffects(t *testing.T) {
 			require.Equal(t, string(model.ActionAuthenticationPasswordResetComplete), event.Action)
 			return &store.PasswordResetResult{
 				User: user, RevokedSessions: []*model.Session{session},
-				RevokedAccessHashes: []string{"access-hash"},
 			}, nil
 		},
 	}
@@ -183,10 +182,10 @@ func TestCompletePasswordResetCommitsBeforeEffects(t *testing.T) {
 	require.Same(t, user, got, "complete password reset")
 	// Contract (guardrail 14): the reset commits before its effects.
 	require.Equal(t, []string{"commit", "effects"}, order)
-	// Contract: one revocation, of the User's revoked Session and its access token.
+	// Contract: one revocation, of the User's revoked Session.
 	require.Equal(t, []realtimetest.Call{{
 		Method: realtimetest.SessionsRevoked, UserID: user.ID,
-		SessionIDs: []model.SessionID{session.ID}, AccessTokenHashes: []string{"access-hash"},
+		SessionIDs: []model.SessionID{session.ID},
 	}}, effects.Calls())
 	require.Equal(t, []string{"new password chosen"}, hashed, "the reset hashed another password")
 }

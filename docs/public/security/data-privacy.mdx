@@ -55,9 +55,22 @@ Proctor leaves out the query string, fragment, credentials in the URL, page
 title and content, referrer, headers, cookies, DOM, downloaded files and local
 paths.
 
-The first version of integrity evidence also leaves out screenshots, webcam,
-clipboard, source code and arbitrary payloads. When data is missing, Proctor
-records an explicit gap. It never fills the gap with a guess.
+Browser and native evidence also leave out webcam, clipboard, source code and
+arbitrary payloads. When data is missing, Proctor records an explicit gap. It
+never fills the gap with a guess.
+
+## Screen recording privacy
+
+An Exam can record the candidate's screen. It is off by default, because a
+recording can show anything on that screen. Desktop keeps the recording on the
+candidate's device. The server receives only the ranges it asks for: the minute
+either side of a moment that raised a Flag, and ranges that a Manager of the
+Exam asks for with a private reason, up to ten of each kind per Attempt. An
+administrator's override can't ask for a range. Whoever may supervise the
+Sitting and see its Submissions may play a clip, and so may those who review the
+Submission once it is sealed. Every request and every playback is audited, and
+the clips follow the retention and preservation holds of other integrity
+evidence.
 
 ## Documentation and diagnostics
 

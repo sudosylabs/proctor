@@ -64,73 +64,6 @@ type extendExamSittingRequest struct {
 	Reason           string `json:"reason"`
 }
 
-func (b *scheduleExamSittingRequest) UnmarshalJSON(encoded []byte) error {
-	type wire scheduleExamSittingRequest
-	var decoded wire
-	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
-		return err
-	}
-	*b = scheduleExamSittingRequest(decoded)
-	return nil
-}
-
-func (b *examSittingJoinWindowRequest) UnmarshalJSON(encoded []byte) error {
-	type wire examSittingJoinWindowRequest
-	var decoded wire
-	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
-		return err
-	}
-	*b = examSittingJoinWindowRequest(decoded)
-	return nil
-}
-
-func (b *updateExamSittingScheduleRequest) UnmarshalJSON(encoded []byte) error {
-	type wire updateExamSittingScheduleRequest
-	var decoded wire
-	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
-		return err
-	}
-	*b = updateExamSittingScheduleRequest(decoded)
-	return nil
-}
-
-func (b *cancelExamSittingRequest) UnmarshalJSON(encoded []byte) error {
-	type wire cancelExamSittingRequest
-	var decoded wire
-	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
-		return err
-	}
-	*b = cancelExamSittingRequest(decoded)
-	return nil
-}
-
-func (b *examSittingManagerTransitionRequest) UnmarshalJSON(encoded []byte) error {
-	type wire examSittingManagerTransitionRequest
-	var decoded wire
-	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
-		return err
-	}
-	*b = examSittingManagerTransitionRequest(decoded)
-	return nil
-}
-
-func (b *extendExamSittingRequest) UnmarshalJSON(encoded []byte) error {
-	type wire extendExamSittingRequest
-	var decoded wire
-	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
-		return err
-	}
-	*b = extendExamSittingRequest(decoded)
-	return nil
-}
-
-func decodeUTF8JSONObject(encoded []byte, target any) error {
-	if !utf8.Valid(encoded) {
-		return errors.New("request must be valid UTF-8")
-	}
-	return route.DecodeJSONObject(encoded, target)
-}
-
 // examSittingResponse exposes only the candidate-safe reason code. Private
 // manager reasons, authorization decisions and audit provenance stay out.
 type examSittingResponse struct {
@@ -307,7 +240,6 @@ func examSittingResource(app *sitting.Service, resolver *people.Resolver) route.
 				"exam.sitting.unavailable",
 				"exam.archived",
 				"exam.sitting.revision_conflict",
-				"exam.sitting.no_changes",
 				"exam.sitting.state_conflict",
 				"exam.sitting.class_ineligible",
 				"exam.sitting.schedule_outside_period",

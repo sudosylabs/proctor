@@ -293,7 +293,7 @@
       "x-proctor-close-codes": [
         {
           "code": 4000,
-          "description": "The server closed the connection, for example while shutting down. Reconnect with backoff.",
+          "description": "The server closed the connection, for example while shutting down or because it could not check the Session. Reconnect with backoff and resume.",
           "name": "server"
         },
         {

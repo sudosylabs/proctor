@@ -114,14 +114,14 @@ func TestBrowserIntegrityStore(t *testing.T, ss store.Store) {
 	audit := func() model.AuditEventID {
 		return saveIntegrityReviewAudit(t, ctx, ss, f, sub, model.ActionSubmissionReview).ID
 	}
-	decision := &store.ExamIntegrityReviewDecisionMutation{SubmissionID: sub, ReviewID: reviewID, DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flags.Items[0].Flag.ID, ActorUserID: f.manager.ID, Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "Review the verified browser event inventory.", ChangedAt: DatabaseNow(t, ss), AuditEventID: audit(), AuditAt: DatabaseNow(t, ss)}
+	decision := &store.ExamIntegrityReviewDecisionMutation{SubmissionID: sub, ReviewID: reviewID, DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flags.Items[0].Flag.ID, Authority: examAuthority(t, ctx, ss, f.examID, f.manager.ID, model.ActionSubmissionReview), Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "Review the verified browser event inventory.", ChangedAt: DatabaseNow(t, ss), AuditEventID: audit(), AuditAt: DatabaseNow(t, ss)}
 	decided, err := reviews.SaveDecision(ctx, decision, examCommand(f.manager.ID, store.ExamIntegrityReviewDecisionOperation, "browser-decision", "browser-decision"))
 	require.NoError(t, err)
-	finalize := &store.ExamIntegrityReviewFinalize{SubmissionID: sub, ReviewID: reviewID, ActorUserID: f.manager.ID, ExpectedRevision: decided.Review.Revision, ChangedAt: DatabaseNow(t, ss), AuditEventID: audit(), AuditAt: DatabaseNow(t, ss)}
+	finalize := &store.ExamIntegrityReviewFinalize{SubmissionID: sub, ReviewID: reviewID, Authority: examAuthority(t, ctx, ss, f.examID, f.manager.ID, model.ActionSubmissionReview), ExpectedRevision: decided.Review.Revision, ChangedAt: DatabaseNow(t, ss), AuditEventID: audit(), AuditAt: DatabaseNow(t, ss)}
 	release := func(revision int64, key string) {
-		prepared, prepareErr := reviews.PrepareRelease(ctx, &store.ExamIntegrityReviewReleasePrepare{SubmissionID: sub, ReviewID: reviewID, ExpectedRevision: revision})
+		prepared, prepareErr := reviews.PrepareRelease(ctx, &store.ExamIntegrityReviewReleasePrepare{Authority: examAuthority(t, ctx, ss, f.examID, f.manager.ID, model.ActionSubmissionRelease), SubmissionID: sub, ReviewID: reviewID, ExpectedRevision: revision})
 		require.NoError(t, prepareErr)
-		input := &store.ExamIntegrityReviewRelease{SubmissionID: sub, ReviewID: reviewID, ActorUserID: f.manager.ID, ExpectedRevision: revision, ChangedAt: prepared.ReleaseAt, AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, sub, model.ActionSubmissionRelease).ID, AuditAt: prepared.ReleaseAt}
+		input := &store.ExamIntegrityReviewRelease{SubmissionID: sub, ReviewID: reviewID, Authority: examAuthority(t, ctx, ss, f.examID, f.manager.ID, model.ActionSubmissionRelease), ExpectedRevision: revision, ChangedAt: prepared.ReleaseAt, AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, sub, model.ActionSubmissionRelease).ID, AuditAt: prepared.ReleaseAt}
 		attachResultReleaseMail(t, f.candidate, input)
 		_, err = reviews.Release(ctx, input, examCommand(f.manager.ID, store.ExamIntegrityReviewReleaseOperation, key, key))
 		require.NoError(t, err)
@@ -244,7 +244,7 @@ func TestBrowserIntegrityGroupCapacity(
 		if round > 0 {
 			policy = policyFor(round)
 			key := fmt.Sprintf("group-correction-%d", round)
-			corrected, err := ss.ExamCorrection().Apply(ctx, &store.ExamCorrectionApplication{RevisionID: model.NewExamRevisionID(), ExamID: f.examID, SittingID: f.sitting.ID, CurrentRevisionID: f.revisionID, ExpectedSittingRevision: f.sitting.Revision, ActorUserID: f.manager.ID, Resources: []store.ExamCorrectionResourceManifestItem{}, BrowserPolicy: &policy, CandidateSummary: "Updated browser references", AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser}, PrivateReason: "Verify bounded Browser groups across revisions", AppliedAt: DatabaseNow(t, ss), AuditEventID: saveExamSittingAudit(t, ctx, ss, f.manager.ID, f.examID, f.unitID).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, "exam.sitting.correction.apply", key, key))
+			corrected, err := ss.ExamCorrection().Apply(ctx, &store.ExamCorrectionApplication{RevisionID: model.NewExamRevisionID(), ExamID: f.examID, SittingID: f.sitting.ID, CurrentRevisionID: f.revisionID, ExpectedSittingRevision: f.sitting.Revision, Authority: examAuthority(t, ctx, ss, f.examID, f.manager.ID, model.ActionExamSittingManage), Resources: []store.ExamCorrectionResourceManifestItem{}, BrowserPolicy: &policy, CandidateSummary: "Updated browser references", AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser}, PrivateReason: "Verify bounded Browser groups across revisions", AppliedAt: DatabaseNow(t, ss), AuditEventID: saveExamSittingAudit(t, ctx, ss, f.manager.ID, f.examID, f.unitID).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, "exam.sitting.correction.apply", key, key))
 			require.NoError(t, err)
 			f.revisionID = corrected.Revision.ID
 			f.sitting = corrected.Sitting.Sitting
@@ -394,9 +394,9 @@ func TestBrowserIntegrityCopyBoundaries(t *testing.T, ss store.Store, seed func(
 			require.Equal(t, copies, int64(flags.Items[0].EvidenceCount))
 			require.Equal(t, 2-copies, flags.Items[0].OverflowCount)
 			settleReviewUploads(t, ctx, ss, f, connected.Attempt.ID)
-			decision, err := ss.ExamIntegrityReview().SaveDecision(ctx, &store.ExamIntegrityReviewDecisionMutation{SubmissionID: sub, ReviewID: model.NewSubmissionReviewID(), DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flags.Items[0].Flag.ID, ActorUserID: f.manager.ID, Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "Explicitly acknowledge bounded count-only evidence", ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, sub, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, store.ExamIntegrityReviewDecisionOperation, "copy-decision", "copy-decision"))
+			decision, err := ss.ExamIntegrityReview().SaveDecision(ctx, &store.ExamIntegrityReviewDecisionMutation{SubmissionID: sub, ReviewID: model.NewSubmissionReviewID(), DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flags.Items[0].Flag.ID, Authority: examAuthority(t, ctx, ss, f.examID, f.manager.ID, model.ActionSubmissionReview), Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "Explicitly acknowledge bounded count-only evidence", ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, sub, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, store.ExamIntegrityReviewDecisionOperation, "copy-decision", "copy-decision"))
 			require.NoError(t, err)
-			_, err = ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{SubmissionID: sub, ReviewID: decision.Review.ID, ActorUserID: f.manager.ID, ExpectedRevision: decision.Review.Revision, ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, sub, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "copy-finalize", "copy-finalize"))
+			_, err = ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{SubmissionID: sub, ReviewID: decision.Review.ID, Authority: examAuthority(t, ctx, ss, f.examID, f.manager.ID, model.ActionSubmissionReview), ExpectedRevision: decision.Review.Revision, ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, sub, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "copy-finalize", "copy-finalize"))
 			require.NoError(t, err)
 		})
 	}

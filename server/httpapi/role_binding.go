@@ -28,7 +28,7 @@ type createRoleBindingRequest struct {
 	RoleID    string              `json:"role_id"`
 	ScopeType model.RoleScopeType `json:"scope_type"`
 	ScopeID   string              `json:"scope_id"`
-	StartAt   string              `json:"start_at"`
+	StartAt   string              `json:"start_at,omitempty"`
 	EndAt     string              `json:"end_at,omitempty"`
 }
 

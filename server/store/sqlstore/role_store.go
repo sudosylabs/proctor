@@ -262,15 +262,10 @@ func (s SQLRoleStore) Update(ctx context.Context, input *store.RoleUpdate) (*mod
 		}
 
 		if !slices.Equal([]string(locked.Permissions), candidate.Permissions) {
-			var bound bool
-			if err := tx.Get(ctx, &bound, `SELECT EXISTS (
-				SELECT 1 FROM role_bindings
-				 WHERE role_id = ? AND archived_at IS NULL
-				   AND (end_at IS NULL OR end_at > ?)
-			)`, candidate.ID.String(), at); err != nil {
-				return nil, fmt.Errorf("check role bindings before permission update: %w", err)
+			bound, err := roleBound(ctx, tx, candidate.ID, at)
+			if err != nil {
+				return nil, err
 			}
-
 			if bound {
 				return nil, store.NewErrConflict("role", "roles_permissions_bound", nil)
 			}
@@ -364,6 +359,20 @@ func (s SQLRoleStore) Archive(ctx context.Context, input *store.RoleArchive) (*m
 		if role.BuiltIn {
 			return nil, store.NewErrConflict("role", "roles_built_in_protected", nil)
 		}
+		// Archiving a role others hold would end their authority without
+		// ending their bindings; they are ended first. A binding still holds
+		// the role by the database's clock, read once the role is locked.
+		now, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		bound, err := roleBound(ctx, tx, input.ID, now)
+		if err != nil {
+			return nil, err
+		}
+		if bound {
+			return nil, store.NewErrConflict("role", "roles_bound", nil)
+		}
 		if err := archiveRole(ctx, tx, input.ID.String(), input.ArchiveAt, input.ArchivedBy); err != nil {
 			return nil, err
 		}
@@ -385,6 +394,22 @@ func (s SQLRoleStore) Archive(ctx context.Context, input *store.RoleArchive) (*m
 
 		return role, nil
 	})
+}
+
+// roleBound reports whether a binding holds the role at or after at. The
+// caller holds the role row FOR UPDATE, and a new binding takes it FOR SHARE,
+// so none can appear meanwhile.
+func roleBound(ctx context.Context, tx *sqlxTxWrapper, id model.RoleID, at time.Time) (bool, error) {
+	var bound bool
+	err := tx.Get(ctx, &bound, `SELECT EXISTS (
+		SELECT 1 FROM role_bindings
+		 WHERE role_id = ? AND archived_at IS NULL
+		   AND (end_at IS NULL OR end_at > ?)
+	)`, id.String(), model.TimeUTC(at))
+	if err != nil {
+		return false, fmt.Errorf("check role bindings: %w", err)
+	}
+	return bound, nil
 }
 
 func archiveRole(ctx context.Context, executor sqlxExecutor, id string, archiveAt time.Time, archivedBy model.UserID) error {

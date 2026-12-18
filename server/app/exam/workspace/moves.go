@@ -105,17 +105,9 @@ func (s *Service) MoveExamStarterWorkspaceEntries(
 		return MovesResult{}, err
 	}
 
-	at := model.TimeUTC(s.now())
-	result, err := s.workspaces.MoveEntries(ctx, &store.ExamStarterWorkspaceMoves{
-		ExamID:                command.ExamID,
-		ActorUserID:           inv.Principal().UserID,
-		ManagerOverride:       authorization.override,
-		ExpectedDraftRevision: command.ExpectedDraftRevision,
-		Moves:                 moves,
-		ChangedAt:             at,
-		AuditEventID:          auditID,
-		AuditAt:               at,
-	}, commandIdempotency)
+	change := contentChange(inv, authorization, command.ExamID, command.ExpectedDraftRevision)
+	change.AuditEventID = auditID
+	result, err := s.workspaces.MoveEntries(ctx, &store.ExamStarterWorkspaceMoves{ExamDraftContentChange: change, Moves: moves}, commandIdempotency)
 	if err != nil {
 		mapped := storeErrors.Translate(err)
 		var refused *store.ErrExamStarterWorkspaceMove
@@ -132,7 +124,7 @@ func (s *Service) MoveExamStarterWorkspaceEntries(
 		return MovesResult{}, apperror.New("exam.starter_workspace.unavailable").Wrap(errors.New("missing moves outcome"))
 	}
 
-	if !result.Replayed {
+	if result.Changed && !result.Replayed {
 		// One draft event stands for the batch: a client refetches the
 		// tree rather than replaying thousands of entry events.
 		event, eventErr := realtime.NewExamDraftUpdatedEvent(command.ExamID, result.DraftRevision)

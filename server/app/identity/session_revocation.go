@@ -46,7 +46,7 @@ func (s *Service) revokeSession(
 	// The store reports a logout of an absent session as no affected session;
 	// other single revocations keep their caller's not-found error.
 	if result != nil && result.Session != nil {
-		s.publishSessionsRevoked(ctx, input.UserID.String(), []*model.Session{result.Session}, result.TokenHashes, result.FencedAttempts...)
+		s.publishSessionsRevoked(ctx, input.UserID.String(), []*model.Session{result.Session}, result.FencedAttempts...)
 	}
 
 	return nil
@@ -100,7 +100,7 @@ func (s *Service) revokeAllSessionsCounted(
 		return 0, nil
 	}
 
-	s.publishSessionsRevoked(ctx, input.UserID.String(), result.Sessions, result.TokenHashes, result.FencedAttempts...)
+	s.publishSessionsRevoked(ctx, input.UserID.String(), result.Sessions, result.FencedAttempts...)
 	return len(result.Sessions), nil
 }
 
@@ -108,11 +108,10 @@ func (s *Service) publishSessionsRevoked(
 	ctx context.Context,
 	userID string,
 	sessions []*model.Session,
-	hashes []string,
 	fenced ...model.SessionFencedAttempt,
 ) {
 	if len(sessions) != 0 {
-		s.security.SessionsRevoked(ctx, model.UserID(userID), sessionIDs(sessions), hashes, fenced...)
+		s.security.SessionsRevoked(ctx, model.UserID(userID), sessionIDs(sessions), fenced...)
 	}
 }
 

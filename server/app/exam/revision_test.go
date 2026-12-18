@@ -37,7 +37,6 @@ func TestPublicationPublishesAfterCurrentManagerAuthorizationAndSuppressesReplay
 		Authorizer:        f.access.Authorizer,
 		Auditor:           f.access.Auditor,
 		Publisher:         publisher,
-		Now:               fixedPublicationTime,
 		NewID:             model.NewExamRevisionID,
 		InstitutionOrigin: "https://institution.example",
 	})
@@ -47,7 +46,7 @@ func TestPublicationPublishesAfterCurrentManagerAuthorizationAndSuppressesReplay
 	require.NoError(t, err)
 	require.Equal(t, []string{decided(model.ActionExamPublish, f.examResource(), model.AuditStatusSuccess)}, f.decisions(), "publication input=%#v result=%#v", revisions.input, got)
 	require.NotNil(t, revisions.input, "publication input=%#v result=%#v effects", revisions.input, got)
-	require.False(t, revisions.input.ManagerOverride, "publication input=%#v result=%#v effects", revisions.input, got)
+	require.Equal(t, store.ExamAuthority{Principal: f.inv.Principal(), Action: model.ActionExamPublish}, revisions.input.Authority)
 	require.Equal(t, revisions.summary.ID, got.ID, "publication input=%#v result=%#v effects", revisions.input, got)
 	published, eventErr := realtime.NewExamRevisionPublishedEvent(got.ID, f.examID, got.Number, got.PolicyDigest, got.Kind, got.PublishedAt)
 	require.NoError(t, eventErr)
@@ -74,7 +73,6 @@ func TestPublicationUsesOverrideForNonManager(t *testing.T) {
 		Authorizer:        f.access.Authorizer,
 		Auditor:           f.access.Auditor,
 		Publisher:         &realtimetest.Publisher{},
-		Now:               fixedPublicationTime,
 		NewID:             model.NewExamRevisionID,
 		InstitutionOrigin: "https://institution.example",
 	})
@@ -82,7 +80,7 @@ func TestPublicationUsesOverrideForNonManager(t *testing.T) {
 	_, err = service.PublishExamRevision(context.Background(), f.inv, PublishRevisionCommand{ExamID: f.examID, ExpectedDraftRevision: 1, IdempotencyKey: "test-key"})
 	require.NoError(t, err)
 	require.Equal(t, []string{decided(model.ActionExamPublishOverride, f.examResource(), model.AuditStatusSuccess)}, f.decisions(), "override input=%#v", revisions.input)
-	require.True(t, revisions.input.ManagerOverride, "override input=%#v", revisions.input)
+	require.Equal(t, model.ActionExamPublishOverride, revisions.input.Authority.Action)
 }
 
 func TestPublicationMapsCapacityConflict(t *testing.T) {
@@ -99,7 +97,6 @@ func TestPublicationMapsCapacityConflict(t *testing.T) {
 		Authorizer:        f.access.Authorizer,
 		Auditor:           f.access.Auditor,
 		Publisher:         &realtimetest.Publisher{},
-		Now:               fixedPublicationTime,
 		NewID:             model.NewExamRevisionID,
 		InstitutionOrigin: "https://institution.example",
 	})
@@ -136,7 +133,7 @@ func (f *revisionStoreFake) Publish(_ context.Context, input *store.ExamRevision
 	if !f.summary.ID.IsValid() {
 		f.summary = store.ExamRevisionSummary{ID: input.RevisionID, ExamID: input.ExamID, Number: 1, SourceDraftRevision: input.ExpectedDraftRevision,
 			Title: "Exam", PolicySchemaVersion: 1, PolicyDigest: string(make([]byte, 64)), StarterWorkspaceDigest: string(make([]byte, 64)),
-			ContentDigest: string(make([]byte, 64)), PublishedByUserID: input.ActorUserID, PublishedAt: input.PublishedAt, Kind: input.Kind}
+			ContentDigest: string(make([]byte, 64)), PublishedByUserID: input.Authority.UserID(), PublishedAt: fixedPublicationTime(), Kind: model.ExamRevisionPublicationStandard}
 	}
 	return &store.ExamRevisionPublicationResult{Revision: &f.summary, ExamRevision: 2, DraftRevision: input.ExpectedDraftRevision + 1, Replayed: f.replayed}, nil
 }

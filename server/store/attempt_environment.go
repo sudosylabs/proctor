@@ -86,16 +86,16 @@ type AttemptEnvironmentFactResult struct {
 	PendingSettles []model.ExamAttemptID
 }
 
-// AttemptEnvironmentOwnerSave is what an owner writes back: the whole owner
-// state of the environment it holds, fenced by its lease and by the
-// revision it read. Desired, the profile copy and Generation are the facts',
-// never the owner's, and are not taken from Environment.
+// AttemptEnvironmentOwnerSave is what an owner writes back: its whole progress
+// on the environment it holds, fenced by its lease and by the revision it read.
 type AttemptEnvironmentOwnerSave struct {
 	Lease            AttemptRuntimeLease
 	ExpectedRevision int64
-	Environment      model.AttemptEnvironment
+	Progress         model.AttemptEnvironmentProgress
 	// Retiring names the prior grant, including a lost placement that
-	// never reached the running state. It commits with the new incarnation.
+	// never reached the running state. It commits with the new incarnation,
+	// or with the end of an environment whose host did not confirm the
+	// revoke, so the grant stays queued for revocation without the owner.
 	Retiring *RetiredExecutionGrant
 }
 
@@ -220,14 +220,13 @@ const AttemptEnvironmentReplaceOperation = "exam.attempt.environment.replace"
 
 // AttemptEnvironmentReplacement asks the owner to replace the machine of
 // incarnation ExpectedIncarnation with a new one built from the workspace.
-// The actor must manage the sitting (or hold its override) and not be the
-// candidate, and the sitting must not be closing or closed.
+// The actor must not be the candidate, and the sitting must not be closing or
+// closed.
 type AttemptEnvironmentReplacement struct {
 	ExamID              model.ExamID
 	SittingID           model.ExamSittingID
 	AttemptID           model.ExamAttemptID
-	ActorUserID         model.UserID
-	ManagerOverride     bool
+	Authority           ExamAuthority
 	ExpectedIncarnation int64
 	AuditEventID        model.AuditEventID
 	AuditAt             time.Time

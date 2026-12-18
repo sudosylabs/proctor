@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -68,6 +69,21 @@ func (a *Access) verify(ctx context.Context, inv invocation.Invocation, access C
 	return a.candidates.VerifyCandidate(ctx, inv, access)
 }
 
+// ErrAccessEnded reports that a connection to the machine may not go on: the
+// attempt is sealed, the participation ended, or the machine is another's.
+var ErrAccessEnded = errors.New("environment access ended")
+
+// recheck verifies the access a connection was opened with. Only a refusal is
+// ErrAccessEnded. Any other error means that access could not be judged, which
+// says nothing about whether the candidate still has it.
+func (a *Access) recheck(ctx context.Context, inv invocation.Invocation, access CandidateAccess) error {
+	_, err := a.verify(ctx, inv, access)
+	if err != nil && !apperror.IsServerFailure(err) {
+		return ErrAccessEnded
+	}
+	return err
+}
+
 func (a *Access) environment(ctx context.Context, id model.ExamAttemptID) (*model.AttemptEnvironment, error) {
 	return a.environments.Get(ctx, id)
 }
@@ -93,8 +109,7 @@ func (a *Access) reach(ctx context.Context, attemptID model.ExamAttemptID) (reac
 	if err != nil {
 		return reached{}, fmt.Errorf("read the attempt environment: %w", err)
 	}
-	if row.Desired != model.AttemptEnvironmentDesiredRunning || row.State != model.AttemptEnvironmentRunning ||
-		row.GrantID == "" {
+	if !row.Usable() || row.GrantID == "" {
 		return reached{}, ErrEnvironmentNotRunning
 	}
 	machine, err := a.hosts.Ensure(ctx, grantOf(row), machineSpec(row))
@@ -126,7 +141,7 @@ func (a *Access) fenced(ctx context.Context, at *reached, call func(Fence) error
 	if row.GrantID != at.row.GrantID || row.Epoch != at.row.Epoch || row.State == model.AttemptEnvironmentEnded {
 		return ErrTerminalEnded
 	}
-	if row.State != model.AttemptEnvironmentRunning || row.Desired != model.AttemptEnvironmentDesiredRunning {
+	if !row.Usable() {
 		return ErrEnvironmentNotRunning
 	}
 	if row.ControlFence == at.row.ControlFence {

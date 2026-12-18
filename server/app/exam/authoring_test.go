@@ -221,19 +221,18 @@ type membershipsFake struct {
 	order       *[]string
 	items       []*model.AcademicUnitMember
 	itemsByUser map[string][]*model.AcademicUnitMember
-	lookup      func(string, time.Time) ([]*model.AcademicUnitMember, error)
 	err         error
 }
 
-func (f *membershipsFake) ListActiveByUser(_ context.Context, userID model.UserID, at time.Time) ([]*model.AcademicUnitMember, error) {
+func (f *membershipsFake) IsCurrentMember(_ context.Context, userID model.UserID, unitID model.AcademicUnitID) (bool, error) {
 	*f.order = append(*f.order, "membership")
-	if f.lookup != nil {
-		return f.lookup(userID.String(), at)
+	items, ok := f.itemsByUser[userID.String()]
+	if !ok {
+		items = f.items
 	}
-	if items, ok := f.itemsByUser[userID.String()]; ok {
-		return items, f.err
-	}
-	return f.items, f.err
+	return slices.ContainsFunc(items, func(item *model.AcademicUnitMember) bool {
+		return item != nil && item.AcademicUnitID == unitID
+	}), f.err
 }
 
 type usersFake struct {
@@ -279,12 +278,9 @@ type authoringStoreFake struct {
 	archived           bool
 	replayed           bool
 	creation           *store.ExamAuthoringCreation
-	textUpdate         *store.ExamDraftTextUpdate
-	focusLossUpdate    *store.ExamDraftFocusLossUpdate
-	helpUpdate         *store.ExamDraftHelpUpdate
-	executionUpdate    *store.ExamDraftExecutionUpdate
-	assistantUpdate    *store.ExamDraftAssistantUpdate
-	nativePolicyUpdate *store.ExamDraftNativePolicyUpdate
+	draftEdit          *store.ExamDraftEdit
+	draftReceipt       *store.ExamDraftEditReceipt
+	draftEditErr       error
 	draftRevision      int64
 	archive            *store.ExamArchive
 	listOptions        store.ExamListOptions
@@ -325,12 +321,13 @@ func (f *authoringStoreFake) managerResult(input *store.ExamManagerMutation, com
 	if f.err != nil {
 		return nil, f.err
 	}
-	exam, _ := model.NewExam(input.ExamID, f.unitID, f.actorID, model.TimeUTC(input.ChangedAt).Add(-time.Minute))
+	exam, _ := model.NewExam(input.ExamID, f.unitID, f.actorID, authoringNow().Add(-time.Minute))
+	exam.UpdatedAt = authoringNow()
 	if transfer {
 		exam.OwnerUserID = input.TargetUserID
 	}
 	exam.Revision = input.ExpectedRevision + 1
-	manager, _ := model.NewExamManager(input.ExamID, input.TargetUserID, input.ActorUserID, model.TimeUTC(input.ChangedAt))
+	manager, _ := model.NewExamManager(input.ExamID, input.TargetUserID, input.Authority.UserID(), authoringNow())
 	if !present && manager == nil {
 		return nil, errors.New("manager result")
 	}
@@ -356,10 +353,10 @@ func (f *authoringStoreFake) Unarchive(_ context.Context, input *store.ExamArchi
 	if f.err != nil {
 		return nil, f.err
 	}
-	exam, _ := model.NewExam(input.ExamID, f.unitID, f.actorID, model.TimeUTC(input.At).Add(-time.Hour))
-	_ = exam.Archive(model.TimeUTC(input.At).Add(-time.Minute))
-	if !f.actorIsManager && !input.ManagerOverride {
-		return nil, store.NewErrNotFound("exam_manager", input.ActorUserID.String())
+	exam, _ := model.NewExam(input.ExamID, f.unitID, f.actorID, authoringNow().Add(-time.Hour))
+	_ = exam.Archive(authoringNow().Add(-time.Minute))
+	if !f.actorIsManager && input.Authority.NeedsManager() {
+		return nil, store.NewErrConflict("authorization", "authority", nil)
 	}
 	if !f.archived {
 		return nil, store.NewErrConflict("exam", "exam_active", nil)
@@ -367,7 +364,7 @@ func (f *authoringStoreFake) Unarchive(_ context.Context, input *store.ExamArchi
 	if input.ExpectedRevision != 2 {
 		return nil, store.NewErrConflict("exam", "exam_revision", nil)
 	}
-	_ = exam.Unarchive(model.TimeUTC(input.At))
+	_ = exam.Unarchive(authoringNow())
 	return &store.ExamArchiveCommandResult{Value: exam, Replayed: f.replayed}, nil
 }
 
@@ -382,13 +379,13 @@ func (f *authoringStoreFake) Archive(_ context.Context, input *store.ExamArchive
 	if f.err != nil {
 		return nil, f.err
 	}
-	exam, _ := model.NewExam(input.ExamID, f.unitID, f.actorID, model.TimeUTC(input.At).Add(-time.Minute))
+	exam, _ := model.NewExam(input.ExamID, f.unitID, f.actorID, authoringNow().Add(-time.Minute))
 	if f.replayed {
-		_ = exam.Archive(model.TimeUTC(input.At))
+		_ = exam.Archive(authoringNow())
 		return &store.ExamArchiveCommandResult{Value: exam, Replayed: true}, nil
 	}
-	if !f.actorIsManager && !input.ManagerOverride {
-		return nil, store.NewErrNotFound("exam_manager", input.ActorUserID.String())
+	if !f.actorIsManager && input.Authority.NeedsManager() {
+		return nil, store.NewErrConflict("authorization", "authority", nil)
 	}
 	if f.archived {
 		return nil, store.NewErrConflict("exam", "exam_archived", nil)
@@ -396,152 +393,30 @@ func (f *authoringStoreFake) Archive(_ context.Context, input *store.ExamArchive
 	if input.ExpectedRevision != 1 {
 		return nil, store.NewErrConflict("exam", "exam_revision", nil)
 	}
-	_ = exam.Archive(model.TimeUTC(input.At))
+	_ = exam.Archive(authoringNow())
 	return &store.ExamArchiveCommandResult{Value: exam}, nil
 }
 
-func (f *authoringStoreFake) Create(_ context.Context, input *store.ExamAuthoringCreation, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
+func (f *authoringStoreFake) Create(_ context.Context, input *store.ExamAuthoringCreation, command *store.CommandIdempotency) (*store.ExamCreationResult, error) {
 	*f.order = append(*f.order, "store.create")
 	f.creation, f.idempotency = input, command
 	if f.err != nil {
 		return nil, f.err
 	}
-	return &store.ExamAuthoringCommandResult{Value: snapshotFromCreation(input, true), Replayed: f.replayed}, nil
-}
-func (f *authoringStoreFake) UpdateDraftText(_ context.Context, input *store.ExamDraftTextUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	*f.order = append(*f.order, "store.update_text")
-	f.textUpdate, f.idempotency = input, command
-	if f.err != nil {
-		return nil, f.err
-	}
-	snapshot, err := f.Get(context.Background(), input.ExamID, input.ActorUserID)
-	*f.order = (*f.order)[:len(*f.order)-1]
-	if err != nil {
-		return nil, err
-	}
-	if f.replayed {
-		return &store.ExamAuthoringCommandResult{Value: snapshot, Replayed: true}, nil
-	}
-	if !snapshot.ActorIsManager && !input.ManagerOverride {
-		return nil, store.NewErrNotFound("exam_manager", input.ActorUserID.String())
-	}
-	if snapshot.Exam.IsArchived() {
-		return nil, store.NewErrConflict("exam", "exam_archived", nil)
-	}
-	if snapshot.Draft.Revision != input.ExpectedRevision {
-		return nil, store.NewErrConflict("exam_draft", "exam_draft_revision", nil)
-	}
-	if _, err := snapshot.Draft.ApplyTextPatch(input.Title, input.InstructionsMarkdown, model.TimeUTC(input.UpdatedAt)); err != nil {
-		return nil, err
-	}
-	return &store.ExamAuthoringCommandResult{Value: snapshot, Replayed: f.replayed}, nil
-}
-func (f *authoringStoreFake) UpdateDraftFocusLoss(_ context.Context, input *store.ExamDraftFocusLossUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	*f.order = append(*f.order, "store.update_focus_loss")
-	f.focusLossUpdate, f.idempotency = input, command
-	if f.err != nil {
-		return nil, f.err
-	}
-	snapshot, err := f.Get(context.Background(), input.ExamID, input.ActorUserID)
-	*f.order = (*f.order)[:len(*f.order)-1]
-	if err != nil {
-		return nil, err
-	}
-	if f.replayed {
-		return &store.ExamAuthoringCommandResult{Value: snapshot, Replayed: true}, nil
-	}
-	if !snapshot.ActorIsManager && !input.ManagerOverride {
-		return nil, store.NewErrNotFound("exam_manager", input.ActorUserID.String())
-	}
-	if snapshot.Exam.IsArchived() {
-		return nil, store.NewErrConflict("exam", "exam_archived", nil)
-	}
-	if snapshot.Draft.Revision != input.ExpectedRevision {
-		return nil, store.NewErrConflict("exam_draft", "exam_draft_revision", nil)
-	}
-	if _, err := snapshot.Draft.ApplyFocusLossPolicy(input.FocusLoss, model.TimeUTC(input.UpdatedAt)); err != nil {
-		return nil, err
-	}
-	return &store.ExamAuthoringCommandResult{Value: snapshot}, nil
-}
-func (f *authoringStoreFake) UpdateDraftHelp(_ context.Context, input *store.ExamDraftHelpUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	*f.order = append(*f.order, "store.update_help")
-	f.helpUpdate, f.idempotency = input, command
-	if f.err != nil {
-		return nil, f.err
-	}
-	snapshot, err := f.Get(context.Background(), input.ExamID, input.ActorUserID)
-	*f.order = (*f.order)[:len(*f.order)-1]
-	if err != nil {
-		return nil, err
-	}
-	if snapshot.Draft.Revision != input.ExpectedRevision {
-		return nil, store.NewErrConflict("exam_draft", "exam_draft_revision", nil)
-	}
-	if _, err := snapshot.Draft.ApplyHelpPolicy(input.Help, model.TimeUTC(input.UpdatedAt)); err != nil {
-		return nil, err
-	}
-	return &store.ExamAuthoringCommandResult{Value: snapshot}, nil
-}
-func (f *authoringStoreFake) UpdateDraftExecution(_ context.Context, input *store.ExamDraftExecutionUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	*f.order = append(*f.order, "store.update_execution")
-	f.executionUpdate, f.idempotency = input, command
-	if f.err != nil {
-		return nil, f.err
-	}
-	snapshot, err := f.Get(context.Background(), input.ExamID, input.ActorUserID)
-	*f.order = (*f.order)[:len(*f.order)-1]
-	if err != nil {
-		return nil, err
-	}
-	if snapshot.Draft.Revision != input.ExpectedRevision {
-		return nil, store.NewErrConflict("exam_draft", "exam_draft_revision", nil)
-	}
-	if _, err := snapshot.Draft.ApplyExecutionPolicy(input.Execution, model.TimeUTC(input.UpdatedAt)); err != nil {
-		return nil, err
-	}
-	return &store.ExamAuthoringCommandResult{Value: snapshot}, nil
+	return &store.ExamCreationResult{Value: snapshotFromCreation(input, true), Replayed: f.replayed}, nil
 }
 
-func (f *authoringStoreFake) UpdateDraftAssistant(ctx context.Context, input *store.ExamDraftAssistantUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	*f.order = append(*f.order, "store.update_assistant")
-	f.assistantUpdate, f.idempotency = input, command
-	if f.err != nil {
-		return nil, f.err
+// EditDraft answers what the test prepared. The Store suites prove the rules
+// that decide the answer.
+func (f *authoringStoreFake) EditDraft(_ context.Context, input *store.ExamDraftEdit, command *store.CommandIdempotency) (*store.ExamDraftEditReceipt, error) {
+	*f.order = append(*f.order, "store.edit_draft")
+	f.draftEdit, f.idempotency = input, command
+	if f.draftEditErr != nil {
+		return nil, f.draftEditErr
 	}
-	snapshot, err := f.Get(ctx, input.ExamID, input.ActorUserID)
-	*f.order = (*f.order)[:len(*f.order)-1]
-	if err != nil {
-		return nil, err
-	}
-	if snapshot.Draft.Revision != input.ExpectedRevision {
-		return nil, store.NewErrConflict("exam_draft", "exam_draft_revision", nil)
-	}
-	if _, err := snapshot.Draft.ApplyAssistantPolicy(input.Assistant, model.TimeUTC(input.UpdatedAt)); err != nil {
-		return nil, err
-	}
-	return &store.ExamAuthoringCommandResult{Value: snapshot}, nil
+	return f.draftReceipt, nil
 }
 
-func (f *authoringStoreFake) UpdateDraftBrowserPolicy(_ context.Context, input *store.ExamDraftBrowserPolicyUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	*f.order = append(*f.order, "store.update_browser_policy")
-	f.idempotency = command
-	if f.err != nil {
-		return nil, f.err
-	}
-	snapshot, err := f.Get(context.Background(), input.ExamID, input.ActorUserID)
-	*f.order = (*f.order)[:len(*f.order)-1]
-	if err != nil {
-		return nil, err
-	}
-	if f.replayed {
-		return &store.ExamAuthoringCommandResult{Value: snapshot, Replayed: true}, nil
-	}
-	if _, err = snapshot.Draft.ApplyBrowserPolicy(input.Policy, model.TimeUTC(input.UpdatedAt)); err != nil {
-		return nil, err
-	}
-	return &store.ExamAuthoringCommandResult{Value: snapshot}, nil
-}
 func (f *authoringStoreFake) Access(_ context.Context, examID model.ExamID, _ model.UserID) (*store.ExamAccessSnapshot, error) {
 	*f.order = append(*f.order, "store.access")
 	if f.err != nil {
@@ -572,11 +447,15 @@ func (f *authoringStoreFake) Get(_ context.Context, examID model.ExamID, _ model
 
 // Resolve gives the authorizer the Exam's owning Academic Unit.
 func (f *authoringStoreFake) Resolve(_ context.Context, examID model.ExamID) (*model.Exam, error) {
+	if f.copyOutcome != nil && examID == f.copyOutcome.Exam.ID {
+		return f.copyOutcome.Exam, nil
+	}
 	if examID != f.examID {
 		return nil, store.NewErrNotFound("exam", examID.String())
 	}
 	return model.NewExam(examID, f.unitID, f.actorID, time.Now().UTC())
 }
+
 func snapshotFromCreation(input *store.ExamAuthoringCreation, actor bool) *store.ExamAuthoringSnapshot {
 	return &store.ExamAuthoringSnapshot{Exam: input.Exam, Draft: input.Draft, OwnerUserID: input.Exam.OwnerUserID, ManagerCount: 1, ActorIsManager: actor}
 }
@@ -647,33 +526,4 @@ func (f *sittingsFake) ListInvalidationTargets(_ context.Context, scope store.In
 	default:
 		panic("unexpected invalidation scope")
 	}
-}
-
-func (f *authoringStoreFake) UpdateDraftNativePolicy(_ context.Context, input *store.ExamDraftNativePolicyUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	*f.order = append(*f.order, "store.update_native_policy")
-	f.nativePolicyUpdate, f.idempotency = input, command
-	if f.err != nil {
-		return nil, f.err
-	}
-	snapshot, err := f.Get(context.Background(), input.ExamID, input.ActorUserID)
-	*f.order = (*f.order)[:len(*f.order)-1]
-	if err != nil {
-		return nil, err
-	}
-	if f.replayed {
-		return &store.ExamAuthoringCommandResult{Value: snapshot, Replayed: true}, nil
-	}
-	if !snapshot.ActorIsManager && !input.ManagerOverride {
-		return nil, store.NewErrNotFound("exam_manager", input.ActorUserID.String())
-	}
-	if snapshot.Exam.IsArchived() {
-		return nil, store.NewErrConflict("exam", "exam_archived", nil)
-	}
-	if snapshot.Draft.Revision != input.ExpectedRevision {
-		return nil, store.NewErrConflict("exam_draft", "exam_draft_revision", nil)
-	}
-	if _, err := snapshot.Draft.ApplyNativePolicy(input.NativePolicy, model.TimeUTC(input.UpdatedAt)); err != nil {
-		return nil, err
-	}
-	return &store.ExamAuthoringCommandResult{Value: snapshot}, nil
 }

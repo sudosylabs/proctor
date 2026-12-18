@@ -275,14 +275,14 @@ func TestAttemptEvidence(t *testing.T, ss store.Store, export AttemptEvidenceExp
 		submissionID := sealed.Receipt.SubmissionID
 		settleReviewUploads(t, ctx, ss, terminal, terminalConnected.Attempt.ID)
 		drafted, err := ss.ExamIntegrityReview().UpdateDraft(ctx, &store.ExamIntegrityReviewDraftMutation{
-			SubmissionID: submissionID, ReviewID: model.NewSubmissionReviewID(), ActorUserID: terminal.manager.ID,
+			SubmissionID: submissionID, ReviewID: model.NewSubmissionReviewID(), Authority: examAuthority(t, ctx, ss, terminal.examID, terminal.manager.ID, model.ActionSubmissionReview),
 			ChangedAt: DatabaseNow(t, ss), AuditAt: DatabaseNow(t, ss),
 			AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, terminal, submissionID, model.ActionSubmissionReview).ID,
 		}, examCommand(terminal.manager.ID, store.ExamIntegrityReviewDraftOperation, "late-draft", "late-draft"))
 		require.NoError(t, err)
 		finalize := func(key string) error {
 			_, finalizeErr := ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{
-				SubmissionID: submissionID, ReviewID: drafted.Review.ID, ActorUserID: terminal.manager.ID,
+				SubmissionID: submissionID, ReviewID: drafted.Review.ID, Authority: examAuthority(t, ctx, ss, terminal.examID, terminal.manager.ID, model.ActionSubmissionReview),
 				ExpectedRevision: drafted.Review.Revision, ChangedAt: DatabaseNow(t, ss), AuditAt: DatabaseNow(t, ss),
 				AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, terminal, submissionID, model.ActionSubmissionReview).ID,
 			}, examCommand(terminal.manager.ID, store.ExamIntegrityReviewFinalizeOperation, key, key))

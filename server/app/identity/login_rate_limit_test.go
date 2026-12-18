@@ -284,3 +284,27 @@ func TestLoginFailureDelay(t *testing.T) {
 		})
 	}
 }
+
+// A sign-in's second factor counts against the account's MFA attempts, as
+// a session's MFA challenge does. The sign-in's own limit is per login ID,
+// and an account has two, its username and its email address.
+func TestLoginSecondFactorGuessesShareTheAccountMFALimit(t *testing.T) {
+	t.Parallel()
+	service, _, _, user := newLocalLoginAuditFixture(t, &mfaApplicationStoreFake{credential: &model.MFACredential{
+		ID: model.NewMFACredentialID(), State: model.MFAStateActive}})
+	service.loginRateLimit.MaximumAttempts = 2
+	service.loginRateLimit.MaximumSourceAttempts = 100
+	guess := func(loginID string) error {
+		_, err := service.Login(context.Background(), localLoginInvocation(), LoginCommand{
+			LoginID: loginID, Password: "CorrectHorseBatteryStaple1!", ClientType: model.SessionClientCLI,
+			MFACode: "not-a-factor!", Source: "192.0.2.10:4",
+		})
+		return err
+	}
+	for _, loginID := range []string{user.Email, user.Username} {
+		err := guess(loginID)
+		require.True(t, apperror.Is(err, "authentication.mfa.code_invalid"), "%s: err = %v", loginID, err)
+	}
+	err := guess(user.Email)
+	require.True(t, apperror.Is(err, "authentication.rate_limited"), "a third guess at the account's code: err = %v", err)
+}

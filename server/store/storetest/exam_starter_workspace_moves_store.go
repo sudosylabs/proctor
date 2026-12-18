@@ -10,7 +10,6 @@ package storetest
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -30,7 +29,7 @@ func TestExamStarterWorkspaceMovesStore(t *testing.T, ss store.Store) {
 	workspaces := ss.ExamStarterWorkspace()
 
 	directoryID, firstID, secondID := model.NewStarterWorkspaceEntryID(), model.NewStarterWorkspaceEntryID(), model.NewStarterWorkspaceEntryID()
-	_, err := workspaces.CreateDirectory(ctx, starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 1, directoryID, "src", at),
+	_, err := workspaces.CreateDirectory(ctx, starterWorkspaceMutation(t, ctx, ss, examID, creator.ID, unit.ID, 1, directoryID, "src"),
 		examCommand(creator.ID, "exam.starter_workspace.directory.create", "moves-directory", "moves-directory-command"))
 	require.NoError(t, err)
 	_, err = workspaces.CreateFile(ctx, reserveStarterWorkspaceObject(t, ctx, ss, examID, creator.ID, unit.ID, 2, firstID, "src/a.go", at, 1),
@@ -42,10 +41,8 @@ func TestExamStarterWorkspaceMovesStore(t *testing.T, ss store.Store) {
 
 	editor := saveUser(t, ctx, ss)
 	move := func(expected int64, key string, moves ...store.StarterWorkspaceMove) (*store.ExamStarterWorkspaceMovesResult, error) {
-		changedAt := at.Add(time.Duration(expected) * time.Second)
-		return workspaces.MoveEntries(ctx, &store.ExamStarterWorkspaceMoves{ExamID: examID, ActorUserID: editor.ID, ManagerOverride: true,
-			ExpectedDraftRevision: expected, Moves: moves, ChangedAt: changedAt,
-			AuditEventID: saveExamResourceAudit(t, ctx, ss, examID, editor.ID, unit.ID).ID, AuditAt: changedAt},
+		return workspaces.MoveEntries(ctx, &store.ExamStarterWorkspaceMoves{
+			ExamDraftContentChange: examDraftContentChange(t, ctx, ss, examID, editor.ID, expected, model.ActionExamManageOverride), Moves: moves},
 			examCommand(editor.ID, "exam.starter_workspace.entries.move", key, key+"-command"))
 	}
 	paths := func() map[model.StarterWorkspaceEntryID]string {
@@ -76,6 +73,7 @@ func TestExamStarterWorkspaceMovesStore(t *testing.T, ss store.Store) {
 	replay, err := move(4, "moves-swap", swap...)
 	require.NoError(t, err)
 	require.True(t, replay.Replayed)
+	require.True(t, replay.Changed, "a replay reports what the first submission did")
 	require.Equal(t, int64(5), replay.DraftRevision)
 
 	// A directory carries what it holds.

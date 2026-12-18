@@ -110,7 +110,8 @@ func (r *runner) exam(index int, unit, class string, teacher *account) error {
 				return err
 			}
 
-			resourceID := str(value, "id")
+			// A resource command answers with a receipt, not the resource.
+			resourceID := str(value, "resource_id")
 			if err = r.remember(
 				key+"/resource/"+resource.Name,
 				resourceID,

@@ -53,7 +53,9 @@ type compositionInput struct {
 	environment        config.Environment
 	// schema is schemaRequireCurrent for offline host commands, which replace
 	// startup migration with a strict schema version check.
-	schema    schemaPolicy
+	schema schemaPolicy
+	// migrating is told while the startup migration runs; nil tells no one.
+	migrating MigratingNotifier
 	overrides TestingOverrides
 	// observeRelease sees a failed composition's release record before its
 	// owners close. Closing the real hub and transport has no observable
@@ -80,7 +82,7 @@ func composeNode(ctx context.Context, input compositionInput) (*compositionResul
 		return nil, errors.New("invalid service environment")
 	}
 
-	infrastructure, err := openRuntimeInfrastructure(ctx, input.environment, input.overrides, input.schema)
+	infrastructure, err := openRuntimeInfrastructure(ctx, input.environment, input.overrides, input.schema, input.migrating)
 	if err != nil {
 		return nil, fmt.Errorf("acquire infrastructure: %w", err)
 	}

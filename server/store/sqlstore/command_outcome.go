@@ -179,10 +179,51 @@ func runIdempotentMutationInTransaction[T any](
 	mutation idempotentMutation[T],
 ) (*idempotentResult[T], error) {
 	command := mutation.command
+	// Duplicate is this run's output; a retried transaction starts afresh.
+	if command.Batch != nil {
+		command.Batch.Duplicate = false
+	}
 	if err := lockIdempotentCommand(ctx, tx, command); err != nil {
 		return nil, err
 	}
 
+	row, err := findCommandOutcome(ctx, tx, command)
+	if err != nil {
+		return nil, err
+	}
+	if row != nil {
+		return replayRecordedOutcome(ctx, tx, mutation, *row)
+	}
+
+	if command.Batch != nil && command.Batch.DuplicateOfKeyDigest != ([sha256.Size]byte{}) {
+		return recordDuplicateBatchOutcome(ctx, tx, mutation)
+	}
+
+	return executeAndRecordOutcome(ctx, tx, mutation)
+}
+
+// isPlainCommand reports whether a command asks only to be repeatable. Batch,
+// onboarding and authorization work is done by runIdempotentMutation alone, so
+// a store method that handles its own outcome refuses a command that asks for
+// it.
+func isPlainCommand(command *store.CommandIdempotency) bool {
+	return command != nil &&
+		command.UserID.IsValid() &&
+		command.Operation != "" &&
+		command.Retention > 0 &&
+		command.Wait > 0 &&
+		!command.LockAdministratorAuthenticationPaths &&
+		command.OnboardingImportID.IsZero() &&
+		command.OnboardingImportRowNumber == 0 &&
+		command.Authorization == nil &&
+		command.Batch == nil
+}
+
+// findCommandOutcome returns what an earlier submission of the command
+// recorded, or nil for a new command. A key that was used for a different
+// request is an idempotency conflict. Hold the command's lock, or a
+// concurrent submission can record its outcome in between.
+func findCommandOutcome(ctx context.Context, tx *sqlxTxWrapper, command *store.CommandIdempotency) (*commandOutcomeRow, error) {
 	var row commandOutcomeRow
 	err := tx.Get(
 		ctx,
@@ -197,19 +238,67 @@ func runIdempotentMutationInTransaction[T any](
 		command.Operation,
 		command.KeyDigest[:],
 	)
-	switch {
-	case err == nil:
-		return replayRecordedOutcome(ctx, tx, mutation, row)
-	case errors.Is(err, sql.ErrNoRows):
-	default:
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, fmt.Errorf("find idempotent command outcome: %w", err)
 	}
+	if !bytes.Equal(row.Fingerprint, command.Fingerprint[:]) {
+		return nil, &store.ErrIdempotencyConflict{}
+	}
+	return &row, nil
+}
 
-	if command.Batch != nil && command.Batch.DuplicateOfKeyDigest != ([sha256.Size]byte{}) {
-		return recordDuplicateBatchOutcome(ctx, tx, mutation)
+// recordCommandOutcome keeps a command's outcome for its replays. Commit it
+// with the command's own changes, so that one never exists without the other.
+// originalAuditID may be empty for a command with no audit event.
+func recordCommandOutcome(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	command *store.CommandIdempotency,
+	originalAuditID model.AuditEventID,
+	outcome []byte,
+) error {
+	if len(outcome) == 0 || len(outcome) > store.CommandOutcomeMaxBytes || !json.Valid(outcome) {
+		return store.NewErrInvalidInput("command_outcome", "outcome", len(outcome))
+	}
+	var persistedAuditID any
+	switch {
+	case originalAuditID == "":
+	case originalAuditID.IsValid():
+		persistedAuditID = originalAuditID
+	default:
+		return store.NewErrInvalidInput("command_outcome", "audit_event_id", nil)
+	}
+	var batchGroup any
+	if command.Batch != nil {
+		batchGroup = command.Batch.GroupDigest[:]
 	}
 
-	return executeAndRecordOutcome(ctx, tx, mutation)
+	// The clock records the outcome lifetime after the command has run.
+	if _, err := tx.Exec(
+		ctx,
+		`WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
+		INSERT INTO command_outcomes (
+			user_id, operation, key_digest, fingerprint, outcome, batch_group_digest,
+			original_audit_event_id, created_at, expires_at
+		)
+		SELECT ?, ?, ?, ?, ?::jsonb, ?, ?, decision.at, decision.at + (? * interval '1 millisecond')
+		FROM decision`,
+		tx.clock().offsetMicroseconds(),
+		command.UserID.String(),
+		command.Operation,
+		command.KeyDigest[:],
+		command.Fingerprint[:],
+		outcome,
+		batchGroup,
+		persistedAuditID,
+		command.Retention.Milliseconds(),
+	); err != nil {
+		return fmt.Errorf("persist idempotent command outcome: %w", err)
+	}
+	return nil
 }
 
 // lockIdempotentCommand takes the command's idempotency, administrator
@@ -230,7 +319,7 @@ func lockIdempotentCommand(ctx context.Context, tx *sqlxTxWrapper, command *stor
 }
 
 // replayRecordedOutcome checks that the recorded outcome belongs to the same
-// request, decodes and hydrates it, and completes the replay or duplicate
+// batch, decodes and hydrates it, and completes the replay or duplicate
 // audit.
 func replayRecordedOutcome[T any](
 	ctx context.Context,
@@ -239,10 +328,6 @@ func replayRecordedOutcome[T any](
 	row commandOutcomeRow,
 ) (*idempotentResult[T], error) {
 	command := mutation.command
-	if !bytes.Equal(row.Fingerprint, command.Fingerprint[:]) {
-		return nil, &store.ErrIdempotencyConflict{}
-	}
-
 	if command.Batch != nil && !bytes.Equal(row.BatchGroupDigest, command.Batch.GroupDigest[:]) ||
 		command.Batch == nil && len(row.BatchGroupDigest) != 0 {
 		return nil, &store.ErrIdempotencyConflict{}
@@ -386,9 +471,6 @@ func executeAndRecordOutcome[T any](ctx context.Context, tx *sqlxTxWrapper, muta
 	if err != nil {
 		return nil, fmt.Errorf("encode idempotent command outcome: %w", err)
 	}
-	if len(encoded) == 0 || len(encoded) > store.CommandOutcomeMaxBytes || !json.Valid(encoded) {
-		return nil, store.NewErrInvalidInput("command_outcome", "outcome", len(encoded))
-	}
 
 	originalAuditID := mutation.auditEventID
 	if mutation.freshAuditEventID != nil {
@@ -398,41 +480,8 @@ func executeAndRecordOutcome[T any](ctx context.Context, tx *sqlxTxWrapper, muta
 		}
 	}
 
-	var persistedAuditID any
-	switch {
-	case originalAuditID == "":
-	case originalAuditID.IsValid():
-		persistedAuditID = originalAuditID
-	default:
-		return nil, store.NewErrInvalidInput("command_outcome", "audit_event_id", nil)
-	}
-
-	var batchGroup any
-	if command.Batch != nil {
-		batchGroup = command.Batch.GroupDigest[:]
-	}
-
-	// The clock records the outcome lifetime after the command has run.
-	if _, err = tx.Exec(
-		ctx,
-		`WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
-		INSERT INTO command_outcomes (
-			user_id, operation, key_digest, fingerprint, outcome, batch_group_digest,
-			original_audit_event_id, created_at, expires_at
-		)
-		SELECT ?, ?, ?, ?, ?::jsonb, ?, ?, decision.at, decision.at + (? * interval '1 millisecond')
-		FROM decision`,
-		tx.clock().offsetMicroseconds(),
-		command.UserID.String(),
-		command.Operation,
-		command.KeyDigest[:],
-		command.Fingerprint[:],
-		encoded,
-		batchGroup,
-		persistedAuditID,
-		command.Retention.Milliseconds(),
-	); err != nil {
-		return nil, fmt.Errorf("persist idempotent command outcome: %w", err)
+	if err = recordCommandOutcome(ctx, tx, command, originalAuditID, encoded); err != nil {
+		return nil, err
 	}
 
 	if err = completeOnboardingImportCommand(ctx, tx, command, value, mutation.onboardingOutcome); err != nil {
@@ -535,4 +584,17 @@ func administrativeReplayAudit(idField, id string, noOp bool, originalAuditID st
 		data["no_op"] = true
 	}
 	return commandAudit{result: data, operation: "administrative replay"}
+}
+
+// markReplayAudit adds to a replayed command's audit result what every replay
+// records: that it replayed, and the audit event of the run it repeats when
+// one was recorded. A command written as an explicit sequence (draft edits,
+// Exam Resources) closes its replay's audit with this, so a replay is never
+// left open for the abandonment sweep.
+func markReplayAudit(result map[string]any, earlier *commandOutcomeRow) map[string]any {
+	result["idempotency_replayed"] = true
+	if earlier.OriginalAuditID.Valid && earlier.OriginalAuditID.String != "" {
+		result["original_audit_event_id"] = earlier.OriginalAuditID.String
+	}
+	return result
 }

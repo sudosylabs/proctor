@@ -121,7 +121,7 @@ func TestTimeAuthorityAccessMFAUpgradeAfterLeadingSessionClock(t *testing.T) {
 	pending, err := s.SeedPendingMFA(ctx, &model.MFACredential{
 		UserID: user.ID, State: model.MFAStatePending,
 		EncryptedSecret: "encrypted-secret", EncryptionKeyID: "0123456789abcdef0123456789abcdef",
-		CreatedAt: model.NowUTC(), PendingExpiresAt: model.OptionalTimeFrom(model.NowUTC().Add(time.Hour)),
+		CreatedAt: storetest.DatabaseNow(t, s), PendingExpiresAt: model.OptionalTimeFrom(storetest.DatabaseNow(t, s).Add(time.Hour)),
 	})
 	require.NoError(t, err)
 	at := model.NowUTC()
@@ -161,13 +161,14 @@ func TestTimeAuthorityAccessRecoveryCodeConsumptionAfterLeadingCodeClock(t *test
 	resetTestStore(t, s)
 	user := saveIntegrationUser(t, ctx, s, &model.User{Username: "time-authority-recovery-code", Email: "time-authority-recovery-code@example.edu"})
 	codeHash := model.HashToken(model.NewCredentialToken())
+	credentialID := model.NewMFACredentialID()
 	timeAuthorityAccessLead(t, ctx, s, `INSERT INTO mfa_credentials(id,created_at,updated_at,user_id,state,encrypted_secret,encryption_key_id,activated_at,last_used_time_step)
 		VALUES(?,clock_timestamp()+INTERVAL '1 minute',clock_timestamp()+INTERVAL '1 minute',?,'active','encrypted-secret','0123456789abcdef0123456789abcdef',clock_timestamp()+INTERVAL '1 minute',1)`,
-		model.NewMFACredentialID().String(), user.ID.String())
+		credentialID.String(), user.ID.String())
 	timeAuthorityAccessLead(t, ctx, s, `INSERT INTO mfa_recovery_codes(id,created_at,updated_at,user_id,code_hash)
 		VALUES(?,clock_timestamp()+INTERVAL '1 minute',clock_timestamp()+INTERVAL '1 minute',?,?)`,
 		model.NewMFARecoveryCodeID().String(), user.ID.String(), codeHash)
-	require.NoError(t, s.MFA().ConsumeSecondFactor(ctx, &store.MFASecondFactorConsumption{UserID: user.ID, TimeStep: 0, RecoveryCodeHash: codeHash, Now: model.NowUTC()}))
+	require.NoError(t, s.MFA().ConsumeSecondFactor(ctx, &store.MFASecondFactorConsumption{UserID: user.ID, CredentialID: credentialID, RecoveryCodeHash: codeHash, VerifiedAt: storetest.DatabaseNow(t, s)}))
 	timeAuthorityAccessCheck(t, ctx, s, `SELECT consumed_at >= created_at FROM mfa_recovery_codes WHERE code_hash=?`, codeHash)
 }
 

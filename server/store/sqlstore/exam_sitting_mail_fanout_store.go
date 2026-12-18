@@ -10,7 +10,6 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"time"
 
@@ -281,36 +280,6 @@ func recordDisabledExamSittingMailConvergence(
 	}
 
 	return nil
-}
-
-// lockDisabledExamSittingMailChronology establishes the canonical ordering for
-// a disabled-mail terminal fan-out: active manager user, installation mail
-// eligibility singleton, then (at the caller) class and hierarchy. The
-// captured revision is persisted only after those later authority checks.
-func lockDisabledExamSittingMailChronology(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	actorID model.UserID,
-	input *store.ExamSittingMailFanout,
-) (int64, error) {
-	if input == nil || input.Bundle != nil {
-		return 0, nil
-	}
-
-	var activeActorID string
-	if err := tx.Get(ctx, &activeActorID, `SELECT id
-		FROM users
-		WHERE id = ?
-			AND archived_at IS NULL
-			AND disabled_at IS NULL
-		FOR SHARE`, actorID.String()); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return 0, store.NewErrConflict("exam_sitting_mail", "actor_unavailable", nil)
-		}
-		return 0, fmt.Errorf("lock disabled Sitting mail actor: %w", err)
-	}
-
-	return currentUserMailEligibilityRevision(ctx, tx)
 }
 
 // lockSittingMailBundleKey reads the key under the bundle lock so a concurrent

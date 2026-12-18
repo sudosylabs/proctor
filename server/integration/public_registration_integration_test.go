@@ -56,7 +56,7 @@ func TestPublicLocalRegistrationRealGraph(t *testing.T) {
 	require.Error(t, getErr, "disabled registration persisted a User")
 	_, err = persistence.GetMaster().Exec(context.Background(), `
 		UPDATE access_policies
-		   SET public_registration_enabled=TRUE, revision=revision+1, updated_at=clock_timestamp()
+		   SET public_registration_enabled=TRUE, revision=revision+1, updated_at=GREATEST(updated_at, clock_timestamp())
 		 WHERE singleton=1 AND local_login_enabled=TRUE`)
 	require.NoError(t, err)
 

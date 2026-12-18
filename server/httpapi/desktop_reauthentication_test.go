@@ -165,7 +165,7 @@ func (s *desktopReauthentications) CompleteDesktopReauthentication(
 			handoff.state = model.BrowserAuthenticationStateCompleted
 			s.session.ReauthenticatedAt = model.OptionalTimeFrom(handoff.proof.AuthenticatedAt)
 			session := *s.session
-			return &store.SessionReauthenticationResult{Session: &session, AccessTokenHashes: []string{model.HashToken("access")}}, nil
+			return &store.SessionReauthenticationResult{Session: &session}, nil
 		}
 	}
 	return nil, store.NewErrNotFound("browser_authentication_transaction", "")

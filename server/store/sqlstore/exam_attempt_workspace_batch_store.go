@@ -314,17 +314,8 @@ func (s *SQLExamAttemptWorkspaceStore) ApplyBatch(
 				return outcome, nil
 			},
 			completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, outcome attemptWorkspaceBatchOutcome, originalAuditID string) error {
-				target, _, lockErr := lockAttemptWorkspaceMutationTarget(ctx, tx, prepared.Access)
-				if lockErr != nil {
-					return lockErr
-				}
-
-				if outcome.AuthorKind != string(prepared.Access.WorkspaceAuthor().Kind) ||
-					target.SittingID.String() != outcome.SittingID ||
-					target.ClassID.String() != outcome.ClassID ||
-					target.CandidateUserID.String() != outcome.CandidateID ||
-					target.WorkspaceID.String() != outcome.WorkspaceID {
-					return store.NewErrNotFound("attempt_workspace_access", prepared.Access.WorkspaceAttemptID().String())
+				if _, targetErr := attemptWorkspaceReplayTarget(ctx, tx, prepared.Access, outcome); targetErr != nil {
+					return targetErr
 				}
 
 				return completeCommandAudit(ctx, tx, prepared.AuditEventID, prepared.AuditAt,
@@ -344,6 +335,67 @@ func (s *SQLExamAttemptWorkspaceStore) ApplyBatch(
 
 	response.Replayed = result.Replayed
 	return response, nil
+}
+
+func (s *SQLExamAttemptWorkspaceStore) FindBatchReplay(
+	ctx context.Context,
+	access store.ExamAttemptWorkspaceWriteAccess,
+	command *store.CommandIdempotency,
+) (*store.ExamAttemptWorkspaceMutationTarget, error) {
+	if !validAttemptWorkspaceWriteAccess(access) || !isPlainCommand(command) ||
+		command.Operation != store.ExamAttemptWorkspaceBatchOperation {
+		return nil, store.NewErrInvalidInput("attempt_workspace", "replay", nil)
+	}
+	return runSQLTransaction(ctx, s.GetMaster().Begin, "find Attempt Workspace batch replay", func(
+		ctx context.Context,
+		tx *sqlxTxWrapper,
+	) (*store.ExamAttemptWorkspaceMutationTarget, error) {
+		row, err := findCommandOutcome(ctx, tx, command)
+		if err != nil || row == nil {
+			return nil, err
+		}
+		var outcome attemptWorkspaceBatchOutcome
+		if err = decodeOutcome([]byte(row.Outcome), &outcome); err != nil {
+			return nil, fmt.Errorf("decode Attempt Workspace batch replay: %w", err)
+		}
+		return attemptWorkspaceReplayTarget(ctx, tx, access, outcome)
+	})
+}
+
+// attemptWorkspaceReplayTarget returns the target a recorded batch outcome
+// belongs to, provided it is the accessed attempt's, under the same author
+// kind. It checks identity only, never eligibility: see ApplyBatch.
+func attemptWorkspaceReplayTarget(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	access store.ExamAttemptWorkspaceWriteAccess,
+	outcome attemptWorkspaceBatchOutcome,
+) (*store.ExamAttemptWorkspaceMutationTarget, error) {
+	attemptID := access.WorkspaceAttemptID()
+	var row candidateAttemptRow
+	err := tx.Get(ctx, &row, `SELECT `+attemptSittingIdentityColumns+`, w.id AS workspace_id
+		FROM exam_attempts a
+		JOIN exam_attempt_workspaces w ON w.exam_attempt_id = a.id
+		`+attemptSittingJoin+`
+		WHERE a.id = ?`, attemptID.String())
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, store.NewErrNotFound("attempt_workspace_access", attemptID.String())
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read Attempt Workspace replay target: %w", err)
+	}
+	target, err := attemptWorkspaceTarget(row)
+	if err != nil {
+		return nil, err
+	}
+	if outcome.AuthorKind != string(access.WorkspaceAuthor().Kind) ||
+		target.SittingID.String() != outcome.SittingID ||
+		target.ClassID.String() != outcome.ClassID ||
+		target.CandidateUserID.String() != outcome.CandidateID ||
+		target.WorkspaceID.String() != outcome.WorkspaceID {
+		return nil, store.NewErrNotFound("attempt_workspace_access", attemptID.String())
+	}
+	return target, nil
 }
 
 func prepareAttemptWorkspaceBatch(

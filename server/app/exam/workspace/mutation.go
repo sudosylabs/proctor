@@ -27,6 +27,21 @@ type Result struct {
 	Replayed      bool
 }
 
+// contentChange is what the Store needs of any change to an exam's starter
+// workspace, but for its audit, which runMutation begins.
+func contentChange(
+	inv invocation.Invocation,
+	authorization authorizationDecision,
+	examID model.ExamID,
+	expectedDraftRevision int64,
+) store.ExamDraftContentChange {
+	return store.ExamDraftContentChange{
+		ExamID:                examID,
+		Authority:             store.ExamAuthority{Principal: inv.Principal(), Action: authorization.action},
+		ExpectedDraftRevision: expectedDraftRevision,
+	}
+}
+
 type mutationRunner func(
 	context.Context,
 	*store.ExamStarterWorkspaceMutation,
@@ -61,7 +76,6 @@ func (s *Service) runMutation(
 	}
 
 	mutation.AuditEventID = auditID
-	mutation.AuditAt = mutation.ChangedAt
 	result, err := run(ctx, mutation, commandIdempotency)
 	if err != nil {
 		mapped := storeErrors.Translate(err)
@@ -78,14 +92,14 @@ func (s *Service) runMutation(
 		)
 	}
 
-	if !result.Replayed {
+	if result.Changed && !result.Replayed {
 		if effectErr := s.publishChanged(
 			ctx,
 			mutation.ExamID,
 			result.Entry.ID,
 			result.DraftRevision,
 			effectOperation,
-			mutation.ChangedAt,
+			result.Entry.UpdatedAt,
 		); effectErr != nil {
 			s.publisher.Report(ctx, "exam_starter_workspace_"+string(effectOperation), effectErr)
 		}

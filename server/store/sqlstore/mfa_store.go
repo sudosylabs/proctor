@@ -47,7 +47,6 @@ type mfaCredentialRow struct {
 type mfaActivationTransactionResult struct {
 	credential *model.MFACredential
 	session    *model.Session
-	hashes     []string
 }
 
 func newSQLMFAStore(sqlStore *SQLStore) store.MFAStore {
@@ -123,9 +122,8 @@ func (s SQLMFAStore) Activate(
 	}
 
 	return &store.MFAActivationResult{
-		Credential:        result.credential,
-		Session:           result.session,
-		AccessTokenHashes: result.hashes,
+		Credential: result.credential,
+		Session:    result.session,
 	}, nil
 }
 
@@ -154,8 +152,7 @@ func activateMFACredential(
 	}
 
 	at := databaseNow
-	currentStep := at.Unix() / 30
-	if input.TimeStep < currentStep-1 || input.TimeStep > currentStep+1 {
+	if !totpStepCurrent(input.TimeStep, at) {
 		return nil, store.NewErrConflict("mfa_credential", "verification_expired", nil)
 	}
 
@@ -206,10 +203,6 @@ func activateMFACredential(
 		return nil, err
 	}
 
-	hashes, err := selectActiveAccessTokenHashes(ctx, tx, input.SessionID.String())
-	if err != nil {
-		return nil, err
-	}
 	if err = insertSecurityNoticeMail(ctx, tx, input.Notice.Occurrence, input.Notice.Delivery, input.Notice.Job, payloadKeyID); err != nil {
 		return nil, err
 	}
@@ -222,7 +215,7 @@ func activateMFACredential(
 		return nil, fmt.Errorf("complete MFA activation audit: %w", err)
 	}
 
-	return &mfaActivationTransactionResult{credential: credential, session: session, hashes: hashes}, nil
+	return &mfaActivationTransactionResult{credential: credential, session: session}, nil
 }
 
 // activatePendingMFACredential moves the unexpired pending MFA credential to active at the verified time step.
@@ -291,73 +284,28 @@ func replaceMFARecoveryCodes(
 // unconsumed recovery-code hash. A replayed time step or unknown code yields a
 // not-found error.
 func (s SQLMFAStore) ConsumeSecondFactor(ctx context.Context, input *store.MFASecondFactorConsumption) error {
-	userID := input.UserID
-	timeStep := input.TimeStep
-	recoveryCodeHash := input.RecoveryCodeHash
-	now := input.Now
-	if !userID.IsValid() ||
-		now.IsZero() ||
-		((timeStep <= 0) == (recoveryCodeHash == "")) ||
-		(recoveryCodeHash != "" && !model.IsValidTokenHash(recoveryCodeHash)) {
+	if input == nil ||
+		!input.UserID.IsValid() ||
+		!input.CredentialID.IsValid() ||
+		input.VerifiedAt.IsZero() ||
+		((input.TimeStep <= 0) == (input.RecoveryCodeHash == "")) ||
+		(input.RecoveryCodeHash != "" && !model.IsValidTokenHash(input.RecoveryCodeHash)) {
 		return store.NewErrInvalidInput("mfa_credential", "consume", nil)
 	}
 
 	_, err := runSQLTransaction(ctx, s.GetMaster().Begin, "MFA consumption", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
-		at := model.TimeUTC(now)
-		if err := lockMFAUser(ctx, tx, userID.String()); err != nil {
+		if err := lockMFAUser(ctx, tx, input.UserID.String()); err != nil {
 			return struct{}{}, err
 		}
-
-		if timeStep > 0 {
-			result, err := tx.Exec(
-				ctx,
-				`
-			UPDATE mfa_credentials
-			   SET updated_at = GREATEST(updated_at, ?),
-			       last_used_time_step = ?
-			 WHERE user_id = ? AND archived_at IS NULL AND state = 'active'
-			   AND last_used_time_step < ?`,
-				at,
-				timeStep,
-				userID,
-				timeStep,
-			)
-			if err != nil {
-				return struct{}{}, fmt.Errorf("consume MFA time step: %w", err)
-			}
-			if err := requireAffected(result, "mfa_credential", userID.String()); err != nil {
-				return struct{}{}, err
-			}
-		} else {
-			var credentialID string
-			if err := tx.Get(ctx, &credentialID, `
-			SELECT id FROM mfa_credentials
-			 WHERE user_id = ? AND archived_at IS NULL AND state = 'active'
-			 FOR UPDATE`, userID); err != nil {
-				return struct{}{}, translateError("mfa_credential", userID.String(), err)
-			}
-
-			result, err := tx.Exec(
-				ctx,
-				`
-			UPDATE mfa_recovery_codes
-			   SET updated_at = GREATEST(updated_at, ?), consumed_at = GREATEST(created_at, ?)
-			 WHERE user_id = ? AND code_hash = ?
-			   AND archived_at IS NULL AND consumed_at IS NULL`,
-				at,
-				at,
-				userID,
-				recoveryCodeHash,
-			)
-			if err != nil {
-				return struct{}{}, fmt.Errorf("consume MFA recovery code: %w", err)
-			}
-			if err := requireAffected(result, "mfa_recovery_code", ""); err != nil {
-				return struct{}{}, err
-			}
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return struct{}{}, err
 		}
-
-		return struct{}{}, nil
+		at = model.TimeUTC(at)
+		if input.VerifiedAt.After(at.Add(time.Minute)) || input.VerifiedAt.Before(at.Add(-time.Minute)) {
+			return struct{}{}, store.NewErrConflict("mfa_credential", "verification_expired", nil)
+		}
+		return struct{}{}, consumeExactMFAFactor(ctx, tx, input.UserID, input.CredentialID, input.TimeStep, input.RecoveryCodeHash, at)
 	})
 	return err
 }
@@ -492,13 +440,13 @@ func (s SQLMFAStore) SummarizeRecoveryCodes(ctx context.Context, userID model.Us
 func (s SQLMFAStore) Disable(
 	ctx context.Context,
 	input *store.MFADisablement,
-) (*store.MFADisableResult, error) {
+) error {
 	if input == nil ||
 		!input.UserID.IsValid() ||
 		input.At.IsZero() ||
 		!input.AuditEventID.IsValid() ||
 		input.AuditAt.IsZero() {
-		return nil, store.NewErrInvalidInput("mfa_credential", "disable", nil)
+		return store.NewErrInvalidInput("mfa_credential", "disable", nil)
 	}
 
 	at := model.TimeUTC(input.At)
@@ -511,21 +459,21 @@ func (s SQLMFAStore) Disable(
 		input.At,
 	)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	return runSQLTransaction(ctx, s.GetMaster().Begin, "MFA disable", func(
+	_, txErr := runSQLTransaction(ctx, s.GetMaster().Begin, "MFA disable", func(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
-	) (*store.MFADisableResult, error) {
+	) (struct{}, error) {
 		if payloadKeyID != "" {
 			if err := requireMailPayloadPrimary(ctx, tx, payloadKeyID); err != nil {
-				return nil, err
+				return struct{}{}, err
 			}
 		}
 
 		if err := lockMFASessionUser(ctx, tx, input.UserID.String()); err != nil {
-			return nil, err
+			return struct{}{}, err
 		}
 
 		// Disable downgrades every live Session. Lock the whole set in ID
@@ -534,16 +482,16 @@ func (s SQLMFAStore) Disable(
 			if _, err := tx.Exec(ctx, `SELECT id FROM sessions
 				WHERE user_id = ? AND archived_at IS NULL AND revoked_at IS NULL
 				ORDER BY id FOR UPDATE`, input.UserID.String()); err != nil {
-				return nil, fmt.Errorf("lock Sessions for MFA disable: %w", err)
+				return struct{}{}, fmt.Errorf("lock Sessions for MFA disable: %w", err)
 			}
 		}
 
 		current, databaseNow, err := currentMFASession(ctx, tx, input.Principal, false, input.RecentAuthenticationTTL, true)
 		if err != nil {
-			return nil, err
+			return struct{}{}, err
 		}
 		if current.UserID != input.UserID || input.RecentAuthenticationTTL <= 0 {
-			return nil, store.NewErrInvalidInput("mfa_credential", "principal", nil)
+			return struct{}{}, store.NewErrInvalidInput("mfa_credential", "principal", nil)
 		}
 
 		at = databaseNow
@@ -558,35 +506,17 @@ func (s SQLMFAStore) Disable(
 			input.UserID,
 		)
 		if err != nil {
-			return nil, fmt.Errorf("disable MFA credential: %w", err)
+			return struct{}{}, fmt.Errorf("disable MFA credential: %w", err)
 		}
 		if err = requireAffected(result, "mfa_credential", input.UserID.String()); err != nil {
-			return nil, err
+			return struct{}{}, err
 		}
 
 		if _, execErr := tx.Exec(ctx, `
 		UPDATE mfa_recovery_codes
 		   SET updated_at = GREATEST(updated_at, ?), archived_at = ?
 			 WHERE user_id = ? AND archived_at IS NULL`, at, at, input.UserID); execErr != nil {
-			return nil, fmt.Errorf("invalidate MFA recovery codes: %w", execErr)
-		}
-
-		hashes := []string{}
-		if selectErr := tx.Select(
-			ctx,
-			&hashes,
-			`
-		SELECT credential.token_hash
-		  FROM session_credentials credential
-		  JOIN sessions session ON session.id = credential.session_id
-		 WHERE session.user_id = ?
-		   AND session.archived_at IS NULL AND session.revoked_at IS NULL
-		   AND credential.kind = 'access'
-		   AND credential.archived_at IS NULL AND credential.revoked_at IS NULL
-		 FOR UPDATE OF credential`,
-			input.UserID,
-		); selectErr != nil {
-			return nil, fmt.Errorf("select MFA session credentials: %w", selectErr)
+			return struct{}{}, fmt.Errorf("invalidate MFA recovery codes: %w", execErr)
 		}
 
 		if _, execErr := tx.Exec(
@@ -600,23 +530,24 @@ func (s SQLMFAStore) Disable(
 			at,
 			input.UserID,
 		); execErr != nil {
-			return nil, fmt.Errorf("downgrade MFA sessions: %w", execErr)
+			return struct{}{}, fmt.Errorf("downgrade MFA sessions: %w", execErr)
 		}
 
 		if insertErr := insertSecurityNoticeMail(ctx, tx, input.Notice.Occurrence, input.Notice.Delivery, input.Notice.Job, payloadKeyID); insertErr != nil {
-			return nil, insertErr
+			return struct{}{}, insertErr
 		}
 
 		auditData, err := model.EncodeAuditData(map[string]any{"disabled": true})
 		if err != nil {
-			return nil, err
+			return struct{}{}, err
 		}
 		if _, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", auditData, input.AuditAt); err != nil {
-			return nil, fmt.Errorf("complete MFA disable audit: %w", err)
+			return struct{}{}, fmt.Errorf("complete MFA disable audit: %w", err)
 		}
 
-		return &store.MFADisableResult{AccessTokenHashes: hashes}, nil
+		return struct{}{}, nil
 	})
+	return txErr
 }
 
 //nolint:gosec // G101: a SELECT column list, not a credential.
@@ -766,28 +697,6 @@ func upgradeSessionAuthentication(
 	}
 
 	return row.model()
-}
-
-func selectActiveAccessTokenHashes(
-	ctx context.Context,
-	executor sqlxExecutor,
-	sessionID string,
-) ([]string, error) {
-	hashes := []string{}
-	if err := executor.Select(
-		ctx,
-		&hashes,
-		`
-		SELECT token_hash
-		  FROM session_credentials
-		 WHERE session_id = ? AND kind = 'access'
-		   AND archived_at IS NULL AND revoked_at IS NULL
-		 FOR UPDATE`,
-		sessionID,
-	); err != nil {
-		return nil, fmt.Errorf("select MFA access credential hashes: %w", err)
-	}
-	return hashes, nil
 }
 
 func newMFACredentialRow(credential *model.MFACredential) mfaCredentialRow {

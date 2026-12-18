@@ -140,22 +140,11 @@ func (s SQLSessionStore) Save(
 		return nil, nil, store.NewErrInvalidInput("session", "maximum_active", maximumActive)
 	}
 
-	candidate := *session
-	at := model.NowUTC()
-	candidate.PrepareCreate(model.NewSessionID(), at)
-	if err := candidate.Validate(); err != nil {
-		return nil, nil, err
-	}
-	prepared, err := prepareInitialSessionCredentials(&candidate, credentials, at)
-	if err != nil {
-		return nil, nil, err
-	}
-
 	result, err := runSQLTransaction(ctx, s.GetMaster().Begin, "session save", func(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*sessionSaveTransactionResult, error) {
-		return saveSession(ctx, tx, input, &candidate, prepared, maximumActive)
+		return saveSession(ctx, tx, input, session, credentials, maximumActive)
 	})
 	if err != nil {
 		return nil, nil, err
@@ -163,18 +152,98 @@ func (s SQLSessionStore) Save(
 	return result.session, result.credentials, nil
 }
 
+// prepareIssuedSession dates a new session by the database, like every later
+// check of it. The node dated its proof by its own clock, so a proof the node
+// says came after the issuing instant is recorded at that instant: a fresh
+// session must never look authenticated in the future, which the recent
+// authentication and Desktop handover checks would refuse. The deadlines come
+// in with the issuing instant, as store.SessionCreation describes.
+func prepareIssuedSession(
+	session *model.Session,
+	credentials []*model.SessionCredential,
+	at time.Time,
+) (*model.Session, []*model.SessionCredential, error) {
+	candidate := *session
+	at = UTCTime(at)
+	// The caller measured the deadlines from LastActivityAt by its own clock
+	// (see store.SessionCreation). A clock ahead of the database's would make
+	// every lifetime longer than granted, so the deadlines come in by as much.
+	var shift time.Duration
+	if candidate.LastActivityAt.After(at) {
+		shift = at.Sub(UTCTime(candidate.LastActivityAt))
+		candidate.IdleExpiresAt = UTCTime(candidate.IdleExpiresAt.Add(shift))
+		candidate.ExpiresAt = UTCTime(candidate.ExpiresAt.Add(shift))
+		candidate.LastActivityAt = at
+	}
+	if candidate.AuthenticatedAt.After(at) {
+		candidate.AuthenticatedAt = at
+	}
+	if candidate.MFACompletedAt.Valid && candidate.MFACompletedAt.Time.After(at) {
+		candidate.MFACompletedAt = model.OptionalTimeFrom(at)
+	}
+	candidate.PrepareCreate(model.NewSessionID(), at)
+	if err := candidate.Validate(); err != nil {
+		return nil, nil, err
+	}
+	prepared, err := prepareInitialSessionCredentials(&candidate, credentials, at, shift)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &candidate, prepared, nil
+}
+
+// applyRoleHolderMFA decides whether the access policy's role holder MFA
+// rule covers a new single-factor session at its issuing instant. The caller
+// holds the policy row FOR SHARE, the user's session lock and the user's row,
+// and read that instant after taking them. A policy change that commits first
+// is seen here, and one that commits later waits and then finds this session
+// for its sweep. Every role binding change locks its user's row first, so one
+// that committed while the issuance waited is seen too, starting or ending by
+// then; one that commits later waits for this session, and the session's next
+// refresh applies it, as for a user already signed in. A web session carries
+// the enrollment restriction; any other client cannot and is refused.
+func applyRoleHolderMFA(ctx context.Context, tx *sqlxTxWrapper, session *model.Session, enforceable bool) error {
+	session.MFAEnrollmentRequired = false
+	if !enforceable || session.AuthenticationStrength == model.AuthenticationMultiFactor {
+		return nil
+	}
+	required, err := roleHolderMFARequired(ctx, tx, session.UserID, session.CreatedAt)
+	if err != nil || !required {
+		return err
+	}
+	if session.ClientType != model.SessionClientWeb {
+		return store.ErrMFAEnrollmentRequired
+	}
+	session.MFAEnrollmentRequired = true
+	return nil
+}
+
+// saveSession issues the session at the database's time read after every
+// lock the issuance can wait for, so the session limit, the lifetimes and the
+// role holder MFA rule are all judged at the instant the session is decided.
 func saveSession(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.SessionCreation,
-	candidate *model.Session,
-	prepared []*model.SessionCredential,
+	session *model.Session,
+	credentials []*model.SessionCredential,
 	maximumActive int,
 ) (*sessionSaveTransactionResult, error) {
-	if err := requireSessionIssuance(ctx, tx, input, candidate); err != nil {
+	if err := requireSessionIssuance(ctx, tx, input, session); err != nil {
 		return nil, err
 	}
-	if err := insertIssuedSession(ctx, tx, candidate, prepared, maximumActive); err != nil {
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	candidate, prepared, err := prepareIssuedSession(session, credentials, at)
+	if err != nil {
+		return nil, err
+	}
+	if err = applyRoleHolderMFA(ctx, tx, candidate, input.MFAEnforceable); err != nil {
+		return nil, err
+	}
+	if err = insertIssuedSession(ctx, tx, candidate, prepared, maximumActive); err != nil {
 		return nil, err
 	}
 	encoded, err := model.EncodeAuditData(candidate.Auditable())
@@ -187,7 +256,10 @@ func saveSession(
 	return &sessionSaveTransactionResult{session: candidate, credentials: prepared}, nil
 }
 
-// requireSessionIssuance rechecks the authentication method, recovery, password proof, attempt lock and external identity under the session lock.
+// requireSessionIssuance rechecks the authentication method, recovery,
+// password proof, attempt lock and external identity under the session lock,
+// and last locks the user's row, which every role binding change locks first.
+// The checks read the requested session, not its issuing instant.
 func requireSessionIssuance(ctx context.Context, tx *sqlxTxWrapper, input *store.SessionCreation, candidate *model.Session) error {
 	if err := requireCurrentAuthenticationMethod(
 		ctx, tx, candidate.AuthenticationMethod, candidate.AuthenticationProviderID,
@@ -212,10 +284,29 @@ func requireSessionIssuance(ctx context.Context, tx *sqlxTxWrapper, input *store
 	if activeAttempt {
 		return store.NewErrConflict("session", "active_attempt_session_lock", nil)
 	}
-	return requireExactExternalIdentity(ctx, tx, candidate.UserID, candidate.AuthenticationProviderID, candidate.ExternalIdentityID)
+	if err = requireExactExternalIdentity(ctx, tx, candidate.UserID, candidate.AuthenticationProviderID, candidate.ExternalIdentityID); err != nil {
+		return err
+	}
+	return lockIssuingUser(ctx, tx, candidate.UserID)
 }
 
-// insertIssuedSession enforces the per-user session limit, inserts the session and credentials and records the login.
+// lockIssuingUser locks an active user's row as the login update below will,
+// a lock a role binding change's FOR SHARE on the same row waits for, or
+// makes this issuance wait for.
+func lockIssuingUser(ctx context.Context, tx *sqlxTxWrapper, userID model.UserID) error {
+	var id string
+	if err := tx.Get(ctx, &id, `SELECT id FROM users
+		WHERE id = ? AND archived_at IS NULL AND disabled_at IS NULL
+		FOR NO KEY UPDATE`, userID.String()); err != nil {
+		return translateError("user", userID.String(), err)
+	}
+	return nil
+}
+
+// insertIssuedSession enforces the per-user session limit at the session's
+// creation instant, inserts the session and its credentials and records the
+// login. Every way of issuing a session goes through it, after taking the
+// user's session lock.
 func insertIssuedSession(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -279,6 +370,7 @@ func prepareInitialSessionCredentials(
 	session *model.Session,
 	credentials []*model.SessionCredential,
 	at time.Time,
+	shift time.Duration,
 ) ([]*model.SessionCredential, error) {
 	if len(credentials) != 2 {
 		return nil, store.NewErrInvalidInput("session", "credentials", len(credentials))
@@ -296,6 +388,7 @@ func prepareInitialSessionCredentials(
 
 		candidate := *credential
 		candidate.SessionID = session.ID
+		candidate.ExpiresAt = UTCTime(candidate.ExpiresAt.Add(shift))
 		candidate.PrepareCreate(model.NewSessionCredentialID(), at)
 		if err := candidate.Validate(); err != nil {
 			return nil, err
@@ -519,7 +612,7 @@ func (s SQLSessionStore) UpdateActivity(ctx context.Context, input *store.Sessio
 }
 
 // Withdraw revokes one session of the user for a system withdrawal reason and
-// returns the revoked credential hashes and suspended attempts for notification.
+// returns the attempts it suspended for notification.
 func (s SQLSessionStore) Withdraw(ctx context.Context, input *store.SessionWithdrawal) (*store.SessionWithdrawalResult, error) {
 	id := input.ID
 	userID := input.UserID
@@ -534,16 +627,16 @@ func (s SQLSessionStore) Withdraw(ctx context.Context, input *store.SessionWithd
 		if err := lockUserSessions(ctx, tx, userID.String()); err != nil {
 			return nil, err
 		}
-		hashes, fenced, err := revokeOneUserSessionAt(ctx, tx, id.String(), userID.String(), model.TimeUTC(revokedAt), reason)
+		fenced, err := revokeOneUserSessionAt(ctx, tx, id.String(), userID.String(), model.TimeUTC(revokedAt), reason)
 		if err != nil {
 			return nil, err
 		}
-		return &store.SessionWithdrawalResult{TokenHashes: hashes, FencedAttempts: fenced}, nil
+		return &store.SessionWithdrawalResult{FencedAttempts: fenced}, nil
 	})
 }
 
-// EnforceExpiry checks the locked Session against the database clock and returns
-// the revoked credential hashes when either deadline has passed.
+// EnforceExpiry checks the locked Session against the database clock and
+// revokes it when either deadline has passed.
 func (s SQLSessionStore) EnforceExpiry(
 	ctx context.Context,
 	input *store.SessionExpiryEnforcement,
@@ -594,7 +687,7 @@ func (s SQLSessionStore) EnforceExpiry(
 			return &store.SessionExpiryEnforcementResult{Session: session}, nil
 		}
 
-		hashes, fenced, err := revokeOneUserSessionAt(
+		fenced, err := revokeOneUserSessionAt(
 			ctx, tx, id.String(), userID.String(), at, model.SessionRevocationExpired,
 		)
 		if err != nil {
@@ -609,17 +702,16 @@ func (s SQLSessionStore) EnforceExpiry(
 		session.RevocationReason = model.SessionRevocationExpired
 		return &store.SessionExpiryEnforcementResult{
 			Session:        session,
-			TokenHashes:    hashes,
 			FencedAttempts: fenced,
 			Expired:        true,
 		}, nil
 	})
 }
 
-// Revoke revokes the user's session in an audited transaction and returns it
-// with its revoked credential hashes. Revocation by someone other than the user
-// also enqueues the security notice mail; logging out of an already-revoked
-// session is an audited no-op with an empty result.
+// Revoke revokes the user's session in an audited transaction and returns it.
+// Revocation by someone other than the user also enqueues the security notice
+// mail; logging out of an already-revoked session is an audited no-op with an
+// empty result.
 func (s SQLSessionStore) Revoke(
 	ctx context.Context,
 	input *store.SessionRevocation,
@@ -722,7 +814,7 @@ func (s SQLSessionStore) Revoke(
 			return nil, translateError("session", input.SessionID.String(), err)
 		}
 
-		hashes, fenced, err := revokeOneUserSessionAt(
+		fenced, err := revokeOneUserSessionAt(
 			ctx, tx, input.SessionID.String(), input.UserID.String(), model.TimeUTC(input.RevokedAt), reason,
 		)
 		if err != nil {
@@ -762,7 +854,7 @@ func (s SQLSessionStore) Revoke(
 			return nil, fmt.Errorf("complete session revocation audit: %w", err)
 		}
 
-		return &store.SessionRevocationResult{Session: session, TokenHashes: hashes, FencedAttempts: fenced}, nil
+		return &store.SessionRevocationResult{Session: session, FencedAttempts: fenced}, nil
 	})
 }
 
@@ -869,7 +961,7 @@ func revokeUserSessions(
 		}
 	}
 
-	rows, hashes, fenced, err := revokeUserSessionsExceptAt(
+	rows, fenced, err := revokeUserSessionsExceptAt(
 		ctx, tx, input.UserID.String(), input.KeepSessionID, input.RevokedAt, plan.reason,
 	)
 	if err != nil {
@@ -918,7 +1010,7 @@ func revokeUserSessions(
 	}
 
 	return &userSessionsMutationResult{
-		Value: &store.UserSessionsRevocationResult{Sessions: sessions, TokenHashes: hashes, FencedAttempts: fenced},
+		Value: &store.UserSessionsRevocationResult{Sessions: sessions, FencedAttempts: fenced},
 		NoOp:  len(sessions) == 0,
 	}, nil
 }
@@ -949,7 +1041,7 @@ func (s SQLSessionStore) revokeAllForUserIdempotently(
 				}
 
 				return &userSessionsMutationResult{
-					Value:  &store.UserSessionsRevocationResult{Sessions: []*model.Session{}, TokenHashes: []string{}},
+					Value:  &store.UserSessionsRevocationResult{Sessions: []*model.Session{}},
 					NoOp:   outcome.NoOp,
 					UserID: outcome.UserID,
 				}, nil
@@ -992,7 +1084,7 @@ func revokeOneUserSessionAt(
 	userID string,
 	at time.Time,
 	reason model.SessionRevocationReason,
-) ([]string, []model.SessionFencedAttempt, error) {
+) ([]model.SessionFencedAttempt, error) {
 	at = model.TimeUTC(at)
 	var matchedSessionID string
 	if err := tx.Get(
@@ -1006,20 +1098,15 @@ func revokeOneUserSessionAt(
 		id,
 		userID,
 	); err != nil {
-		return nil, nil, translateError("session", id, err)
-	}
-
-	hashes, err := selectActiveTokenHashes(ctx, tx, id)
-	if err != nil {
-		return nil, nil, err
+		return nil, translateError("session", id, err)
 	}
 
 	revoked, fenced, err := revokeSessionsFencingAttempts(ctx, tx, reason, at, "id = ? AND user_id = ? AND archived_at IS NULL", id, userID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if len(revoked) != 1 {
-		return nil, nil, store.NewErrNotFound("session", id)
+		return nil, store.NewErrNotFound("session", id)
 	}
 
 	if _, err := tx.Exec(
@@ -1032,10 +1119,10 @@ func revokeOneUserSessionAt(
 		at,
 		id,
 	); err != nil {
-		return nil, nil, fmt.Errorf("revoke session credentials: %w", err)
+		return nil, fmt.Errorf("revoke session credentials: %w", err)
 	}
 
-	return hashes, fenced, nil
+	return fenced, nil
 }
 
 func revokeAllUserSessions(
@@ -1044,7 +1131,7 @@ func revokeAllUserSessions(
 	userID string,
 	revokedAt time.Time,
 	reason model.SessionRevocationReason,
-) ([]sessionRow, []string, []model.SessionFencedAttempt, error) {
+) ([]sessionRow, []model.SessionFencedAttempt, error) {
 	return revokeAllUserSessionsAt(ctx, executor, userID, model.TimeUTC(revokedAt), reason)
 }
 
@@ -1054,7 +1141,7 @@ func revokeAllUserSessionsAt(
 	userID string,
 	at time.Time,
 	reason model.SessionRevocationReason,
-) ([]sessionRow, []string, []model.SessionFencedAttempt, error) {
+) ([]sessionRow, []model.SessionFencedAttempt, error) {
 	return revokeUserSessionsExceptAt(ctx, executor, userID, "", at, reason)
 }
 
@@ -1067,7 +1154,7 @@ func revokeUserSessionsExceptAt(
 	keep model.SessionID,
 	at time.Time,
 	reason model.SessionRevocationReason,
-) ([]sessionRow, []string, []model.SessionFencedAttempt, error) {
+) ([]sessionRow, []model.SessionFencedAttempt, error) {
 	at = model.TimeUTC(at)
 	kept := keep.String()
 	rows := []sessionRow{}
@@ -1092,29 +1179,7 @@ func revokeUserSessionsExceptAt(
 		kept,
 		kept,
 	); err != nil {
-		return nil, nil, nil, fmt.Errorf("select user sessions: %w", err)
-	}
-
-	hashes := []string{}
-	if err := executor.Select(
-		ctx,
-		&hashes,
-		`
-		SELECT credential.token_hash
-		  FROM session_credentials credential
-		  JOIN sessions session ON session.id = credential.session_id
-		 WHERE session.user_id = ?
-		   AND session.archived_at IS NULL
-		   AND session.revoked_at IS NULL
-		   AND credential.archived_at IS NULL
-		   AND credential.revoked_at IS NULL
-		   AND (? = '' OR session.id <> ?)
-		 FOR UPDATE OF credential`,
-		userID,
-		kept,
-		kept,
-	); err != nil {
-		return nil, nil, nil, fmt.Errorf("select user session credentials: %w", err)
+		return nil, nil, fmt.Errorf("select user sessions: %w", err)
 	}
 
 	if _, err := executor.Exec(
@@ -1136,15 +1201,15 @@ func revokeUserSessionsExceptAt(
 		kept,
 		kept,
 	); err != nil {
-		return nil, nil, nil, fmt.Errorf("revoke user session credentials: %w", err)
+		return nil, nil, fmt.Errorf("revoke user session credentials: %w", err)
 	}
 
 	_, fenced, err := revokeSessionsFencingAttempts(ctx, executor, reason, at,
 		"user_id = ? AND archived_at IS NULL AND (? = '' OR id <> ?)", userID, kept, kept)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
-	return rows, hashes, fenced, nil
+	return rows, fenced, nil
 }
 
 func revokedSessionModels(
@@ -1215,27 +1280,6 @@ func lockUserSessions(
 		return fmt.Errorf("lock user sessions: %w", err)
 	}
 	return nil
-}
-
-func selectActiveTokenHashes(
-	ctx context.Context,
-	executor sqlxExecutor,
-	sessionID string,
-) ([]string, error) {
-	hashes := []string{}
-	if err := executor.Select(
-		ctx,
-		&hashes,
-		`
-		SELECT token_hash
-		  FROM session_credentials
-		 WHERE session_id = ? AND archived_at IS NULL AND revoked_at IS NULL
-		 FOR UPDATE`,
-		sessionID,
-	); err != nil {
-		return nil, fmt.Errorf("select session credential hashes: %w", err)
-	}
-	return hashes, nil
 }
 
 func newSessionRow(session *model.Session) sessionRow {

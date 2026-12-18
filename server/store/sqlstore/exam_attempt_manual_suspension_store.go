@@ -49,12 +49,12 @@ func (s *SQLExamAttemptSupervisionStore) SuspendAttempt(
 	if input == nil ||
 		command == nil ||
 		command.Operation != store.ExamAttemptSuspendOperation ||
-		command.UserID != input.ActorUserID ||
+		command.UserID != input.Authority.UserID() ||
 		!input.ExamID.IsValid() ||
 		!input.SittingID.IsValid() ||
 		!input.AttemptID.IsValid() ||
 		!input.SuspensionID.IsValid() ||
-		!input.ActorUserID.IsValid() ||
+		!input.Authority.IsFor(model.ActionExamSittingManage) ||
 		input.ExpectedRevision < 1 ||
 		!model.IsValidAttemptSuspensionPrivateReason(input.PrivateReason) ||
 		!input.AuditEventID.IsValid() ||
@@ -62,21 +62,13 @@ func (s *SQLExamAttemptSupervisionStore) SuspendAttempt(
 		return nil, store.NewErrInvalidInput("exam_attempt", "manual_suspension", nil)
 	}
 
-	guard := attemptManagerScope{
-		ExamID:          input.ExamID,
-		SittingID:       input.SittingID,
-		AttemptID:       input.AttemptID,
-		ActorUserID:     input.ActorUserID,
-		ManagerOverride: input.ManagerOverride,
-	}
 	result, err := runIdempotentMutation(ctx, s.SQLStore, "suspend Exam Attempt", idempotentMutation[examAttemptManualSuspensionOutcome]{
 		command:      command,
 		auditEventID: input.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (examAttemptManualSuspensionOutcome, error) {
-			if err := guardAttemptManagerAuthority(ctx, tx, guard, true); err != nil {
-				return examAttemptManualSuspensionOutcome{}, err
-			}
-			return suspendExamAttemptByManager(ctx, tx, input)
+			return changeSupervisedAttempt(ctx, tx, supervisedAttempt{
+				ExamID: input.ExamID, SittingID: input.SittingID, AttemptID: input.AttemptID, Authority: input.Authority,
+			}, func() (examAttemptManualSuspensionOutcome, error) { return suspendExamAttemptByManager(ctx, tx, input) })
 		},
 		encode: func(value examAttemptManualSuspensionOutcome) ([]byte, error) { return encodeOutcome(value) },
 		decode: func(encoded []byte) (examAttemptManualSuspensionOutcome, error) {
@@ -84,9 +76,6 @@ func (s *SQLExamAttemptSupervisionStore) SuspendAttempt(
 			return value, decodeOutcome(encoded, &value)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value examAttemptManualSuspensionOutcome, originalAuditID string) error {
-			if err := guardAttemptManagerAuthority(ctx, tx, guard, false); err != nil {
-				return err
-			}
 			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptManualSuspensionAudit(value, true, originalAuditID))
 		},
 	})
@@ -285,7 +274,7 @@ func suspendExamAttemptByManager(
 		attempt.ID,
 		participation.ID,
 		participation.Generation,
-		input.ActorUserID,
+		input.Authority.UserID(),
 		input.PrivateReason,
 		at,
 	)
@@ -293,20 +282,8 @@ func suspendExamAttemptByManager(
 		return zero, store.NewErrInvalidInput("attempt_suspension", "private_reason", nil)
 	}
 
-	if _, err = tx.Exec(
-		ctx,
-		`UPDATE exam_attempts
-		SET state = ?, updated_at = GREATEST(updated_at, ?), revision = ?
-		WHERE id = ?
-			AND revision = ?
-			AND state = 'active'`,
-		attempt.State,
-		attempt.UpdatedAt,
-		attempt.Revision,
-		attempt.ID.String(),
-		input.ExpectedRevision,
-	); err != nil {
-		return zero, fmt.Errorf("suspend kicked Exam Attempt: %w", err)
+	if err = persistSuspendedAttempt(ctx, tx, attempt, input.ExpectedRevision); err != nil {
+		return zero, err
 	}
 
 	if err = endParticipation(ctx, tx, participation, model.DeliveryClosedSuspension, at); err != nil {

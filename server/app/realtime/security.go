@@ -17,6 +17,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/sudosylabs/proctor/server/cluster"
 	"github.com/sudosylabs/proctor/server/logging"
@@ -27,41 +28,64 @@ const (
 	clusterEventSessionRevoked           = "authentication.session_revoked"
 	clusterEventAuthorizationInvalidated = "authorization.invalidated"
 	securityOperationSessionRevocation   = "session revocation"
-	securityOperationAuthenticationCache = "authentication-cache invalidation"
 	securityOperationAuthorization       = "authorization invalidation"
 )
 
+// maximumRevokedSessionIDs bounds the session IDs one cluster revocation
+// message names. A revocation naming more is sent as AllSessions, which
+// closes every connection of the user: a superset of the revoked sessions.
+const maximumRevokedSessionIDs = 1024
+
+// sessionRevocationMessage closes the named sessions' connections, or every
+// connection of the user when AllSessions is set. It never does both.
 type sessionRevocationMessage struct {
-	UserID            string   `json:"user_id"`
-	SessionIDs        []string `json:"session_ids"`
-	AccessTokenHashes []string `json:"access_token_hashes"`
-	CloseConnections  bool     `json:"close_connections"`
+	UserID      string   `json:"user_id"`
+	SessionIDs  []string `json:"session_ids,omitempty"`
+	AllSessions bool     `json:"all_sessions,omitempty"`
 }
 
+// authorizationInvalidationMessage reconnects one Session's connections when
+// it names a session, else every connection of the user, else every
+// connection.
 type authorizationInvalidationMessage struct {
-	UserID string `json:"user_id,omitempty"`
+	UserID    string `json:"user_id,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
 }
 
-// SessionsRevoked applies local effects before best-effort peer propagation.
+func (m authorizationInvalidationMessage) validate() error {
+	if m.UserID != "" && !model.UserID(m.UserID).IsValid() {
+		return errors.New("authorization invalidation user ID is invalid")
+	}
+	if m.SessionID != "" && (m.UserID == "" || !model.SessionID(m.SessionID).IsValid()) {
+		return errors.New("authorization invalidation session ID is invalid")
+	}
+	return nil
+}
+
+// SessionsRevoked closes the revoked sessions' local connections and clears
+// their debounced activity before best-effort peer propagation. No session IDs
+// means nothing was revoked: a caller that kept its own session, such as a
+// password change with no other sessions, must not lose its connections.
 // Invalid input is rejected without effects.
 func (s *Delivery) SessionsRevoked(
 	ctx context.Context,
 	userID model.UserID,
 	sessionIDs []model.SessionID,
-	accessTokenHashes []string,
 	_ ...model.SessionFencedAttempt,
 ) {
-	message := sessionRevocationMessage{
-		UserID:            userID.String(),
-		SessionIDs:        sessionIDStrings(sessionIDs),
-		AccessTokenHashes: append([]string(nil), accessTokenHashes...),
-		CloseConnections:  true,
-	}
-	if err := validateSessionRevocation(message); err != nil {
+	message := sessionRevocationMessage{UserID: userID.String(), SessionIDs: sessionIDStrings(sessionIDs)}
+	if err := validateSessionRevocationIdentifiers(message); err != nil {
 		s.reportSecurityFailure(ctx, "refusing invalid session revocation propagation", "invalid security propagation")
 		return
 	}
-	s.applySessionRevocation(ctx, message)
+	if len(sessionIDs) == 0 {
+		return
+	}
+	if len(message.SessionIDs) > maximumRevokedSessionIDs {
+		message.SessionIDs, message.AllSessions = nil, true
+	}
+	s.closeRevokedConnections(message)
+	s.invalidateSessionActivity(ctx, sessionIDs)
 	s.broadcastSecurityInvalidation(
 		ctx,
 		securityOperationSessionRevocation,
@@ -70,81 +94,74 @@ func (s *Delivery) SessionsRevoked(
 	)
 }
 
-// AuthenticationCacheInvalidated clears local cache entries before
-// best-effort peer propagation, without closing sockets.
-func (s *Delivery) AuthenticationCacheInvalidated(
-	ctx context.Context,
-	userID model.UserID,
-	accessTokenHashes []string,
-) {
-	message := sessionRevocationMessage{
-		UserID:            userID.String(),
-		AccessTokenHashes: append([]string(nil), accessTokenHashes...),
-	}
-	if err := validateSessionRevocation(message); err != nil {
-		s.reportSecurityFailure(ctx, "refusing invalid authentication-cache invalidation", "invalid security propagation")
-		return
-	}
-	s.applySessionRevocation(ctx, message)
-	s.broadcastSecurityInvalidation(
-		ctx,
-		securityOperationAuthenticationCache,
-		clusterEventSessionRevoked,
-		message,
-	)
-}
-
 // InvalidateAuthorization closes the affected local connections before
 // best-effort peer propagation. An empty user ID targets every connection.
 func (s *Delivery) InvalidateAuthorization(ctx context.Context, userID model.UserID) {
-	if userID != "" && !userID.IsValid() {
+	s.invalidateAuthorization(ctx, authorizationInvalidationMessage{UserID: userID.String()})
+}
+
+// InvalidateSessionAuthorization closes one Session's local connections as
+// authorization_changed before best-effort peer propagation. Connections of
+// the user's other Sessions, and viewers of the user, stay open.
+func (s *Delivery) InvalidateSessionAuthorization(ctx context.Context, userID model.UserID, sessionID model.SessionID) {
+	if sessionID == "" {
 		s.reportSecurityFailure(ctx, "refusing invalid authorization invalidation", "invalid security propagation")
 		return
 	}
-	s.applyAuthorizationInvalidation(userID.String())
+	s.invalidateAuthorization(ctx, authorizationInvalidationMessage{UserID: userID.String(), SessionID: sessionID.String()})
+}
+
+func (s *Delivery) invalidateAuthorization(ctx context.Context, message authorizationInvalidationMessage) {
+	if err := message.validate(); err != nil {
+		s.reportSecurityFailure(ctx, "refusing invalid authorization invalidation", "invalid security propagation")
+		return
+	}
+	s.applyAuthorizationInvalidation(message)
 	s.broadcastSecurityInvalidation(
 		ctx,
 		securityOperationAuthorization,
 		clusterEventAuthorizationInvalidated,
-		authorizationInvalidationMessage{UserID: userID.String()},
+		message,
 	)
 }
 
-func (s *Delivery) applySessionRevocation(
-	ctx context.Context,
-	revocation sessionRevocationMessage,
-) {
-	s.mu.RLock()
-	invalidator := s.deps.AuthenticationInvalidator
-	sink := s.sink
-	s.mu.RUnlock()
-
-	if revocation.CloseConnections && sink != nil {
-		if len(revocation.SessionIDs) == 0 {
-			sink.CloseUser(revocation.UserID, ConnectionCloseSessionRevoked)
-		}
-		for _, sessionID := range revocation.SessionIDs {
-			sink.CloseSession(sessionID, ConnectionCloseSessionRevoked)
-		}
-	}
-	if invalidator != nil {
-		invalidator.InvalidateAccessCredentials(ctx, revocation.AccessTokenHashes)
-		invalidator.InvalidateSessionActivity(ctx, sessionIDsFrom(revocation.SessionIDs))
-	}
-}
-
-func (s *Delivery) applyAuthorizationInvalidation(userID string) {
+func (s *Delivery) closeRevokedConnections(revocation sessionRevocationMessage) {
 	s.mu.RLock()
 	sink := s.sink
 	s.mu.RUnlock()
 	if sink == nil {
 		return
 	}
-	if userID == "" {
-		sink.CloseAll(ConnectionCloseAuthorizationChanged)
-		return
+	if revocation.AllSessions {
+		sink.CloseUser(revocation.UserID, ConnectionCloseSessionRevoked)
 	}
-	sink.CloseUser(userID, ConnectionCloseAuthorizationChanged)
+	for _, sessionID := range revocation.SessionIDs {
+		sink.CloseSession(sessionID, ConnectionCloseSessionRevoked)
+	}
+}
+
+func (s *Delivery) invalidateSessionActivity(ctx context.Context, sessionIDs []model.SessionID) {
+	s.mu.RLock()
+	invalidator := s.deps.AuthenticationInvalidator
+	s.mu.RUnlock()
+	if invalidator != nil {
+		invalidator.InvalidateSessionActivity(ctx, sessionIDs)
+	}
+}
+
+func (s *Delivery) applyAuthorizationInvalidation(message authorizationInvalidationMessage) {
+	s.mu.RLock()
+	sink := s.sink
+	s.mu.RUnlock()
+	switch {
+	case sink == nil:
+	case message.SessionID != "":
+		sink.CloseSession(message.SessionID, ConnectionCloseAuthorizationChanged)
+	case message.UserID == "":
+		sink.CloseAll(ConnectionCloseAuthorizationChanged)
+	default:
+		sink.CloseUser(message.UserID, ConnectionCloseAuthorizationChanged)
+	}
 }
 
 func (s *Delivery) broadcastSecurityInvalidation(
@@ -189,7 +206,8 @@ func (s *Delivery) handlePeerSessionRevocation(ctx context.Context, data []byte)
 	if err := validateSessionRevocation(revocation); err != nil {
 		return err
 	}
-	s.applySessionRevocation(ctx, revocation)
+	s.closeRevokedConnections(revocation)
+	s.invalidateSessionActivity(ctx, sessionIDsFrom(revocation.SessionIDs))
 	return nil
 }
 
@@ -198,28 +216,32 @@ func (s *Delivery) handlePeerAuthorizationInvalidation(_ context.Context, data [
 	if err := decodePayload(data, &invalidation); err != nil {
 		return err
 	}
-	if invalidation.UserID != "" && !model.UserID(invalidation.UserID).IsValid() {
-		return errors.New("cluster authorization invalidation user ID is invalid")
+	if err := invalidation.validate(); err != nil {
+		return fmt.Errorf("cluster %w", err)
 	}
-	s.applyAuthorizationInvalidation(invalidation.UserID)
+	s.applyAuthorizationInvalidation(invalidation)
 	return nil
 }
 
+// validateSessionRevocation checks a peer message, which never names more
+// than maximumRevokedSessionIDs sessions.
 func validateSessionRevocation(message sessionRevocationMessage) error {
+	if len(message.SessionIDs) > maximumRevokedSessionIDs {
+		return errors.New("session revocation exceeds bounded entries")
+	}
+	if message.AllSessions == (len(message.SessionIDs) > 0) {
+		return errors.New("session revocation must name sessions or all sessions")
+	}
+	return validateSessionRevocationIdentifiers(message)
+}
+
+func validateSessionRevocationIdentifiers(message sessionRevocationMessage) error {
 	if !model.UserID(message.UserID).IsValid() {
 		return errors.New("session revocation user ID is invalid")
-	}
-	if len(message.SessionIDs) > 1024 || len(message.AccessTokenHashes) > 2048 {
-		return errors.New("session revocation exceeds bounded entries")
 	}
 	for _, sessionID := range message.SessionIDs {
 		if !model.SessionID(sessionID).IsValid() {
 			return errors.New("session revocation session ID is invalid")
-		}
-	}
-	for _, hash := range message.AccessTokenHashes {
-		if !model.IsValidTokenHash(hash) {
-			return errors.New("session revocation access-token hash is invalid")
 		}
 	}
 	return nil

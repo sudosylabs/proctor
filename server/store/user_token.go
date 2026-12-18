@@ -20,12 +20,11 @@ type EmailVerificationResult struct {
 }
 
 type PasswordResetResult struct {
-	FencedAttempts      []model.SessionFencedAttempt
-	Token               *model.UserToken
-	User                *model.User
-	PasswordCredential  *model.PasswordCredential
-	RevokedSessions     []*model.Session
-	RevokedAccessHashes []string
+	FencedAttempts     []model.SessionFencedAttempt
+	Token              *model.UserToken
+	User               *model.User
+	PasswordCredential *model.PasswordCredential
+	RevokedSessions    []*model.Session
 }
 
 // UserTokenMailIssue replaces the user's active token of that purpose and
@@ -79,10 +78,9 @@ type EmailChangeUndo struct {
 }
 
 type EmailChangeUndoResult struct {
-	FencedAttempts      []model.SessionFencedAttempt
-	User                *model.User
-	RevokedSessions     []*model.Session
-	RevokedAccessHashes []string
+	FencedAttempts  []model.SessionFencedAttempt
+	User            *model.User
+	RevokedSessions []*model.Session
 }
 
 // PrivilegedEmailVerification is an administrator marking a user's email

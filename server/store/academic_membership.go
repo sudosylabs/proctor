@@ -171,7 +171,14 @@ type AffiliationStore interface {
 }
 
 type AcademicUnitMemberCreation struct {
+	// Member is prepared by the caller. With Immediate its StartsAt is
+	// provisional and the store replaces it.
 	Member *model.AcademicUnitMember
+	// Immediate starts the membership when the store decides it, at the
+	// database's time after its locks, as RoleBindingCreation.Immediate does
+	// for a grant. A class-scope grant needs the membership at the grant's
+	// start, so both must read the same clock.
+	Immediate bool
 	// Recipient is the User the Notice was written for; the write refuses it
 	// if anything the mail was written from has changed since.
 	Recipient    *model.User
@@ -196,8 +203,13 @@ type AcademicUnitMemberEnd struct {
 	ExpectedRevision int64
 	// Recipient is the User the Notice was written for; the write refuses it
 	// if anything the mail was written from has changed since.
-	Recipient    *model.User
-	Notice       *PreparedMail
+	Recipient *model.User
+	Notice    *PreparedMail
+	// Immediate ends the membership at the database's time under its locks,
+	// as RoleBindingEnd.Immediate does; the Invitation-origin grants that end
+	// with it then stop applying as soon as the change commits. EndAt then
+	// dates the prepared notice only. Otherwise EndAt is an explicit end.
+	Immediate    bool
 	EndAt        time.Time
 	AuditEventID model.AuditEventID
 	AuditAt      time.Time
@@ -223,6 +235,8 @@ type AcademicUnitMemberStore interface {
 	// CountCurrentByAcademicUnits counts each listed unit's current members in
 	// one read; every listed unit has an entry, zero when it has no member.
 	CountCurrentByAcademicUnits(context.Context, AcademicUnitMemberCountOptions) ([]AcademicUnitMemberCount, error)
+	// IsCurrentMember uses the database clock for decisions about this unit now.
+	IsCurrentMember(ctx context.Context, userID model.UserID, unitID model.AcademicUnitID) (bool, error)
 	// ListActiveByUser compares at UTC microsecond precision over [start, end)
 	// and excludes archived memberships.
 	ListActiveByUser(context.Context, model.UserID, time.Time) ([]*model.AcademicUnitMember, error)

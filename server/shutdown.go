@@ -83,6 +83,14 @@ func (s *Server) runShutdown(plan stopPlan, endRun context.CancelFunc) error {
 	if endRun != nil {
 		endRun()
 	}
+	// Closing HTTP leaves hijacked WebSockets open. Without the serving lease
+	// the node must stop serving them before the lease can expire, rather
+	// than after the assistant and job drains.
+	websocketClosed := false
+	if plan.force {
+		drain("WebSocket callbacks", s.components.websocket)
+		websocketClosed = true
+	}
 
 	// Stop consumers before execution clients, persistence and logging.
 	drain("assistant turns", s.components.assistant)
@@ -90,7 +98,9 @@ func (s *Server) runShutdown(plan stopPlan, endRun context.CancelFunc) error {
 	if s.components.stopRealtimeHints != nil {
 		record("realtime hints", s.components.stopRealtimeHints(budget))
 	}
-	drain("WebSocket callbacks", s.components.websocket)
+	if !websocketClosed {
+		drain("WebSocket callbacks", s.components.websocket)
+	}
 	drain("execution environments", s.components.environments)
 	if s.components.transport != nil {
 		record("HTTP transport", s.components.transport.Close())

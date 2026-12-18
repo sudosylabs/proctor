@@ -455,7 +455,7 @@ func validateInvitationBatchDuplicateAuthority(
 		if current.Revision != input.ExpectedRevision || current.State != model.InvitationPending {
 			return store.NewErrConflict("invitation", "invitation_revision", nil)
 		}
-		if !current.IsPendingAt(at) || (current.IntendedEndsAt.Valid && !at.Before(current.IntendedEndsAt.Time)) {
+		if !current.IsPendingAt(at) {
 			return store.NewErrConflict("invitation", "invitation_lifecycle", nil)
 		}
 	}

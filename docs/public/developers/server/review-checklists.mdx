@@ -126,8 +126,9 @@ required work, commit a Job or fact with the change instead.
 - Is the credential and assurance classification explicit?
 - Are the CSRF and Origin rules for cookie mutations correct?
 - Is the request body size limited before decoding?
-- Does strict JSON reject unknown fields, duplicates where required, and
-  trailing values?
+- Do the request type's tags say which fields are required and nullable, so
+  the strict decoder and the OpenAPI document agree, without a hand-written
+  presence check?
 - Are request and response DTOs separate from domain and Store types?
 - Are public errors allowlisted, and do unknown errors fail closed?
 - Does concealment avoid revealing that a protected resource exists?
@@ -176,8 +177,8 @@ required work, commit a Job or fact with the change instead.
 - Can an incompatible node relinquish work without using up failed attempts?
 - Does a business transaction that produces mail commit the occurrence, the
   encrypted delivery and the Job intent atomically?
-- Is what the recipient receives frozen, is relevance checked again, and is
-  the Message-ID stable?
+- Is what the recipient receives frozen, can a notice that may go stale be
+  suppressed by a Store fence, and is the Message-ID stable?
 - Are raw Job documents, recipients, copy and internal failures kept out of
   generic views?
 

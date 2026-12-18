@@ -40,10 +40,11 @@ type sqlxDBWrapper struct {
 	wallClock    storeClock
 	db           *sqlx.DB
 	queryTimeout time.Duration
+	retry        *transactionRetrier
 }
 
-func newSqlxDBWrapper(db *sqlx.DB, queryTimeout time.Duration, clock storeClock) *sqlxDBWrapper {
-	return &sqlxDBWrapper{db: db, queryTimeout: queryTimeout, wallClock: clock}
+func newSqlxDBWrapper(db *sqlx.DB, queryTimeout time.Duration, clock storeClock, retry *transactionRetrier) *sqlxDBWrapper {
+	return &sqlxDBWrapper{db: db, queryTimeout: queryTimeout, wallClock: clock, retry: retry}
 }
 
 func (w *sqlxDBWrapper) clock() storeClock { return w.wallClock }
@@ -129,6 +130,7 @@ func (w *sqlxDBWrapper) Begin(ctx context.Context) (*sqlxTxWrapper, error) {
 		tx:           tx,
 		queryTimeout: w.queryTimeout,
 		rebind:       w.db.Rebind,
+		retry:        w.retry,
 	}, nil
 }
 
@@ -151,9 +153,12 @@ type sqlxTxWrapper struct {
 	tx           *sqlx.Tx
 	queryTimeout time.Duration
 	rebind       func(string) string
+	retry        *transactionRetrier
 }
 
 func (w *sqlxTxWrapper) clock() storeClock { return w.wallClock }
+
+func (w *sqlxTxWrapper) retrier() *transactionRetrier { return w.retry }
 
 func (w *sqlxTxWrapper) Get(ctx context.Context, dest any, query string, args ...any) error {
 	queryCtx, cancel := w.queryContext(ctx)

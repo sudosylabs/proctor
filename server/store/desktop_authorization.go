@@ -85,12 +85,15 @@ type DesktopAuthorizationExchange struct {
 	AbsoluteLifetime                   time.Duration
 	MaximumActive                      int
 	Capabilities                       AccessDeploymentCapabilities
-	// MFARequiredByPolicy refuses a single-factor authorization with
+	// MFAEnforceable says the deployment enables MFA, so the access policy's
+	// role holder rule applies. Exchange decides the rule under the policy
+	// row lock, after locking the user's row, at the database's time read
+	// then, and refuses a single-factor authorization it covers with
 	// ErrMFAEnrollmentRequired, because a Desktop session cannot carry the
 	// enrollment restriction.
-	MFARequiredByPolicy bool
-	AuditEventID        model.AuditEventID
-	AuditAt             time.Time
+	MFAEnforceable bool
+	AuditEventID   model.AuditEventID
+	AuditAt        time.Time
 }
 
 type DesktopAuthorizationExchangeResult struct {

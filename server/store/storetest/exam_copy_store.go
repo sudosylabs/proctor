@@ -38,7 +38,7 @@ func TestExamCopyStore(t *testing.T, ss store.Store, lapse ExamCopyLapse) {
 	require.NoError(t, err)
 	at := DatabaseNow(t, ss)
 	source := createCatalogExam(t, ctx, ss, unit.ID, manager.ID, at.Add(-time.Minute), "copy-source")
-	archive := newExamArchive(t, ctx, ss, source.Value.Exam.ID, manager.ID, source.Value.Exam.Revision, at.Add(-30*time.Second))
+	archive := newExamArchive(t, ctx, ss, source.Value.Exam.ID, manager.ID, source.Value.Exam.Revision)
 	_, err = ss.ExamAuthoring().Archive(ctx, archive, examCommand(manager.ID, "exam.archive", "copy-archive", "copy-archive"))
 	require.NoError(t, err, "the source is archived; an archived exam copies too")
 
@@ -72,10 +72,11 @@ func TestExamCopyStore(t *testing.T, ss store.Store, lapse ExamCopyLapse) {
 
 	createAudit := saveExamCopyAudit(t, ctx, ss, manager.ID, model.ResourceAcademicUnit, unit.ID.String(), unit.ID)
 	sourceAudit := saveExamCopyAudit(t, ctx, ss, manager.ID, model.ResourceExam, source.Value.Exam.ID.String(), unit.ID)
-	commit := &store.ExamCopyCommit{SourceExamID: source.Value.Exam.ID, ExamID: copyID, ActorUserID: manager.ID,
+	commit := &store.ExamCopyCommit{SourceExamID: source.Value.Exam.ID, ExamID: copyID,
+		SourceAuthority: examAuthority(t, ctx, ss, source.Value.Exam.ID, manager.ID, model.ActionExamManage), CreationAction: model.ActionExamCreate,
 		ExpectedSourceDraftRevision: source.Value.Draft.Revision,
-		Resources:                   copyPlan.resources, StarterEntries: copyPlan.entries, ChangedAt: DatabaseNow(t, ss),
-		CreateAuditEventID: createAudit, SourceAuditEventID: sourceAudit, AuditAt: DatabaseNow(t, ss)}
+		Resources:                   copyPlan.resources, StarterEntries: copyPlan.entries,
+		CreateAuditEventID: createAudit, SourceAuditEventID: sourceAudit}
 	command := examCommand(manager.ID, "exam.copy", "copy-once", "copy-once")
 	stale := *commit
 	stale.ExpectedSourceDraftRevision++
@@ -123,7 +124,6 @@ func TestExamCopyStore(t *testing.T, ss store.Store, lapse ExamCopyLapse) {
 		SourceExamID:       source.Value.Exam.ID,
 		CreateAuditEventID: saveExamCopyAudit(t, ctx, ss, manager.ID, model.ResourceAcademicUnit, unit.ID.String(), unit.ID),
 		SourceAuditEventID: saveExamCopyAudit(t, ctx, ss, manager.ID, model.ResourceExam, source.Value.Exam.ID.String(), unit.ID),
-		AuditAt:            DatabaseNow(t, ss),
 	}
 	retained, err := ss.ExamAuthoring().ReplayCopy(ctx, command, fast)
 	require.NoError(t, err)
@@ -170,7 +170,10 @@ func reserveExamCopy(t *testing.T, ctx context.Context, ss store.Store, unitID m
 	t.Helper()
 	exam, err := model.NewExam(model.NewExamID(), unitID, actorID, at)
 	require.NoError(t, err)
-	draft, err := model.NewExamDraft(exam.ID, "copy-target", "Copied instructions.", model.DefaultExamPolicySet(), actorID, at)
+	// Every quote takes two bytes in JSON, so these instructions alone are
+	// twice what a retained command outcome may hold.
+	longest := strings.Repeat(`"`, model.ExamInstructionsMarkdownMaxBytes)
+	draft, err := model.NewExamDraft(exam.ID, "copy-target", longest, model.DefaultExamPolicySet(), actorID, at)
 	require.NoError(t, err)
 	manager, err := model.NewExamManager(exam.ID, actorID, actorID, at)
 	require.NoError(t, err)
@@ -189,8 +192,8 @@ func reserveExamCopy(t *testing.T, ctx context.Context, ss store.Store, unitID m
 	require.NoError(t, err)
 	resource, err := model.NewExamResource(model.NewExamResourceID(), exam.ID, entryID, revisionID, "Reference", "", 0, at)
 	require.NoError(t, err)
-	_, err = ss.ExamResource().ReserveUpload(ctx, &store.ExamResourceUploadReservation{ExamID: exam.ID, ActorUserID: actorID,
-		ExpectedDraftRevision: 1, ResourceID: resource.ID, Entry: entry, Revision: revision, Lease: lease})
+	_, err = ss.ExamResource().ReserveUpload(ctx, &store.ExamResourceUploadReservation{ActorUserID: actorID,
+		Entry: entry, Revision: revision, Lease: lease})
 	require.NoError(t, err)
 	rendition, err := model.NewFileRendition(model.NewFileRenditionID(), revisionID, "original", string(model.ExamResourceMediaText), 8, 0, 0, strings.Repeat("a", 64), at)
 	require.NoError(t, err)

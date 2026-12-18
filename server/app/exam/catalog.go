@@ -138,16 +138,16 @@ func (a *Authoring) examActionCounts(
 	items []store.ExamSummary,
 ) (map[model.ExamID]store.ExamActionCounts, error) {
 	principal := inv.Principal()
-	sittings, err := a.authorizer.ExamManagerScopes(ctx, principal, model.ActionExamSittingView, model.ActionExamSittingViewOverride)
+	sittings, err := a.authorizer.ExamManagerScopes(ctx, principal, model.ActionExamSittingView)
 	if err != nil {
 		return nil, err
 	}
-	reviews, err := a.authorizer.ExamManagerScopes(ctx, principal, model.ActionSubmissionReview, model.ActionSubmissionReviewOverride)
+	reviews, err := a.authorizer.ExamManagerScopes(ctx, principal, model.ActionSubmissionReview)
 	if err != nil {
 		return nil, err
 	}
 
-	submissions, err := a.authorizer.ExamManagerScopes(ctx, principal, model.ActionSubmissionView, model.ActionSubmissionViewOverride)
+	submissions, err := a.authorizer.ExamManagerScopes(ctx, principal, model.ActionSubmissionView)
 	if err != nil {
 		return nil, err
 	}
@@ -201,13 +201,12 @@ func (a *Authoring) setArchived(
 		return model.Exam{}, err
 	}
 
-	at := model.TimeUTC(a.now())
 	examAccess, err := a.exams.Access(ctx, command.ExamID, principal.UserID)
 	if err != nil {
 		return model.Exam{}, examStoreErrors.Translate(err)
 	}
 
-	action, err := a.actionForAccess(ctx, principal.UserID, examAccess, at, model.ActionExamManage, model.ActionExamManageOverride)
+	action, err := a.actionForAccess(ctx, principal.UserID, examAccess, model.ActionExamManage)
 	if err != nil {
 		return model.Exam{}, err
 	}
@@ -240,12 +239,9 @@ func (a *Authoring) setArchived(
 	}
 	result, err := write(ctx, &store.ExamArchive{
 		ExamID:           command.ExamID,
-		ActorUserID:      principal.UserID,
-		ManagerOverride:  action == model.ActionExamManageOverride,
+		Authority:        store.ExamAuthority{Principal: principal, Action: action},
 		ExpectedRevision: command.ExpectedExamRevision,
-		At:               at,
 		AuditEventID:     auditID,
-		AuditAt:          at,
 	}, commandIdempotency)
 	if err != nil {
 		mapped := examStoreErrors.Translate(err)

@@ -45,7 +45,7 @@ func TestStageResourceContentReservesBeforeDeterministicWriteAndReturnsAuthorita
 	require.False(t, f.persistence.reservation.AuditAt.IsZero())
 	require.Equal(t, []string{"exam.sitting.manage exam_sitting:" + f.sittingID.String() + " success"}, f.decisions(), "authorization")
 	require.Equal(t, f.grants.Audits.Attempts()[0].ID, f.persistence.reservation.AuditEventID, "the reservation carries the recorded attempt")
-	require.False(t, f.persistence.reservation.ManagerOverride, "authorization")
+	require.True(t, f.persistence.reservation.Authority.NeedsManager(), "authorization")
 	value := f.auditValue(t)
 	for _, forbidden := range []string{"media_type", "size", "sha256", "stage_id", "private_reason", "display_name"} {
 		_, ok := value[forbidden]
@@ -118,7 +118,7 @@ func TestStageResourceContentUsesExplicitOverrideWithoutCurrentUnitMembership(t 
 	_, err := f.service.StageExamSittingCorrectionResourceContent(context.Background(), f.inv, StageResourceContentCommand{ExamID: f.examID, SittingID: f.sittingID, BaseRevisionID: f.baseRevisionID, Target: store.ExamCorrectionResourceAddition, MediaType: model.ExamResourceMediaText, Body: strings.NewReader("notes"), Size: 5, ExpectedSHA256: strings.Repeat("a", 64), IdempotencyKey: "test-key"})
 	require.NoError(t, err)
 	require.Equal(t, []string{"exam.sitting.manage.override exam_sitting:" + f.sittingID.String() + " success"}, f.decisions(), "reservation=%#v", f.persistence.reservation)
-	require.True(t, f.persistence.reservation.ManagerOverride, "decisions=%v reservation=%#v", f.decisions(), f.persistence.reservation)
+	require.False(t, f.persistence.reservation.Authority.NeedsManager(), "decisions=%v reservation=%#v", f.decisions(), f.persistence.reservation)
 }
 
 func TestStageResourceContentStopsWhenCurrentManagerMembershipCannotBeRead(t *testing.T) {

@@ -19,6 +19,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/access/accesstest"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/invocation"
+	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -200,6 +201,13 @@ func TestDesktopReauthenticationNeverAcceptsABrowserWebSessionAsProof(t *testing
 		AuthenticateDesktopReauthenticationPasswordCommand{Binding: binding, Password: "IncorrectHorseBatteryStaple1!", Source: "192.0.2.10"})
 	require.True(t, apperror.Is(err, "authentication.credentials_invalid"), "Web Session substituted for the password: %v", err)
 	require.Nil(t, harness.transactions.authentication, "a wrong password recorded proof")
+	require.Len(t, harness.audit.terminal(), 1, "the refused password is audited")
+	refused := harness.audit.terminal()[0]
+	require.Equal(t, model.ActionAuthenticationReauthenticate, refused.action)
+	require.Equal(t, harness.user.ID, refused.actor)
+	require.Equal(t, "desktop_password", refused.operation())
+	require.Equal(t, model.AuditStatusFail, refused.status)
+	require.Equal(t, "authentication.credentials_invalid", refused.errorCode)
 
 	result, err := harness.service.AuthenticateDesktopReauthenticationPassword(context.Background(), invocation.New(web, model.RequestMetadata{}),
 		AuthenticateDesktopReauthenticationPasswordCommand{Binding: binding, Password: desktopReauthenticationTestPassword, Source: "192.0.2.10"})
@@ -252,8 +260,13 @@ func TestDesktopReauthenticationCompletesFromTheSameDesktopSession(t *testing.T)
 	require.True(t, apperror.Is(err, "authentication.desktop_reauthentication.invalid"), "Web Session redeemed a Desktop code: %v", err)
 	require.Nil(t, harness.transactions.completion, "a Web Session reached the Store")
 
+	effects := &realtimetest.Publisher{}
+	harness.service.security = effects
 	result, err := harness.service.CompleteDesktopReauthentication(context.Background(), invocation.New(desktop, model.RequestMetadata{}), command)
 	require.NoError(t, err)
+	// The single-factor Session came back multi-factor and lives on; only its
+	// connections reconnect.
+	require.Equal(t, []realtimetest.Call{{Method: realtimetest.InvalidateSessionAuthorization, UserID: harness.user.ID, SessionIDs: []model.SessionID{desktop.SessionID}}}, effects.Calls())
 	require.True(t, result.RecentlyAuthenticatedUntil.Equal(reauthenticatedAt.Add(15*time.Minute)))
 	require.Equal(t, model.AuthenticationMultiFactor, result.AuthenticationStrength)
 	completion := harness.transactions.completion

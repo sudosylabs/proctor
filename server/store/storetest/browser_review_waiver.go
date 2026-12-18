@@ -51,8 +51,7 @@ func TestBrowserReviewWaiverStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: f.manager.ID, RoleID: role.ID, ScopeType: model.RoleScopeAcademicUnit, ScopeID: f.unitID.String(), StartsAt: model.NowUTC().Add(-time.Minute)})
 	require.NoError(t, err)
-	_, err = seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{UserID: f.manager.ID, AcademicUnitID: f.unitID, StartsAt: model.NowUTC().Add(-time.Minute)})
-	require.NoError(t, err)
+	currentUnitMember(t, ctx, ss, f.manager.ID, f.unitID)
 	principal := saveRecordsPrincipal(t, ctx, ss, f.manager.ID, false)
 	scope := model.RetentionHoldScope{ExamID: f.examID, SittingID: f.sitting.ID, SubmissionID: sealed.Receipt.SubmissionID}
 	mutation := func() store.ExamRecordsMutation {

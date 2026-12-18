@@ -208,7 +208,7 @@ paths:
       tags:
         - Roles and access
       description: >-
-        Deletes a custom Role, unless Role Bindings that are kept still depend on it. Built-in Roles can't be deleted, and neither can a Role whose removal would break the record of current grants.
+        Deletes a custom Role. A Role that someone holds through a current or future Role Binding is refused with `role.bound`; end those bindings first. Built-in Roles can't be deleted.
       x-codeSamples:
         - lang: Shell
           source: |-
@@ -229,6 +229,7 @@ paths:
         - audit.unavailable
         - request.invalid
         - resource.not_found
+        - role.bound
         - role.built_in.protected
         - role.conflict
         - administration.unavailable

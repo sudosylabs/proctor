@@ -102,48 +102,6 @@ func TestExamAndDraftValidateIndependently(t *testing.T) {
 	require.Error(t, draft.Validate(), "expected persisted untrimmed title to fail")
 }
 
-func TestExamDraftApplyTextPatchPreservesPresenceAndRevision(t *testing.T) {
-	t.Parallel()
-	at := time.Date(2026, 8, 14, 12, 0, 0, 0, time.UTC)
-	draft, err := NewExamDraft(NewExamID(), "Systems", "Use **Go**.", DefaultExamPolicySet(), NewUserID(), at)
-	require.NoError(t, err)
-	title := "  Distributed Systems  "
-	clearInstructions := ""
-	changed, err := draft.ApplyTextPatch(&title, &clearInstructions, at.Add(time.Minute))
-	require.NoError(t, err)
-	require.True(t, changed)
-	require.Equal(t, "Distributed Systems", draft.Title)
-	require.Empty(t, draft.InstructionsMarkdown)
-	require.Equal(t, int64(2), draft.Revision)
-	require.True(t, draft.UpdatedAt.Equal(at.Add(time.Minute)))
-
-	unchangedTitle := draft.Title
-	changed, err = draft.ApplyTextPatch(&unchangedTitle, nil, at.Add(2*time.Minute))
-	require.NoError(t, err)
-	require.False(t, changed)
-	require.Equal(t, int64(2), draft.Revision)
-	require.True(t, draft.UpdatedAt.Equal(at.Add(time.Minute)))
-}
-
-func TestExamDraftApplyTextPatchRejectsMissingOrInvalidFieldsAtomically(t *testing.T) {
-	t.Parallel()
-	draft, err := NewExamDraft(NewExamID(), "Systems", "Instructions", DefaultExamPolicySet(), NewUserID(), time.Now().UTC())
-	require.NoError(t, err)
-	original := *draft
-	_, err = draft.ApplyTextPatch(nil, nil, time.Now().UTC())
-	require.Error(t, err, "ApplyTextPatch accepted no authored field")
-	invalidTitle := "   "
-	_, err = draft.ApplyTextPatch(&invalidTitle, nil, time.Now().UTC())
-	require.Error(t, err, "ApplyTextPatch accepted an empty title")
-	invalidUTF8Title := string([]byte{0xff})
-	_, err = draft.ApplyTextPatch(&invalidUTF8Title, nil, time.Now().UTC())
-	require.Error(t, err, "ApplyTextPatch accepted an invalid UTF-8 title")
-	tooLarge := strings.Repeat("x", ExamInstructionsMarkdownMaxBytes+1)
-	_, err = draft.ApplyTextPatch(nil, &tooLarge, time.Now().UTC())
-	require.Error(t, err, "ApplyTextPatch accepted oversized instructions")
-	require.Equal(t, original, *draft, "failed patch mutated draft: got %#v", draft)
-}
-
 func TestNewExamDraftRejectsInvalidUTF8Title(t *testing.T) {
 	t.Parallel()
 	_, err := NewExamDraft(NewExamID(), string([]byte{0xff}), "", DefaultExamPolicySet(), NewUserID(), time.Now().UTC())

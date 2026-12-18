@@ -403,13 +403,16 @@ func testUserStoreListAndDisable(t *testing.T, ss store.Store) {
 		Permissions: []string{string(model.ActionUserView)},
 	})
 	require.NoError(t, err)
-	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{
+	archivedBinding, err := SaveRoleBinding(ctx, ss, &model.RoleBinding{
 		UserID: archivedRoleHolder.ID, RoleID: archivedRole.ID,
 		ScopeType: model.RoleScopeAcademicUnit, ScopeID: fixture.programme.AcademicUnitID.String(),
 		StartsAt: model.TimeUTC(activeAt.Add(-10 * time.Millisecond)),
 	})
 	require.NoError(t, err)
-	_, err = ArchiveRole(ctx, ss, archivedRole.ID, model.NowUTC())
+	// A held role cannot be archived, so its binding ends first.
+	_, err = EndRoleBinding(ctx, ss, archivedBinding.ID, DatabaseNow(t, ss))
+	require.NoError(t, err)
+	_, err = ArchiveRole(ctx, ss, archivedRole.ID, DatabaseNow(t, ss))
 	require.NoError(t, err)
 	denied, err := ss.User().List(ctx, store.UserListOptions{Limit: 10})
 	require.NoError(t, err)
@@ -827,8 +830,11 @@ func testUserListStateActivityAndRoleFilters(t *testing.T, ss store.Store) {
 	ended := bind(fresh, reader, model.RoleScopeAcademicUnit, root.String())
 	_, err = EndRoleBinding(ctx, ss, ended.ID, before.Add(time.Millisecond))
 	require.NoError(t, err)
-	bind(early, retired, model.RoleScopeAcademicUnit, root.String())
-	_, err = ArchiveRole(ctx, ss, retired.ID, model.NowUTC())
+	// A held role cannot be archived, so its binding ends first.
+	retiredBinding := bind(early, retired, model.RoleScopeAcademicUnit, root.String())
+	_, err = EndRoleBinding(ctx, ss, retiredBinding.ID, DatabaseNow(t, ss))
+	require.NoError(t, err)
+	_, err = ArchiveRole(ctx, ss, retired.ID, DatabaseNow(t, ss))
 	require.NoError(t, err)
 
 	list := func(options store.UserListOptions) []model.UserID {
@@ -1173,13 +1179,15 @@ func testUserStoreEnablementRevocationAndAuditAreAtomic(t *testing.T, ss store.S
 	require.Equal(t, "Left the school", disabled.User.DisabledReason, "the disable records why")
 	require.Equal(t, user.Revision+1, disabled.User.Revision)
 	require.Len(t, disabled.RevokedSessions, 2)
-	require.Len(t, disabled.RevokedTokenHashes, 4)
 	for _, sessionID := range []string{first.ID.String(), second.ID.String()} {
 		revoked, sessionErr := ss.Session().Get(ctx, model.SessionID(sessionID))
 		require.NoError(t, sessionErr)
 		require.True(t, at.Equal(revoked.RevokedAt.Time), "session %s was not revoked with the account: %#v", sessionID, revoked)
 		require.Equal(t, model.SessionRevocationAccountDisabled, revoked.RevocationReason, "session %s was not revoked with the account: %#v", sessionID, revoked)
 	}
+	credential, _, err = ss.SessionCredential().GetSessionByTokenHash(ctx, model.HashToken(firstRaw.access), model.SessionCredentialAccess)
+	require.NoError(t, err)
+	require.True(t, at.Equal(credential.RevokedAt.Time), "disabling the account left an access credential live")
 	completed, err := ss.Audit().Get(ctx, disableAttempt.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.AuditStatusSuccess, completed.Status)
@@ -1226,8 +1234,6 @@ func testUserStoreEnablementRevocationAndAuditAreAtomic(t *testing.T, ss store.S
 	require.Equal(t, disabled.User.Revision+1, enabled.User.Revision)
 	require.NotNil(t, enabled.RevokedSessions)
 	require.Empty(t, enabled.RevokedSessions)
-	require.NotNil(t, enabled.RevokedTokenHashes)
-	require.Empty(t, enabled.RevokedTokenHashes)
 	enableAudit, err := ss.Audit().Get(ctx, enableAttempt.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.AuditStatusSuccess, enableAudit.Status)

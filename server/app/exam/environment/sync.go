@@ -329,7 +329,7 @@ func (o *owner) sync(ctx context.Context, settling bool) error {
 	// later owner never asks for what it already released.
 	o.recordProjection()
 	o.row.ObservationCursor = int64(o.harvested) //nolint:gosec // G115: host sequences stay below 2^53.
-	if o.ownerStateChanged() {
+	if !o.saved.Equal(o.row.AttemptEnvironmentProgress) {
 		if err := o.save(ctx); err != nil {
 			return err
 		}

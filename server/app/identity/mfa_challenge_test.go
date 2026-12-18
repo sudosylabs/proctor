@@ -38,10 +38,14 @@ func TestMFAChallengeRejectsReplayedRecoveryCodeAndPreservesEffectOrdering(t *te
 			AuthenticationStrength: model.AuthenticationMultiFactor,
 			MFACompletedAt:         model.OptionalTimeFrom(now),
 		},
-		hashes: []string{"access-hash"},
 	}
 	audit := newSecurityAuditLog(t, &events)
-	effects := revocationsIn(&events, "effects")
+	effects := &realtimetest.Publisher{Observe: func(call realtimetest.Call) {
+		switch call.Method {
+		case realtimetest.SessionsRevoked, realtimetest.InvalidateAuthorization, realtimetest.InvalidateSessionAuthorization:
+			events = append(events, "effects")
+		}
+	}}
 	service := newTestMFAApplicationService(t, persistence, audit, effects, now)
 	application := service
 	inv := invocation.New(principal, model.RequestMetadata{RequestID: "request-a"})
@@ -57,10 +61,10 @@ func TestMFAChallengeRejectsReplayedRecoveryCodeAndPreservesEffectOrdering(t *te
 	// the audit outcome follows the write, and the write commits before its
 	// effect.
 	require.Equal(t, []string{"institution", "audit_begin", "credential_get", "consume", "upgrade", "audit_success", "effects", "institution", "audit_begin", "credential_get", "consume", "audit_fail"}, events)
-	// Contract: one revocation, of the upgraded Session and its access token.
+	// Contract: the upgraded Session lives on, so nothing is revoked; only its
+	// connections reconnect to be authorized at the new strength.
 	require.Equal(t, []realtimetest.Call{{
-		Method: realtimetest.SessionsRevoked, UserID: principal.UserID,
-		SessionIDs: []model.SessionID{principal.SessionID}, AccessTokenHashes: []string{"access-hash"},
+		Method: realtimetest.InvalidateSessionAuthorization, UserID: principal.UserID, SessionIDs: []model.SessionID{principal.SessionID},
 	}}, effects.Calls())
 	// Self-service MFA is audited against the Institution with the acting
 	// User as its subject.
@@ -102,7 +106,7 @@ func TestMFARecoveryCodeLoginConsumptionIsSerialized(t *testing.T) {
 			<-start
 			_, _, err := service.verifyLoginMFA(
 				context.Background(), userID.String(),
-				"aaaa-aaaa-aaaa-aaaa-aaaa-aaaa", now,
+				"aaaa-aaaa-aaaa-aaaa-aaaa-aaaa", "192.0.2.20:1", now,
 			)
 			results <- err
 		}()

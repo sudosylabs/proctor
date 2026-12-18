@@ -277,13 +277,12 @@ func (in *UserDisabledStateChange) ValidatedRevocationReason() (model.SessionRev
 	return validateSessionRevocationReason(in.RevocationReason)
 }
 
-// UserDisabledStateResult is the committed user and what post-commit cache
-// and realtime invalidation need.
+// UserDisabledStateResult is the committed user and what post-commit
+// realtime invalidation needs.
 type UserDisabledStateResult struct {
-	FencedAttempts     []model.SessionFencedAttempt
-	User               *model.User
-	RevokedSessions    []*model.Session
-	RevokedTokenHashes []string
+	FencedAttempts  []model.SessionFencedAttempt
+	User            *model.User
+	RevokedSessions []*model.Session
 }
 
 // UserCreation creates one user; imports use it too. PasswordCredential is

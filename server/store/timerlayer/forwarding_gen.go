@@ -86,6 +86,7 @@ const (
 	methodCommitCopy                               methodName = "commit_copy"
 	methodCommitMailRecipient                      methodName = "commit_mail_recipient"
 	methodCommitOnboardingImport                   methodName = "commit_onboarding_import"
+	methodCommitted                                methodName = "committed"
 	methodComplete                                 methodName = "complete"
 	methodCompleteCall                             methodName = "complete_call"
 	methodCompleteDelivery                         methodName = "complete_delivery"
@@ -159,6 +160,7 @@ const (
 	methodDiscardProfilePictureUpload              methodName = "discard_profile_picture_upload"
 	methodDismiss                                  methodName = "dismiss"
 	methodEarlyClose                               methodName = "early_close"
+	methodEditDraft                                methodName = "edit_draft"
 	methodEnd                                      methodName = "end"
 	methodEndByManager                             methodName = "end_by_manager"
 	methodEndSession                               methodName = "end_session"
@@ -177,6 +179,7 @@ const (
 	methodFailOnboardingImport                     methodName = "fail_onboarding_import"
 	methodFinalize                                 methodName = "finalize"
 	methodFinalizeUpload                           methodName = "finalize_upload"
+	methodFindBatchReplay                          methodName = "find_batch_replay"
 	methodFindCommandOutcome                       methodName = "find_command_outcome"
 	methodFindCopy                                 methodName = "find_copy"
 	methodFindCreation                             methodName = "find_creation"
@@ -235,6 +238,7 @@ const (
 	methodHeartbeat                                methodName = "heartbeat"
 	methodInspectKeyState                          methodName = "inspect_key_state"
 	methodInventory                                methodName = "inventory"
+	methodIsCurrentMember                          methodName = "is_current_member"
 	methodIssue                                    methodName = "issue"
 	methodIssueCode                                methodName = "issue_code"
 	methodIssueDesktopReauthenticationCode         methodName = "issue_desktop_reauthentication_code"
@@ -421,6 +425,7 @@ const (
 	methodReplaceFile                              methodName = "replace_file"
 	methodReplaceRecoveryCodes                     methodName = "replace_recovery_codes"
 	methodReplaceRekeyTarget                       methodName = "replace_rekey_target"
+	methodReplay                                   methodName = "replay"
 	methodReplayAdministration                     methodName = "replay_administration"
 	methodReplayCopy                               methodName = "replay_copy"
 	methodReplayIssue                              methodName = "replay_issue"
@@ -522,13 +527,6 @@ const (
 	methodUpdateActivity                           methodName = "update_activity"
 	methodUpdateBrowserDeliverySummary             methodName = "update_browser_delivery_summary"
 	methodUpdateDraft                              methodName = "update_draft"
-	methodUpdateDraftAssistant                     methodName = "update_draft_assistant"
-	methodUpdateDraftBrowserPolicy                 methodName = "update_draft_browser_policy"
-	methodUpdateDraftExecution                     methodName = "update_draft_execution"
-	methodUpdateDraftFocusLoss                     methodName = "update_draft_focus_loss"
-	methodUpdateDraftHelp                          methodName = "update_draft_help"
-	methodUpdateDraftNativePolicy                  methodName = "update_draft_native_policy"
-	methodUpdateDraftText                          methodName = "update_draft_text"
 	methodUpdateMetadata                           methodName = "update_metadata"
 	methodUpdateNativeDeliverySummary              methodName = "update_native_delivery_summary"
 	methodUpdateProfile                            methodName = "update_profile"
@@ -2138,8 +2136,8 @@ func (s *timedAcademicPeriodStore) ListVisible(arg0 context.Context, arg1 store.
 	})
 }
 
-func (s *timedExamAuthoringStore) Create(arg0 context.Context, arg1 *store.ExamAuthoringCreation, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodCreate), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
+func (s *timedExamAuthoringStore) Create(arg0 context.Context, arg1 *store.ExamAuthoringCreation, arg2 *store.CommandIdempotency) (*store.ExamCreationResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodCreate), func(callCtx context.Context) (*store.ExamCreationResult, error) {
 		return s.next.Create(callCtx, arg1, arg2)
 	})
 }
@@ -2150,8 +2148,8 @@ func (s *timedExamAuthoringStore) ReserveCopy(arg0 context.Context, arg1 *store.
 	})
 }
 
-func (s *timedExamAuthoringStore) FindCopy(arg0 context.Context, arg1 *store.CommandIdempotency) (*store.ExamAuthoringSnapshot, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodFindCopy), func(callCtx context.Context) (*store.ExamAuthoringSnapshot, error) {
+func (s *timedExamAuthoringStore) FindCopy(arg0 context.Context, arg1 *store.CommandIdempotency) (model.ExamID, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodFindCopy), func(callCtx context.Context) (model.ExamID, error) {
 		return s.next.FindCopy(callCtx, arg1)
 	})
 }
@@ -2162,51 +2160,15 @@ func (s *timedExamAuthoringStore) ReplayCopy(arg0 context.Context, arg1 *store.C
 	})
 }
 
-func (s *timedExamAuthoringStore) CommitCopy(arg0 context.Context, arg1 *store.ExamCopyCommit, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodCommitCopy), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
+func (s *timedExamAuthoringStore) CommitCopy(arg0 context.Context, arg1 *store.ExamCopyCommit, arg2 *store.CommandIdempotency) (*store.ExamCreationResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodCommitCopy), func(callCtx context.Context) (*store.ExamCreationResult, error) {
 		return s.next.CommitCopy(callCtx, arg1, arg2)
 	})
 }
 
-func (s *timedExamAuthoringStore) UpdateDraftText(arg0 context.Context, arg1 *store.ExamDraftTextUpdate, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUpdateDraftText), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
-		return s.next.UpdateDraftText(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAuthoringStore) UpdateDraftFocusLoss(arg0 context.Context, arg1 *store.ExamDraftFocusLossUpdate, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUpdateDraftFocusLoss), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
-		return s.next.UpdateDraftFocusLoss(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAuthoringStore) UpdateDraftHelp(arg0 context.Context, arg1 *store.ExamDraftHelpUpdate, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUpdateDraftHelp), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
-		return s.next.UpdateDraftHelp(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAuthoringStore) UpdateDraftExecution(arg0 context.Context, arg1 *store.ExamDraftExecutionUpdate, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUpdateDraftExecution), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
-		return s.next.UpdateDraftExecution(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAuthoringStore) UpdateDraftAssistant(arg0 context.Context, arg1 *store.ExamDraftAssistantUpdate, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUpdateDraftAssistant), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
-		return s.next.UpdateDraftAssistant(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAuthoringStore) UpdateDraftNativePolicy(arg0 context.Context, arg1 *store.ExamDraftNativePolicyUpdate, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUpdateDraftNativePolicy), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
-		return s.next.UpdateDraftNativePolicy(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAuthoringStore) UpdateDraftBrowserPolicy(arg0 context.Context, arg1 *store.ExamDraftBrowserPolicyUpdate, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUpdateDraftBrowserPolicy), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
-		return s.next.UpdateDraftBrowserPolicy(callCtx, arg1, arg2)
+func (s *timedExamAuthoringStore) EditDraft(arg0 context.Context, arg1 *store.ExamDraftEdit, arg2 *store.CommandIdempotency) (*store.ExamDraftEditReceipt, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodEditDraft), func(callCtx context.Context) (*store.ExamDraftEditReceipt, error) {
+		return s.next.EditDraft(callCtx, arg1, arg2)
 	})
 }
 
@@ -2906,6 +2868,12 @@ func (s *timedExamAttemptWorkspaceStore) ReserveObjects(arg0 context.Context, ar
 	})
 }
 
+func (s *timedExamAttemptWorkspaceStore) FindBatchReplay(arg0 context.Context, arg1 store.ExamAttemptWorkspaceWriteAccess, arg2 *store.CommandIdempotency) (*store.ExamAttemptWorkspaceMutationTarget, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttemptWorkspace, methodFindBatchReplay), func(callCtx context.Context) (*store.ExamAttemptWorkspaceMutationTarget, error) {
+		return s.next.FindBatchReplay(callCtx, arg1, arg2)
+	})
+}
+
 func (s *timedExamAttemptWorkspaceStore) MarkObjectsReady(arg0 context.Context, arg1 *store.ExamAttemptWorkspaceObjectsReady) error {
 	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateExamAttemptWorkspace, methodMarkObjectsReady), func(callCtx context.Context) error {
 		return s.next.MarkObjectsReady(callCtx, arg1)
@@ -3302,14 +3270,26 @@ func (s *timedAuditExportStore) CompletePurge(arg0 context.Context, arg1 store.A
 	})
 }
 
+func (s *timedExamResourceStore) Committed(arg0 context.Context, arg1 *store.CommandIdempotency) (bool, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodCommitted), func(callCtx context.Context) (bool, error) {
+		return s.next.Committed(callCtx, arg1)
+	})
+}
+
+func (s *timedExamResourceStore) Replay(arg0 context.Context, arg1 store.ExamDraftContentChange, arg2 *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodReplay), func(callCtx context.Context) (*store.ExamResourceReceipt, error) {
+		return s.next.Replay(callCtx, arg1, arg2)
+	})
+}
+
 func (s *timedExamResourceStore) ReserveUpload(arg0 context.Context, arg1 *store.ExamResourceUploadReservation) (*store.FileUpload, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodReserveUpload), func(callCtx context.Context) (*store.FileUpload, error) {
 		return s.next.ReserveUpload(callCtx, arg1)
 	})
 }
 
-func (s *timedExamResourceStore) FinalizeUpload(arg0 context.Context, arg1 *store.ExamResourceUploadFinalization, arg2 *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodFinalizeUpload), func(callCtx context.Context) (*store.ExamResourceCommandResult, error) {
+func (s *timedExamResourceStore) FinalizeUpload(arg0 context.Context, arg1 *store.ExamResourceUploadFinalization, arg2 *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodFinalizeUpload), func(callCtx context.Context) (*store.ExamResourceReceipt, error) {
 		return s.next.FinalizeUpload(callCtx, arg1, arg2)
 	})
 }
@@ -3326,26 +3306,26 @@ func (s *timedExamResourceStore) Get(arg0 context.Context, arg1 model.ExamID, ar
 	})
 }
 
-func (s *timedExamResourceStore) UpdateMetadata(arg0 context.Context, arg1 *store.ExamResourceMetadataUpdate, arg2 *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodUpdateMetadata), func(callCtx context.Context) (*store.ExamResourceCommandResult, error) {
+func (s *timedExamResourceStore) UpdateMetadata(arg0 context.Context, arg1 *store.ExamResourceMetadataUpdate, arg2 *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodUpdateMetadata), func(callCtx context.Context) (*store.ExamResourceReceipt, error) {
 		return s.next.UpdateMetadata(callCtx, arg1, arg2)
 	})
 }
 
-func (s *timedExamResourceStore) RestoreContent(arg0 context.Context, arg1 *store.ExamResourceContentRestore, arg2 *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodRestoreContent), func(callCtx context.Context) (*store.ExamResourceCommandResult, error) {
+func (s *timedExamResourceStore) RestoreContent(arg0 context.Context, arg1 *store.ExamResourceContentRestore, arg2 *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodRestoreContent), func(callCtx context.Context) (*store.ExamResourceReceipt, error) {
 		return s.next.RestoreContent(callCtx, arg1, arg2)
 	})
 }
 
-func (s *timedExamResourceStore) Reorder(arg0 context.Context, arg1 *store.ExamResourceReorder, arg2 *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodReorder), func(callCtx context.Context) (*store.ExamResourceCommandResult, error) {
+func (s *timedExamResourceStore) Reorder(arg0 context.Context, arg1 *store.ExamResourceReorder, arg2 *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodReorder), func(callCtx context.Context) (*store.ExamResourceReceipt, error) {
 		return s.next.Reorder(callCtx, arg1, arg2)
 	})
 }
 
-func (s *timedExamResourceStore) Remove(arg0 context.Context, arg1 *store.ExamResourceRemoval, arg2 *store.CommandIdempotency) (*store.ExamResourceCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodRemove), func(callCtx context.Context) (*store.ExamResourceCommandResult, error) {
+func (s *timedExamResourceStore) Remove(arg0 context.Context, arg1 *store.ExamResourceRemoval, arg2 *store.CommandIdempotency) (*store.ExamResourceReceipt, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamResource, methodRemove), func(callCtx context.Context) (*store.ExamResourceReceipt, error) {
 		return s.next.Remove(callCtx, arg1, arg2)
 	})
 }
@@ -3371,6 +3351,18 @@ func (s *timedExamCorrectionStore) Apply(arg0 context.Context, arg1 *store.ExamC
 func (s *timedExamStarterWorkspaceStore) List(arg0 context.Context, arg1 model.ExamID) ([]store.ExamStarterWorkspaceItem, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamStarterWorkspace, methodList), func(callCtx context.Context) ([]store.ExamStarterWorkspaceItem, error) {
 		return s.next.List(callCtx, arg1)
+	})
+}
+
+func (s *timedExamStarterWorkspaceStore) Committed(arg0 context.Context, arg1 *store.CommandIdempotency) (bool, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamStarterWorkspace, methodCommitted), func(callCtx context.Context) (bool, error) {
+		return s.next.Committed(callCtx, arg1)
+	})
+}
+
+func (s *timedExamStarterWorkspaceStore) Replay(arg0 context.Context, arg1 store.ExamDraftContentChange, arg2 *store.CommandIdempotency) (*store.ExamStarterWorkspaceMutationResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamStarterWorkspace, methodReplay), func(callCtx context.Context) (*store.ExamStarterWorkspaceMutationResult, error) {
+		return s.next.Replay(callCtx, arg1, arg2)
 	})
 }
 
@@ -4748,8 +4740,8 @@ func (s *timedMFAStore) ProveRekey(arg0 context.Context, arg1 *store.MFARekeyPro
 	})
 }
 
-func (s *timedMFAStore) Disable(arg0 context.Context, arg1 *store.MFADisablement) (*store.MFADisableResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateMFA, methodDisable), func(callCtx context.Context) (*store.MFADisableResult, error) {
+func (s *timedMFAStore) Disable(arg0 context.Context, arg1 *store.MFADisablement) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateMFA, methodDisable), func(callCtx context.Context) error {
 		return s.next.Disable(callCtx, arg1)
 	})
 }
@@ -4829,6 +4821,12 @@ func (s *timedAcademicUnitMemberStore) CountPageByAcademicUnit(arg0 context.Cont
 func (s *timedAcademicUnitMemberStore) CountCurrentByAcademicUnits(arg0 context.Context, arg1 store.AcademicUnitMemberCountOptions) ([]store.AcademicUnitMemberCount, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAcademicUnitMember, methodCountCurrentByAcademicUnits), func(callCtx context.Context) ([]store.AcademicUnitMemberCount, error) {
 		return s.next.CountCurrentByAcademicUnits(callCtx, arg1)
+	})
+}
+
+func (s *timedAcademicUnitMemberStore) IsCurrentMember(ctx context.Context, userID model.UserID, unitID model.AcademicUnitID) (bool, error) {
+	return timeStoreCall1(ctx, s.layer, storeOperation(aggregateAcademicUnitMember, methodIsCurrentMember), func(callCtx context.Context) (bool, error) {
+		return s.next.IsCurrentMember(callCtx, userID, unitID)
 	})
 }
 
@@ -5282,9 +5280,9 @@ func (s *timedAccessPolicyStore) Replace(arg0 context.Context, arg1 *store.Acces
 	})
 }
 
-func (s *timedAccessPolicyStore) HasRoleHolderMFARequirement(arg0 context.Context, arg1 model.UserID, arg2 time.Time) (bool, error) {
+func (s *timedAccessPolicyStore) HasRoleHolderMFARequirement(arg0 context.Context, arg1 model.UserID) (bool, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAccessPolicy, methodHasRoleHolderMFARequirement), func(callCtx context.Context) (bool, error) {
-		return s.next.HasRoleHolderMFARequirement(callCtx, arg1, arg2)
+		return s.next.HasRoleHolderMFARequirement(callCtx, arg1)
 	})
 }
 

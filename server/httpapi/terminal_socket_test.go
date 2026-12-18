@@ -147,7 +147,7 @@ func (s *fakeTerminalSession) Check(context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ended {
-		return environment.ErrTerminalAccessEnded
+		return environment.ErrAccessEnded
 	}
 	return s.checkErr
 }

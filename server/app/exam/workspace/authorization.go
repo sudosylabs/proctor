@@ -9,7 +9,6 @@ package workspace
 
 import (
 	"context"
-	"time"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/manageraccess"
@@ -18,9 +17,8 @@ import (
 )
 
 type authorizationDecision struct {
-	action   model.Action
-	unitID   model.AcademicUnitID
-	override bool
+	action model.Action
+	unitID model.AcademicUnitID
 }
 
 func (s *Service) authorizeExam(
@@ -39,17 +37,12 @@ func (s *Service) authorizeExam(
 		return authorizationDecision{}, storeErrors.Translate(err)
 	}
 
-	ordinaryAction, overrideAction := model.ActionExamView, model.ActionExamViewOverride
+	managerAction := model.ActionExamView
 	if mutation {
-		ordinaryAction, overrideAction = model.ActionExamManage, model.ActionExamManageOverride
+		managerAction = model.ActionExamManage
 	}
 
-	var at time.Time
-	if examAccess.ActorIsManager {
-		at = model.TimeUTC(s.now())
-	}
-
-	action, err := manageraccess.SelectAction(ctx, s.academicUnitMembers, principal.UserID, examAccess, at, ordinaryAction, overrideAction)
+	action, err := manageraccess.SelectAction(ctx, s.academicUnitMembers, principal.UserID, examAccess, managerAction)
 	if err != nil {
 		return authorizationDecision{}, apperror.New("exam.starter_workspace.unavailable").Wrap(err)
 	}
@@ -59,5 +52,5 @@ func (s *Service) authorizeExam(
 		return authorizationDecision{}, err
 	}
 
-	return authorizationDecision{action: action, unitID: examAccess.Exam.AcademicUnitID, override: action == overrideAction}, nil
+	return authorizationDecision{action: action, unitID: examAccess.Exam.AcademicUnitID}, nil
 }

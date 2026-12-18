@@ -155,7 +155,6 @@ func (silentClusterLogger) ErrorContext(context.Context, string, error) {}
 
 type noopRealtimeInvalidator struct{}
 
-func (noopRealtimeInvalidator) InvalidateAccessCredentials(context.Context, []string)        {}
 func (noopRealtimeInvalidator) InvalidateSessionActivity(context.Context, []model.SessionID) {}
 
 var _ Sink = (*countingRealtimeSink)(nil)

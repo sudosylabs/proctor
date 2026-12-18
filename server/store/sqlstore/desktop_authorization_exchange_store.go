@@ -78,7 +78,7 @@ func exchangeDesktopAuthorizationCode(
 	tx *sqlxTxWrapper,
 	input *store.DesktopAuthorizationExchange,
 ) (*store.DesktopAuthorizationExchangeResult, error) {
-	if err := lockSystemAdministratorAuthenticationPaths(ctx, tx); err != nil {
+	if err := lockSystemAdministratorAuthenticationPathsShared(ctx, tx); err != nil {
 		return nil, err
 	}
 
@@ -124,11 +124,26 @@ func exchangeDesktopAuthorizationCode(
 		return nil, store.NewErrNotFound("browser_authentication_transaction", "")
 	}
 
+	// A desktop session cannot carry the MFA enrollment restriction, so a
+	// user the access policy requires to use two-step verification must
+	// have proved a second factor in the browser. The rule is read under the
+	// policy row lock and the user's row lock, at the session's own instant,
+	// for the reasons applyRoleHolderMFA gives.
+	if input.MFAEnforceable && transaction.AuthenticationStrength != model.AuthenticationMultiFactor {
+		var required bool
+		if required, err = roleHolderMFARequired(ctx, tx, transaction.UserID, now); err != nil {
+			return nil, err
+		}
+		if required {
+			return nil, store.ErrMFAEnrollmentRequired
+		}
+	}
+
 	candidate, credentials, err := prepareDesktopExchangeSession(input, transaction, registration, recovery.Generation, now)
 	if err != nil {
 		return nil, err
 	}
-	if err = insertDesktopExchangeSession(ctx, tx, input, candidate, credentials, now); err != nil {
+	if err = insertIssuedSession(ctx, tx, candidate, credentials, input.MaximumActive); err != nil {
 		return nil, err
 	}
 	if err = completeDesktopExchange(ctx, tx, input, transaction, now); err != nil {
@@ -198,7 +213,10 @@ func lockIssuedDesktopAuthorization(
 	return transaction, nil
 }
 
-// requireDesktopExchangeAuthentication rechecks the policy, authentication path, MFA recovery and proof behind the code and locks the active user.
+// requireDesktopExchangeAuthentication rechecks the policy, authentication
+// path, MFA recovery and proof behind the code, and last locks the active
+// user, whose row every role binding change locks first. The caller decides
+// the role holder MFA rule at the session's instant, read after this.
 func requireDesktopExchangeAuthentication(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -236,13 +254,6 @@ func requireDesktopExchangeAuthentication(
 	if recovery.ResetAt.Valid && transaction.CreatedAt.Before(recovery.ResetAt.Time) {
 		return nil, store.ErrAuthenticationGenerationChanged
 	}
-	// A desktop session cannot carry the MFA enrollment restriction, so a
-	// user the access policy requires to use two-step verification must
-	// have proved a second factor in the browser.
-	if input.MFARequiredByPolicy && transaction.AuthenticationStrength != model.AuthenticationMultiFactor {
-		return nil, store.ErrMFAEnrollmentRequired
-	}
-
 	if transaction.AuthenticationMethod == "password" {
 		if err := requireCurrentPasswordProof(
 			ctx,
@@ -385,66 +396,12 @@ func prepareDesktopExchangeSession(
 	credentials, err := prepareInitialSessionCredentials(&candidate, []*model.SessionCredential{
 		{Kind: model.SessionCredentialAccess, TokenHash: input.AccessTokenHash, ExpiresAt: now.Add(input.AccessLifetime)},
 		{Kind: model.SessionCredentialRefresh, TokenHash: input.RefreshTokenHash, ExpiresAt: now.Add(input.RefreshLifetime)},
-	}, now)
+	}, now, 0)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	return &candidate, credentials, nil
-}
-
-// insertDesktopExchangeSession enforces the per-user session limit, inserts the session and credentials and records the login.
-func insertDesktopExchangeSession(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	input *store.DesktopAuthorizationExchange,
-	candidate *model.Session,
-	credentials []*model.SessionCredential,
-	now time.Time,
-) error {
-	var active int
-	if err := tx.Get(ctx, &active, `SELECT COUNT(*)
-		FROM sessions
-		WHERE user_id = ?
-			AND archived_at IS NULL
-			AND revoked_at IS NULL
-			AND idle_expires_at > ?::timestamptz
-			AND expires_at > ?::timestamptz`, candidate.UserID.String(), now, now); err != nil {
-		return fmt.Errorf("count desktop sessions: %w", err)
-	}
-
-	if active >= input.MaximumActive {
-		return store.NewErrConflict("session", "sessions_maximum_per_user", nil)
-	}
-	if err := insertSession(ctx, tx, candidate); err != nil {
-		return err
-	}
-
-	for _, credential := range credentials {
-		if err := insertSessionCredential(ctx, tx, credential); err != nil {
-			return err
-		}
-	}
-
-	userUpdate, err := tx.Exec(ctx, `UPDATE users
-		SET updated_at = GREATEST(updated_at, ?),
-			last_login_at = GREATEST(last_login_at, created_at, ?),
-			last_activity_at = GREATEST(last_activity_at, created_at, ?)
-		WHERE id = ?
-			AND archived_at IS NULL
-			AND disabled_at IS NULL`, now, now, now, candidate.UserID.String())
-	if err != nil {
-		return fmt.Errorf("update desktop user login time: %w", err)
-	}
-
-	if affected, affectedErr := userUpdate.RowsAffected(); affectedErr != nil || affected != 1 {
-		if affectedErr != nil {
-			return fmt.Errorf("read desktop user login update: %w", affectedErr)
-		}
-		return store.NewErrNotFound("user", candidate.UserID.String())
-	}
-
-	return nil
 }
 
 func completeDesktopExchange(

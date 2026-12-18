@@ -20,10 +20,6 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// MailDeliveryRelevance reports whether a delivery should still be sent;
-// production passes mail.DeliveryIsRelevant.
-type MailDeliveryRelevance func(context.Context, *model.MailDelivery) (bool, error)
-
 // MailDeliveryChanges hears of each committed delivery state change, so
 // mail viewers can refetch. It must not block.
 type MailDeliveryChanges interface {
@@ -37,7 +33,6 @@ type mailDeliveryHandler struct {
 	sealer     *secretseal.Sealer
 	recorder   mail.DeliveryRecorder
 	health     *mail.Health
-	relevance  MailDeliveryRelevance
 	class      store.MailSendClass
 	now        func() time.Time
 }
@@ -99,8 +94,10 @@ func (h mailDeliveryHandler) deliver(ctx context.Context, execution job.Executio
 	}
 
 	// Rate waiting may span a concurrent operator or maintenance transition,
-	// so re-read and repeat the deadline and relevance checks right before
-	// Start.
+	// so re-read and repeat the deadline and sender checks right before
+	// Start. Whether a credential or retention notice is still wanted is
+	// fenced in MailStore.StartDelivery; every other notice is a fact that
+	// stays worth sending until its deadline.
 	delivery, err = h.deliveries.GetDelivery(ctx, deliveryID)
 	if err != nil {
 		return mailDeliveryDependencyOutcome(err)
@@ -155,13 +152,6 @@ func (h mailDeliveryHandler) fence(ctx context.Context, delivery *model.MailDeli
 	if !h.sender.Enabled() {
 		return now, h.suppress(ctx, delivery, model.MailDeliveryDisabledCode, now), true
 	}
-	relevant, relevanceErr := h.isRelevant(ctx, delivery)
-	if relevanceErr != nil {
-		return now, job.RetryableFailure("mail.delivery.unavailable", relevanceErr), true
-	}
-	if !relevant {
-		return now, h.suppress(ctx, delivery, model.MailDeliveryObsoleteCode, now), true
-	}
 	return now, job.Outcome{}, false
 }
 
@@ -169,18 +159,23 @@ func (h mailDeliveryHandler) send(ctx context.Context, execution job.Execution, 
 	h.recordAttempt(ctx, sending)
 	message, err := mail.OpenDelivery(h.sealer, sending)
 	if err != nil {
+		code := model.MailPayloadUnavailableCode
 		if errors.Is(err, mail.ErrInvalidMessage) {
-			return h.fail(ctx, sending, model.MailMessageInvalidCode, err)
+			code = model.MailMessageInvalidCode
 		}
-		return h.fail(ctx, sending, model.MailPayloadUnavailableCode, err)
+		settle, cancel := afterSend(ctx)
+		defer cancel()
+		return h.fail(settle, sending, code, err)
 	}
 
 	classification, err := h.sender.Send(ctx, message)
+	settle, cancel := afterSend(ctx)
+	defer cancel()
 	if err != nil {
-		return h.transportFailed(ctx, execution, sending, classification, err)
+		return h.transportFailed(settle, execution, sending, classification, err)
 	}
 
-	accepted, err := h.recordAcceptance(ctx, sending)
+	accepted, err := h.recordAcceptance(settle, sending)
 	if err != nil {
 		return mailDeliveryDependencyOutcome(err)
 	}
@@ -192,9 +187,16 @@ func (h mailDeliveryHandler) send(ctx context.Context, execution job.Execution, 
 	return mailDeliverySucceeded(accepted)
 }
 
+// afterSend is the context for writing what became of a delivery that is
+// Sending. It is not canceled with the run when the node is stopping. A delivery
+// left Sending is failed as uncertain by the next attempt, since only it
+// knows nothing of whether the relay took the message; a failure that
+// certainly reached no relay must be recorded as such.
+func afterSend(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+}
+
 func (h mailDeliveryHandler) recordAcceptance(ctx context.Context, sending *model.MailDelivery) (*model.MailDelivery, error) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-	defer cancel()
 	completion := &store.MailDeliveryCompletion{DeliveryID: sending.ID, ExpectedRevision: sending.Revision,
 		Kind: store.MailDeliveryCompletionAccepted, At: model.TimeUTC(h.now())}
 	var lastErr error
@@ -255,13 +257,6 @@ func (h mailDeliveryHandler) transportFailed(
 
 	h.record(ctx, sending, model.MailDeliveryQueued, code, completedAt)
 	return job.RetryableFailure(code, err)
-}
-
-func (h mailDeliveryHandler) isRelevant(ctx context.Context, delivery *model.MailDelivery) (bool, error) {
-	if h.relevance == nil {
-		return false, errors.New("mail delivery relevance policy is unavailable")
-	}
-	return h.relevance(ctx, delivery)
 }
 
 func (h mailDeliveryHandler) waitForPermit(ctx context.Context) error {
@@ -476,7 +471,6 @@ type MailDeliveryDependencies struct {
 	Sealer     *secretseal.Sealer
 	Recorder   mail.DeliveryRecorder
 	Health     *mail.Health
-	Relevance  MailDeliveryRelevance
 	Now        func() time.Time
 }
 
@@ -488,7 +482,6 @@ func (d MailDeliveryDependencies) handler() mailDeliveryHandler {
 		sealer:     d.Sealer,
 		recorder:   d.Recorder,
 		health:     d.Health,
-		relevance:  d.Relevance,
 		now:        d.Now,
 	}
 }

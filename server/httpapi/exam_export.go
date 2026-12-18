@@ -119,16 +119,6 @@ type createExamExportRequest struct {
 	Categories []model.RetentionCategory `json:"categories"`
 }
 
-func (b *createExamExportRequest) UnmarshalJSON(data []byte) error {
-	type wire createExamExportRequest
-	var value wire
-	if err := decodeUTF8JSONObject(data, &value); err != nil {
-		return err
-	}
-	*b = createExamExportRequest(value)
-	return nil
-}
-
 type examExportResponse struct {
 	ID                   string                    `json:"id"`
 	ExamID               string                    `json:"exam_id"`

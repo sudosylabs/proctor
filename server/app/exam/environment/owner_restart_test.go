@@ -9,7 +9,6 @@ package environment
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -42,7 +41,7 @@ func (m *restartRevokeProbe) Revoke(context.Context) error {
 func TestOwnerDoesNotRevokeMachineWhenRestartLosesLease(t *testing.T) {
 	t.Parallel()
 	machine := &restartRevokeProbe{}
-	row := &model.AttemptEnvironment{GrantID: "original-grant", Incarnation: 1}
+	row := &model.AttemptEnvironment{AttemptEnvironmentProgress: model.AttemptEnvironmentProgress{GrantID: "original-grant", Incarnation: 1}}
 	owner := &owner{deps: OwnerDependencies{Environments: blockedOwnerRestartStore{}}, machine: machine, row: row}
 
 	err := owner.restart(t.Context(), restartError{reason: "lost"})
@@ -102,7 +101,8 @@ func (*ownerGrantProbe) DeleteSeed(context.Context, HostReport, string) error { 
 
 type ownerRowProbe struct {
 	store.AttemptEnvironmentStore
-	row model.AttemptEnvironment
+	row      model.AttemptEnvironment
+	retiring *store.RetiredExecutionGrant
 }
 
 func (s *ownerRowProbe) Get(context.Context, model.ExamAttemptID) (*model.AttemptEnvironment, error) {
@@ -110,31 +110,44 @@ func (s *ownerRowProbe) Get(context.Context, model.ExamAttemptID) (*model.Attemp
 }
 
 func (s *ownerRowProbe) SaveOwner(_ context.Context, in *store.AttemptEnvironmentOwnerSave) (*model.AttemptEnvironment, error) {
-	s.row = in.Environment
+	s.row.AttemptEnvironmentProgress = in.Progress
+	s.retiring = in.Retiring
 	return &s.row, nil
 }
 
-func TestOwnerKeepsEndedGrantUntilHostConfirmsRevocation(t *testing.T) {
+// A host that does not confirm the revoke, perhaps gone for good, does not
+// hold the owner of an ended environment: the environment ends and the grant
+// stays durably queued for revocation in its place.
+func TestOwnerEndsAnEnvironmentWhoseHostDoesNotConfirmTheRevoke(t *testing.T) {
 	t.Parallel()
-	now := time.Now()
-	hostErr := errors.New("temporary host failure")
-	hosts := &ownerGrantProbe{revokeErr: hostErr}
-	persistence := &ownerRowProbe{row: model.AttemptEnvironment{
-		GrantID: "existing-grant", Host: "host", Epoch: "epoch", Desired: model.AttemptEnvironmentDesiredEnded,
-	}}
-	row := persistence.row
-	owner := &owner{row: &row, deps: OwnerDependencies{Environments: persistence, Hosts: hosts, Now: func() time.Time { return now },
-		Timing: OwnerTiming{HostLossLimit: time.Second}}, unreachableSince: now.Add(-time.Hour)}
+	attemptID := model.NewExamAttemptID()
+	ended := func() (*owner, *ownerRowProbe, *ownerGrantProbe) {
+		hosts := &ownerGrantProbe{}
+		persistence := &ownerRowProbe{row: model.AttemptEnvironment{
+			AttemptID: attemptID, Desired: model.AttemptEnvironmentDesiredEnded,
+			AttemptEnvironmentProgress: model.AttemptEnvironmentProgress{Incarnation: 3, GrantID: "existing-grant", Host: "host", HostRevision: 7, Epoch: "epoch"},
+		}}
+		row := persistence.row
+		return &owner{attemptID: attemptID, row: &row, deps: OwnerDependencies{Environments: persistence, Hosts: hosts,
+			Now: time.Now, Report: func(model.ExamAttemptID, error) {}}}, persistence, hosts
+	}
 
-	require.ErrorIs(t, owner.teardown(t.Context()), hostErr)
-	require.Equal(t, "existing-grant", persistence.row.GrantID)
-	require.Equal(t, "existing-grant", owner.row.GrantID)
-
-	hosts.revokeErr = nil
+	owner, persistence, hosts := ended()
+	hosts.revokeErr = ErrHostUnavailable
 	require.ErrorIs(t, owner.teardown(t.Context()), errDone)
-	require.Equal(t, GrantRef{Host: "host", GrantID: "existing-grant"}, hosts.revoked)
-	require.Empty(t, persistence.row.GrantID)
+	require.Equal(t, GrantRef{Host: "host", Revision: 7, GrantID: "existing-grant"}, hosts.revoked)
 	require.Equal(t, model.AttemptEnvironmentEnded, persistence.row.State)
+	require.Empty(t, persistence.row.GrantID)
+	require.Equal(t, &store.RetiredExecutionGrant{AttemptID: attemptID, Incarnation: 3, Host: "host", HostRevision: 7,
+		GrantID: "existing-grant"}, persistence.retiring, "the grant stays queued until the host confirms")
+
+	for _, confirmed := range []error{nil, ErrMachineRevoked} {
+		owner, persistence, hosts = ended()
+		hosts.revokeErr = confirmed
+		require.ErrorIs(t, owner.teardown(t.Context()), errDone)
+		require.Equal(t, model.AttemptEnvironmentEnded, persistence.row.State)
+		require.Nil(t, persistence.retiring, "a confirmed revoke leaves nothing queued")
+	}
 }
 
 func (m *restartRevokeProbe) Epoch() string { return "newer-epoch" }
@@ -142,8 +155,8 @@ func (m *restartRevokeProbe) Epoch() string { return "newer-epoch" }
 func TestStaleTerminalAttachCannotRevokeANewerMachine(t *testing.T) {
 	t.Parallel()
 	machine := &restartRevokeProbe{}
-	row := model.AttemptEnvironment{Desired: model.AttemptEnvironmentDesiredRunning, State: model.AttemptEnvironmentRunning,
-		GrantID: "same-grant", Epoch: "older-epoch"}
+	row := model.AttemptEnvironment{Desired: model.AttemptEnvironmentDesiredRunning, AttemptEnvironmentProgress: model.AttemptEnvironmentProgress{
+		State: model.AttemptEnvironmentRunning, GrantID: "same-grant", Epoch: "older-epoch"}}
 	access := &Access{environments: &ownerRowProbe{row: row}, hosts: &ownerGrantProbe{machine: machine}}
 
 	_, err := access.reach(t.Context(), model.NewExamAttemptID())
@@ -162,8 +175,8 @@ func (resizeFenceProbe) Resize(_ context.Context, fence Fence, _ model.AttemptEn
 
 func TestTerminalResizeCanRefreshFenceDuringAccessCheck(t *testing.T) {
 	t.Parallel()
-	attached := model.AttemptEnvironment{Desired: model.AttemptEnvironmentDesiredRunning, State: model.AttemptEnvironmentRunning,
-		GrantID: "same-grant", Epoch: "same-epoch", ControlFence: 1}
+	attached := model.AttemptEnvironment{Desired: model.AttemptEnvironmentDesiredRunning, AttemptEnvironmentProgress: model.AttemptEnvironmentProgress{
+		State: model.AttemptEnvironmentRunning, GrantID: "same-grant", Epoch: "same-epoch", ControlFence: 1}}
 	fresh := attached
 	fresh.ControlFence = 2
 	access := &Access{environments: &ownerRowProbe{row: fresh}, candidates: resizeCandidateProbe{}}
@@ -202,14 +215,15 @@ func (s *placementConflictStore) SaveOwner(ctx context.Context, in *store.Attemp
 	return s.ownerRowProbe.SaveOwner(ctx, in)
 }
 
-func TestOwnerPlacementKeepsHostRevisionAcrossConcurrentFact(t *testing.T) {
+func TestOwnerPlacementSurvivesAFactThatMovedTheRow(t *testing.T) {
 	t.Parallel()
 	fresh := model.AttemptEnvironment{Revision: 2, Desired: model.AttemptEnvironmentDesiredFrozen}
 	persistence := &placementConflictStore{ownerRowProbe{row: fresh}}
-	placement := model.AttemptEnvironment{Revision: 1, Host: "lab", HostRevision: 17, GrantID: "original", Epoch: "epoch"}
+	placement := model.AttemptEnvironment{Revision: 1, AttemptEnvironmentProgress: model.AttemptEnvironmentProgress{
+		Host: "lab", HostRevision: 17, GrantID: "original", Epoch: "epoch", Seed: "seed"}}
 	o := &owner{deps: OwnerDependencies{Environments: persistence}, row: &placement}
 	require.NoError(t, o.save(t.Context()))
-	require.Equal(t, grantOf(&placement), grantOf(&persistence.row))
+	require.True(t, placement.Equal(persistence.row.AttemptEnvironmentProgress), "saved %#v", persistence.row)
 	require.Equal(t, fresh.Desired, persistence.row.Desired)
 }
 

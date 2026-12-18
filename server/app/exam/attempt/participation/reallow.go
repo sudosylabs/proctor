@@ -59,7 +59,7 @@ func (s *Service) ReallowExamAttempt(
 
 	input := store.ExamAttemptReallow{
 		ExamID: command.ExamID, SittingID: command.SittingID, AttemptID: command.AttemptID,
-		SuspensionID: command.SuspensionID, ActorUserID: principal.UserID,
+		SuspensionID:     command.SuspensionID,
 		ExpectedRevision: command.ExpectedAttemptRevision, PrivateReason: command.PrivateReason,
 	}
 	if !input.ExamID.IsValid() || !input.SittingID.IsValid() || !input.AttemptID.IsValid() ||
@@ -74,8 +74,7 @@ func (s *Service) ReallowExamAttempt(
 
 	// Authorize the exact sitting before reading the attempt so existence is
 	// not probeable.
-	management, err := s.sittingAccess.AuthorizeSittingManage(ctx, inv, command.SittingID)
-	override := management.Override
+	authority, err := s.sittingAccess.AuthorizeSittingManage(ctx, inv, command.SittingID)
 	if err != nil {
 		return ReallowResult{}, err
 	}
@@ -85,14 +84,9 @@ func (s *Service) ReallowExamAttempt(
 		return ReallowResult{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 
-	action := model.ActionExamSittingManage
-	if override {
-		action = model.ActionExamSittingManageOverride
-	}
-
 	auditID, err := s.auditor.Begin(ctx, access.Mutation{
 		Invocation: inv,
-		Action:     action,
+		Action:     authority.Action,
 		Resource:   model.Resource{Type: model.ResourceExamSitting, ID: command.SittingID.String()},
 		ScopeType:  model.RoleScopeClass,
 		ScopeID:    snapshot.Sitting.ClassID.String(),
@@ -129,7 +123,7 @@ func (s *Service) ReallowExamAttempt(
 		return ReallowResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, apperror.New("exam.attempt.not_found"))
 	}
 
-	input.ManagerOverride = override
+	input.Authority = authority
 	input.AuditEventID, input.AuditAt = auditID, model.TimeUTC(s.now())
 	stored, err := s.supervision.ReallowAttempt(ctx, &input, commandIdempotency)
 	if err != nil {

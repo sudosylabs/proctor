@@ -17,10 +17,6 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// ErrTerminalAccessEnded reports that a session's access no longer holds:
-// the attempt is sealed, the participation ended, or the machine ended.
-var ErrTerminalAccessEnded = errors.New("terminal access ended")
-
 // TerminalAttachment is one candidate session on a terminal. Write and
 // Resize act as the terminal's author; TerminalCode names their refusals.
 type TerminalAttachment interface {
@@ -36,7 +32,7 @@ type TerminalAttachment interface {
 	Write(ctx context.Context, offset uint64, data []byte) (uint64, error)
 	Resize(ctx context.Context, window Window) error
 	// Check reruns the candidate's access check and the environment's,
-	// and reports ErrTerminalAccessEnded once either no longer holds, so a
+	// and reports ErrAccessEnded once either no longer holds, so a
 	// socket kept open ends. Other errors mean access could not be verified.
 	Check(ctx context.Context) error
 	// Close stores the input the session recorded and not yet stored.
@@ -154,7 +150,7 @@ func (t *Terminals) ViewTerminal(
 	return screen, terminalFailure(err)
 }
 
-// Check reports ErrTerminalAccessEnded for revoked access and returns other
+// Check reports ErrAccessEnded for revoked access and returns other
 // errors when the session's access cannot be verified.
 func (s *terminalSession) Check(ctx context.Context) error {
 	at := s.terminals.deps.Now()
@@ -169,15 +165,11 @@ func (s *terminalSession) Check(ctx context.Context) error {
 
 func (s *terminalSession) check(ctx context.Context) error {
 	if err := s.ended(ctx); errors.Is(err, ErrTerminalEnded) {
-		return ErrTerminalAccessEnded
+		return ErrAccessEnded
 	} else if err != nil {
 		return err
 	}
-	_, err := s.terminals.verify(ctx, s.inv, s.access)
-	if err != nil && !apperror.Is(err, "exam.attempt.unavailable") {
-		return ErrTerminalAccessEnded
-	}
-	return err
+	return s.terminals.deps.Access.recheck(ctx, s.inv, s.access)
 }
 
 // terminalFailure presents a terminal refusal with its public code.

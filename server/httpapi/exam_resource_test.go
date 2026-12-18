@@ -85,10 +85,11 @@ func TestExamResourceHTTPRejectsDuplicateOrMissingMultipartMetadata(t *testing.T
 	for _, test := range []struct {
 		name     string
 		metadata string
+		field    string
 	}{
 		{name: "duplicate expected revision", metadata: `{"expected_revision":1,"expected_revision":2,"display_name":"Reference","media_type":"text/plain","size":5,"sha256":"` + checksum + `"}`},
 		{name: "duplicate checksum", metadata: `{"expected_revision":1,"display_name":"Reference","media_type":"text/plain","size":5,"sha256":"` + checksum + `","sha256":"` + checksum + `"}`},
-		{name: "missing size", metadata: `{"expected_revision":1,"display_name":"Reference","media_type":"text/plain","sha256":"` + checksum + `"}`},
+		{name: "missing size", metadata: `{"expected_revision":1,"display_name":"Reference","media_type":"text/plain","sha256":"` + checksum + `"}`, field: "metadata.size"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f, api := newExamResourceAPI(t)
@@ -100,6 +101,9 @@ func TestExamResourceHTTPRejectsDuplicateOrMissingMultipartMetadata(t *testing.T
 			response := httptest.NewRecorder()
 			api.ServeHTTP(response, request)
 			require.Equal(t, http.StatusBadRequest, response.Code, "status=%d body=%s", response.Code, response.Body.String())
+			if test.field != "" {
+				require.Contains(t, response.Body.String(), `"`+test.field+`"`, "the problem names the member")
+			}
 			require.Empty(t, f.resourceStore.reservations, "a rejected upload reached the Exam Resource Store")
 			require.Empty(t, f.resourceFiles.stored, "a rejected upload reached the file store")
 		})
@@ -135,11 +139,12 @@ func TestExamResourceHTTPMetadataPatchIsPresenceAware(t *testing.T) {
 	api.ServeHTTP(response, request)
 	require.Equal(t, http.StatusOK, response.Code, "status=%d body=%s", response.Code, response.Body.String())
 	require.Len(t, f.resourceStore.metadataUpdates, 1, "the edit never reached the Exam Resource Store")
-	// The explicit empty description replaces the seeded "Old notes"; the
-	// omitted display name keeps the value the Resource already had.
+	// An empty description clears the seeded "Old notes". The name was left out,
+	// so the Store is not told to change it.
 	update := f.resourceStore.metadataUpdates[0]
-	require.Equal(t, f.resource.Resource.DisplayName, update.DisplayName)
-	require.Empty(t, update.DescriptionMarkdown)
+	require.Nil(t, update.DisplayName)
+	require.NotNil(t, update.DescriptionMarkdown)
+	require.Empty(t, *update.DescriptionMarkdown)
 
 	omitted := httptest.NewRequestWithContext(t.Context(), http.MethodPatch, path, strings.NewReader(`{"expected_revision":1}`))
 	omitted.Header = request.Header.Clone()
@@ -149,7 +154,7 @@ func TestExamResourceHTTPMetadataPatchIsPresenceAware(t *testing.T) {
 	require.Len(t, f.resourceStore.metadataUpdates, 1, "an edit naming nothing reached the Exam Resource Store")
 }
 
-func TestExamResourceHTTPRemoveReturnsNoContent(t *testing.T) {
+func TestExamResourceHTTPRemoveReturnsItsReceipt(t *testing.T) {
 	t.Parallel()
 	f, api := newExamResourceAPI(t)
 	path := "/api/v1/exams/" + f.examID.String() + "/draft/resources/" + f.resource.Resource.ID.String()
@@ -159,8 +164,9 @@ func TestExamResourceHTTPRemoveReturnsNoContent(t *testing.T) {
 	request.Header.Set("Idempotency-Key", "resource-remove")
 	response := httptest.NewRecorder()
 	api.ServeHTTP(response, request)
-	require.Equal(t, http.StatusNoContent, response.Code, "status=%d body=%q", response.Code, response.Body.String())
-	require.Equal(t, 0, response.Body.Len(), "status=%d body=%q", response.Code, response.Body.String())
+	require.Equal(t, http.StatusOK, response.Code, "status=%d body=%q", response.Code, response.Body.String())
+	require.JSONEq(t, `{"exam_id":"`+f.examID.String()+`","resource_id":"`+f.resource.Resource.ID.String()+`","revision":2,"changed":true}`,
+		response.Body.String(), "a removal says which draft revision the next change expects")
 	require.Len(t, f.resourceStore.removals, 1, "the removal never reached the Exam Resource Store")
 	require.Equal(t, f.resource.Resource.ID, f.resourceStore.removals[0].ResourceID)
 	require.Empty(t, f.resourceStore.records, "the Resource is gone from the Draft")

@@ -144,23 +144,6 @@ func (a *ExamAttempt) Reallow(at time.Time) error {
 	return nil
 }
 
-// Activate admits a ready attempt; call it only after the candidate, sitting,
-// session, registered key, compatibility and posture checks pass.
-func (a *ExamAttempt) Activate(at time.Time) error {
-	if a == nil || a.State != ExamAttemptReady {
-		return invalidModelError("ExamAttempt.Activate", "exam_attempt", "", "Exam Attempt cannot activate", "")
-	}
-	candidate := *a
-	candidate.State = ExamAttemptActive
-	candidate.UpdatedAt = TimeUTC(at)
-	candidate.Revision++
-	if err := candidate.Validate(); err != nil {
-		return err
-	}
-	*a = candidate
-	return nil
-}
-
 type AttemptParticipationState string
 
 const (

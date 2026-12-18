@@ -74,17 +74,12 @@ func (s *ExamAccessSnapshot) ConsistentAndValidWith(examID model.ExamID) bool {
 		s.Exam.ID != examID)
 }
 
-type ExamAuthoringCommandResult struct {
+// ExamCreationResult is the exam a creation or a copy made. A replay describes
+// the exam as it is now: it may have changed since, and the caller may no longer
+// manage it.
+type ExamCreationResult struct {
 	Value    *ExamAuthoringSnapshot
 	Replayed bool
-}
-
-// ConsistentWithDraft reports whether the result carries the updated draft. It
-// does not require Exam, which a draft update does not read.
-func (r *ExamAuthoringCommandResult) ConsistentWithDraft() bool {
-	return !(r == nil ||
-		r.Value == nil ||
-		r.Value.Draft == nil)
 }
 
 type ExamArchiveFilter string
@@ -195,13 +190,10 @@ type ExamManagerListOptions struct {
 // TransferOwner.
 type ExamManagerMutation struct {
 	ExamID           model.ExamID
-	ActorUserID      model.UserID
+	Authority        ExamAuthority
 	TargetUserID     model.UserID
-	ManagerOverride  bool
 	ExpectedRevision int64
-	ChangedAt        time.Time
 	AuditEventID     model.AuditEventID
-	AuditAt          time.Time
 	Notices          []ExamManagerMail
 }
 
@@ -219,15 +211,12 @@ type ExamManagerCommandResult struct {
 	Replayed bool
 }
 
-// ExamArchive archives or unarchives an exam at At.
+// ExamArchive archives or unarchives an exam that is still at ExpectedRevision.
 type ExamArchive struct {
 	ExamID           model.ExamID
-	ActorUserID      model.UserID
-	ManagerOverride  bool
+	Authority        ExamAuthority
 	ExpectedRevision int64
-	At               time.Time
 	AuditEventID     model.AuditEventID
-	AuditAt          time.Time
 }
 
 type ExamArchiveCommandResult struct {
@@ -241,131 +230,54 @@ type ExamAuthoringCreation struct {
 	Exam         *model.Exam
 	Draft        *model.ExamDraft
 	Manager      *model.ExamManager
+	Authority    ExamCreationAuthority
 	AuditEventID model.AuditEventID
-	AuditAt      time.Time
 }
 
-// ExamDraftTextUpdate changes only the draft's text fields.
-type ExamDraftTextUpdate struct {
-	ExamID               model.ExamID
-	ActorUserID          model.UserID
-	ManagerOverride      bool
-	ExpectedRevision     int64
-	Title                *string
-	InstructionsMarkdown *string
-	UpdatedAt            time.Time
-	AuditEventID         model.AuditEventID
-	AuditAt              time.Time
-}
-
-// ExamDraftFocusLossUpdate replaces only the focus loss rule. The store
-// rebuilds and validates the whole policy so a caller cannot supply or weaken
-// the connection loss rule.
-type ExamDraftFocusLossUpdate struct {
+// ExamDraftEdit is one change to the draft of an active exam, made only if the
+// draft is still at ExpectedRevision. AuditEventID is a begun attempt of this
+// submission's own, also when the command is a replay.
+type ExamDraftEdit struct {
 	ExamID           model.ExamID
-	ActorUserID      model.UserID
-	ManagerOverride  bool
+	Authority        ExamAuthority
 	ExpectedRevision int64
-	FocusLoss        model.FocusLossPolicy
-	UpdatedAt        time.Time
+	Change           model.ExamDraftChange
 	AuditEventID     model.AuditEventID
-	AuditAt          time.Time
 }
 
-// ExamDraftHelpUpdate replaces only the help policy.
-type ExamDraftHelpUpdate struct {
-	ExamID           model.ExamID
-	ActorUserID      model.UserID
-	ManagerOverride  bool
-	ExpectedRevision int64
-	Help             model.HelpPolicy
-	UpdatedAt        time.Time
-	AuditEventID     model.AuditEventID
-	AuditAt          time.Time
-}
-
-// ExamDraftExecutionUpdate replaces only the execution policy. An enabled
-// policy must name an unretired profile that allows its terminals, or the
-// update conflicts with environment_profile_unusable.
-type ExamDraftExecutionUpdate struct {
-	ExamID           model.ExamID
-	ActorUserID      model.UserID
-	ManagerOverride  bool
-	ExpectedRevision int64
-	Execution        model.ExecutionPolicy
-	UpdatedAt        time.Time
-	AuditEventID     model.AuditEventID
-	AuditAt          time.Time
-}
-
-// ExamDraftAssistantUpdate replaces only the assistant policy. An enabled
-// policy must name an unretired profile that allows its terminals, or the
-// update conflicts with assistant_profile_unusable.
-type ExamDraftAssistantUpdate struct {
-	ExamID           model.ExamID
-	ActorUserID      model.UserID
-	ManagerOverride  bool
-	ExpectedRevision int64
-	Assistant        model.AssistantPolicy
-	UpdatedAt        time.Time
-	AuditEventID     model.AuditEventID
-	AuditAt          time.Time
-}
-
-// ExamDraftNativePolicyUpdate replaces the native rules, keeping the focus
-// and connection loss rules.
-type ExamDraftNativePolicyUpdate struct {
-	ExamID           model.ExamID
-	ActorUserID      model.UserID
-	ManagerOverride  bool
-	ExpectedRevision int64
-	NativePolicy     model.NativeSecurityPolicy
-	UpdatedAt        time.Time
-	AuditEventID     model.AuditEventID
-	AuditAt          time.Time
-}
-
-// ExamDraftBrowserPolicyUpdate replaces the whole browser policy; rules are
-// never changed one by one.
-type ExamDraftBrowserPolicyUpdate struct {
-	// InstitutionOrigin comes from installation configuration, never from the
-	// request.
-	InstitutionOrigin string
-	ExamID            model.ExamID
-	ActorUserID       model.UserID
-	ManagerOverride   bool
-	ExpectedRevision  int64
-	Policy            model.BrowserPolicy
-	UpdatedAt         time.Time
-	AuditEventID      model.AuditEventID
-	AuditAt           time.Time
+// ExamDraftEditReceipt is where an accepted edit left the draft. Changed is
+// false when the draft already said what was submitted: Revision and UpdatedAt
+// are then those of the edit before it. Replayed marks the receipt of an
+// earlier submission of the same command, whose draft may have moved on since.
+type ExamDraftEditReceipt struct {
+	Revision  int64
+	UpdatedAt time.Time
+	Changed   bool
+	Replayed  bool
 }
 
 // ExamAuthoringStore persists exams and their drafts. Create commits the exam,
-// its draft, the creator as manager and the audit together. Draft updates
-// recheck the manager relationship unless overridden, reject archived, stale
-// or no-op drafts, and commit only their own fields with the revision and
-// audit. Replays return the committed result without repeating the change.
+// its draft, the creator as manager and the audit together.
 type ExamAuthoringStore interface {
-	Create(context.Context, *ExamAuthoringCreation, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
+	Create(context.Context, *ExamAuthoringCreation, *CommandIdempotency) (*ExamCreationResult, error)
 	// ReserveCopy commits an invisible copy reservation; CommitCopy makes it
 	// visible with its Resources and Starter Workspace in one transaction. A
 	// replay of CommitCopy returns the copy first committed, and the replay's
 	// own reservation lapses.
 	ReserveCopy(context.Context, *ExamCopyReservation) error
-	// FindCopy returns the retained outcome. It returns ErrNotFound before
-	// a copy has committed for the command.
-	FindCopy(context.Context, *CommandIdempotency) (*ExamAuthoringSnapshot, error)
-	// ReplayCopy acknowledges the retained outcome and commits both audit receipts.
+	// FindCopy returns which exam the command made. It returns ErrNotFound
+	// before a copy has committed for the command.
+	FindCopy(context.Context, *CommandIdempotency) (model.ExamID, error)
+	// ReplayCopy returns the copy the command made, and completes both audits.
 	ReplayCopy(context.Context, *CommandIdempotency, ExamCopyReplay) (*ExamAuthoringSnapshot, error)
-	CommitCopy(context.Context, *ExamCopyCommit, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
-	UpdateDraftText(context.Context, *ExamDraftTextUpdate, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
-	UpdateDraftFocusLoss(context.Context, *ExamDraftFocusLossUpdate, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
-	UpdateDraftHelp(context.Context, *ExamDraftHelpUpdate, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
-	UpdateDraftExecution(context.Context, *ExamDraftExecutionUpdate, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
-	UpdateDraftAssistant(context.Context, *ExamDraftAssistantUpdate, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
-	UpdateDraftNativePolicy(context.Context, *ExamDraftNativePolicyUpdate, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
-	UpdateDraftBrowserPolicy(context.Context, *ExamDraftBrowserPolicyUpdate, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
+	CommitCopy(context.Context, *ExamCopyCommit, *CommandIdempotency) (*ExamCreationResult, error)
+	// EditDraft commits one change to a draft with its audit and its receipt.
+	// It first resolves a replay. Otherwise it locks the exam, rechecks the
+	// caller's authority, and refuses an archived exam, a stale revision, and a
+	// policy that is invalid or names an unusable profile, in that order. A
+	// valid change that alters nothing succeeds and leaves the draft, its
+	// revision included, as it was.
+	EditDraft(context.Context, *ExamDraftEdit, *CommandIdempotency) (*ExamDraftEditReceipt, error)
 	// List orders by (UpdatedAt, ExamID) descending. Unit, archive state, role
 	// scope, membership and manager checks, manager counts and draft titles all
 	// belong in the one bounded query, so no unrestricted set is ever read.
@@ -378,18 +290,18 @@ type ExamAuthoringStore interface {
 	// grouped query per count.
 	CountExamActions(context.Context, ExamActionCountOptions) (map[model.ExamID]ExamActionCounts, error)
 	// Archive resolves a replay first. Otherwise it locks the exam, rechecks
-	// the manager relationship unless overridden, rejects archived or stale
-	// state, and records the archive time without deleting rows. Of concurrent
-	// new commands one commits and the rest get a conflict.
+	// the caller's authority, rejects archived or stale state, and records the
+	// archive time without deleting rows. Of concurrent new commands one
+	// commits and the rest get a conflict.
 	Archive(context.Context, *ExamArchive, *CommandIdempotency) (*ExamArchiveCommandResult, error)
 	// Unarchive is Archive's reverse: it rejects an exam that is not
 	// archived, then clears the archive time.
 	Unarchive(context.Context, *ExamArchive, *CommandIdempotency) (*ExamArchiveCommandResult, error)
 	// ListManagers orders by (GrantedAt, UserID) descending.
 	ListManagers(context.Context, ExamManagerListOptions) ([]ExamManagerSummary, error)
-	// AddManager, RemoveManager and TransferOwner lock the exam and recheck its
-	// state, revision, the actor's relationship unless overridden, and the
-	// target's eligibility. A deferred constraint also keeps the owner a
+	// AddManager, RemoveManager and TransferOwner lock the exam and recheck the
+	// actor's authority, the exam's state and revision, and the target's
+	// eligibility. A deferred constraint also keeps the owner a
 	// manager.
 	AddManager(context.Context, *ExamManagerMutation, *CommandIdempotency) (*ExamManagerCommandResult, error)
 	RemoveManager(context.Context, *ExamManagerMutation, *CommandIdempotency) (*ExamManagerCommandResult, error)
@@ -411,60 +323,6 @@ func (in ExamAuthoringCreation) Validate() error {
 		return NewErrInvalidInput("exam", "manager", nil).Wrap(err)
 	}
 
-	return nil
-}
-
-// Validate checks the proposed focus loss policy.
-func (in ExamDraftFocusLossUpdate) Validate() error {
-	policy := model.DefaultExamPolicySet()
-	policy.FocusLoss = in.FocusLoss
-	if err := policy.Validate(); err != nil {
-		return NewErrInvalidInput("exam_draft", "focus_loss", nil).Wrap(err)
-	}
-
-	return nil
-}
-
-// Validate checks the proposed native policy policy.
-func (in ExamDraftNativePolicyUpdate) Validate() error {
-	policy := model.DefaultExamPolicySet()
-	policy.Native = in.NativePolicy
-	if err := policy.Validate(); err != nil {
-		return NewErrInvalidInput("exam_draft", "native_policy", nil).Wrap(err)
-	}
-
-	return nil
-}
-
-// Validate checks the proposed help policy.
-func (in ExamDraftHelpUpdate) Validate() error {
-	if err := in.Help.Validate(); err != nil {
-		return NewErrInvalidInput("exam_draft", "help", nil).Wrap(err)
-	}
-	return nil
-}
-
-// Validate checks the proposed assistant policy.
-func (in ExamDraftAssistantUpdate) Validate() error {
-	if err := in.Assistant.Validate(); err != nil {
-		return NewErrInvalidInput("exam_draft", "assistant", nil).Wrap(err)
-	}
-	return nil
-}
-
-// Validate checks the proposed execution policy.
-func (in ExamDraftExecutionUpdate) Validate() error {
-	if err := in.Execution.Validate(); err != nil {
-		return NewErrInvalidInput("exam_draft", "execution", nil).Wrap(err)
-	}
-	return nil
-}
-
-// Validate checks the proposed browser policy and its institution pin.
-func (in ExamDraftBrowserPolicyUpdate) Validate() error {
-	if err := in.Policy.ValidateInstitutionOrigin(in.InstitutionOrigin); err != nil {
-		return NewErrInvalidInput("exam_draft", "browser_policy", nil).Wrap(err)
-	}
 	return nil
 }
 
@@ -498,12 +356,4 @@ func (o ExamListOptions) Validate() error {
 	}
 
 	return nil
-}
-
-// ExamCopyReplay identifies the two audit attempts for an authorized replay.
-type ExamCopyReplay struct {
-	SourceExamID       model.ExamID
-	CreateAuditEventID model.AuditEventID
-	SourceAuditEventID model.AuditEventID
-	AuditAt            time.Time
 }

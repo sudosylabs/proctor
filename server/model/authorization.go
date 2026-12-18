@@ -173,10 +173,49 @@ type Resource struct {
 	ID   string
 }
 
+// examOverrides pairs each action that an exam's managers take on it with the
+// one that lets someone who does not manage the exam take it.
+var examOverrides = map[Action]Action{
+	ActionExamView:            ActionExamViewOverride,
+	ActionExamManage:          ActionExamManageOverride,
+	ActionExamPublish:         ActionExamPublishOverride,
+	ActionExamSittingCreate:   ActionExamSittingCreateOverride,
+	ActionExamSittingView:     ActionExamSittingViewOverride,
+	ActionExamSittingManage:   ActionExamSittingManageOverride,
+	ActionSubmissionView:      ActionSubmissionViewOverride,
+	ActionSubmissionReview:    ActionSubmissionReviewOverride,
+	ActionSubmissionRelease:   ActionSubmissionReleaseOverride,
+	ActionExamRecordsComplete: ActionExamRecordsCompleteOverride,
+	ActionExamRecordsExport:   ActionExamRecordsExportOverride,
+	ActionExamRecordsHold:     ActionExamRecordsHoldOverride,
+}
+
+// ExamOverride returns the override of an exam manager's action. It reports
+// false for every other action, overrides included.
+func ExamOverride(action Action) (Action, bool) {
+	override, found := examOverrides[action]
+	return override, found
+}
+
+// IsExamOverride reports whether the action lets someone act on an exam they do
+// not manage.
+func IsExamOverride(action Action) bool {
+	for _, override := range examOverrides {
+		if action == override {
+			return true
+		}
+	}
+	return false
+}
+
 // ActionDefinition says which resources an action accepts and which role
 // scopes may grant it. The registry is closed on purpose: an unknown
 // permission stored on a role may survive a downgrade, but it authorizes
 // nothing until the registry knows it.
+//
+// A new action also decides whether holding it opens a management area of
+// the product: see ExamManagementAreaActions and AdministrationAreaActions.
+// Area groups actions for role editing and does not decide that.
 type ActionDefinition struct {
 	Action    Action
 	Area      ActionArea
@@ -761,6 +800,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		InheritAcademicUnitScopes: true,
 		AcademicAudit:             true,
 	},
+	// Holding class.members.view also lets the holder see those members'
+	// profiles: access.Authorizer folds it into the user visibility scope.
 	ActionClassMembersView: {
 		AuditKind:                 AuditKindRead,
 		Area:                      ActionAreaStructure,
@@ -957,6 +998,53 @@ var actionDefinitions = map[Action]ActionDefinition{
 	ActionMFAChallenge:                            {Action: ActionMFAChallenge, AuditKind: AuditKindChange, EventOnly: true},
 	ActionMFARecoveryCodesRegenerate:              {Action: ActionMFARecoveryCodesRegenerate, AuditKind: AuditKindChange, EventOnly: true},
 	ActionMFADisable:                              {Action: ActionMFADisable, AuditKind: AuditKindChange, EventOnly: true},
+}
+
+// ExamManagementAreaActions are the actions whose grant opens exam
+// management for the holder, along with the scopes it lists.
+func ExamManagementAreaActions() []Action {
+	return []Action{
+		ActionExamCreate,
+		ActionExamView,
+		ActionExamManage,
+		ActionExamPublish,
+		ActionExamSittingCreate,
+		ActionExamSittingView,
+		ActionExamSittingManage,
+		ActionSubmissionView,
+	}
+}
+
+// AdministrationAreaActions are the actions whose grant opens administration
+// for the holder, along with the scopes it lists.
+func AdministrationAreaActions() []Action {
+	return []Action{
+		ActionInstitutionManage,
+		ActionRoleManage,
+		ActionAuditView,
+		ActionAcademicAuditView,
+		ActionUserView,
+		ActionUserManage,
+		ActionJobView,
+		ActionJobManage,
+		ActionMailView,
+		ActionMailManage,
+		ActionAcademicUnitView,
+		ActionAcademicUnitManage,
+		ActionAcademicUnitMembersView,
+		ActionAcademicUnitMembersManage,
+		ActionAcademicPeriodView,
+		ActionAcademicPeriodManage,
+		ActionProgrammeView,
+		ActionProgrammeManage,
+		ActionProgrammeLevelView,
+		ActionProgrammeLevelManage,
+		ActionClassView,
+		ActionClassManage,
+		ActionClassMembersView,
+		ActionClassMembersManage,
+		ActionAcademicProgressionManage,
+	}
 }
 
 func DefinitionForAction(action Action) (ActionDefinition, bool) {

@@ -9,17 +9,24 @@ package websocket
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 )
 
 // Binding owns one feature's authority and pinned subscriptions on a connection.
+// Recheck returns nil while that authority holds and ErrAuthorityEnded once it
+// does not. Any other error means that it could not be judged.
 // Recheck may run concurrently with command handlers and after Close for replay.
 type Binding interface {
 	Key() string
 	Pinned() []Subscription
-	Recheck(context.Context) bool
+	Recheck(context.Context) error
 	Close(context.Context)
 }
+
+// ErrAuthorityEnded reports that a connection no longer has the authority it
+// was bound or subscribed with.
+var ErrAuthorityEnded = errors.New("websocket authority ended")
 
 type bindingSlot struct {
 	Binding
@@ -29,8 +36,17 @@ type bindingSlot struct {
 	unbound atomic.Bool
 }
 
-func (b *bindingSlot) Recheck(ctx context.Context) bool {
-	return !b.unbound.Load() && b.Binding.Recheck(ctx) && !b.unbound.Load()
+func (b *bindingSlot) Recheck(ctx context.Context) error {
+	if b.unbound.Load() {
+		return ErrAuthorityEnded
+	}
+	if err := b.Binding.Recheck(ctx); err != nil {
+		return err
+	}
+	if b.unbound.Load() {
+		return ErrAuthorityEnded
+	}
+	return nil
 }
 
 // Binding returns the current connection binding, if any.

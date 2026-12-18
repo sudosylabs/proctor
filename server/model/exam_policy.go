@@ -20,6 +20,9 @@ import (
 )
 
 const (
+	// ExamPolicySchemaVersion is the shape of the policy documents this code
+	// writes. Each published revision stores the version it was published
+	// with; see DecodeExamPolicySet before changing the shape.
 	ExamPolicySchemaVersion = 3
 	ExamPolicySetMaxBytes   = 64 * 1024
 )
@@ -148,6 +151,34 @@ func (p ExecutionPolicy) Validate() error {
 	return nil
 }
 
+// Clone returns an independent policy with a canonical empty port list.
+func (p ExecutionPolicy) Clone() ExecutionPolicy {
+	p.Preview = p.Preview.Clone()
+	return p
+}
+
+func (p FocusLossPolicy) Validate() error {
+	invalid := func(field, reason string) error {
+		return invalidModelError("FocusLossPolicy.Validate", "exam_policy_set", field, reason, "")
+	}
+	if p.MinimumDuration%time.Millisecond != 0 || p.MinimumDuration < 500*time.Millisecond || p.MinimumDuration > 5*time.Minute {
+		return invalid("focus_loss.minimum_duration", "must be whole milliseconds from 500 to 300000")
+	}
+	if p.IncidentCount < 1 || p.IncidentCount > FocusLossMaximumIncidentCount {
+		return invalid("focus_loss.incident_count", "is out of bounds")
+	}
+	if p.Window%time.Millisecond != 0 || p.Window < 10*time.Second || p.Window > 4*time.Hour {
+		return invalid("focus_loss.window", "must be whole milliseconds from 10000 to 14400000")
+	}
+	if p.Window < p.MinimumDuration {
+		return invalid("focus_loss.window", "must be at least the minimum duration")
+	}
+	if !p.Outcome.IsValid() {
+		return invalid("focus_loss.outcome", "is not supported")
+	}
+	return nil
+}
+
 func DefaultExamPolicySet() ExamPolicySet {
 	return ExamPolicySet{
 		SchemaVersion:  ExamPolicySchemaVersion,
@@ -168,10 +199,6 @@ func (p ExamPolicySet) Validate() error {
 	if p.Native.Validate() != nil {
 		return errNativePolicy
 	}
-	if p.FocusLoss.MinimumDuration%time.Millisecond != 0 || p.FocusLoss.Window%time.Millisecond != 0 {
-		return invalidModelError("ExamPolicySet.Validate", "exam_policy_set", "", "focus loss durations require whole milliseconds", "")
-	}
-
 	if p.SchemaVersion != ExamPolicySchemaVersion {
 		return invalidModelError(
 			"ExamPolicySet.Validate",
@@ -185,20 +212,9 @@ func (p ExamPolicySet) Validate() error {
 	if p.ConnectionLoss.Outcome != IntegrityOutcomeFlagAndSuspend {
 		return invalidModelError("ExamPolicySet.Validate", "exam_policy_set", "", "connection loss must flag and suspend", "")
 	}
-	if p.FocusLoss.MinimumDuration < 500*time.Millisecond || p.FocusLoss.MinimumDuration > 5*time.Minute {
-		return invalidModelError("ExamPolicySet.Validate", "exam_policy_set", "", "focus loss minimum duration is out of bounds", "")
+	if err := p.FocusLoss.Validate(); err != nil {
+		return err
 	}
-	if p.FocusLoss.IncidentCount < 1 || p.FocusLoss.IncidentCount > FocusLossMaximumIncidentCount {
-		return invalidModelError("ExamPolicySet.Validate", "exam_policy_set", "", "focus loss incident count is out of bounds", "")
-	}
-	if p.FocusLoss.Window < 10*time.Second || p.FocusLoss.Window > 4*time.Hour || p.FocusLoss.Window < p.FocusLoss.MinimumDuration {
-		return invalidModelError("ExamPolicySet.Validate", "exam_policy_set", "", "focus loss window is out of bounds", "")
-	}
-
-	if !p.FocusLoss.Outcome.IsValid() {
-		return invalidModelError("ExamPolicySet.Validate", "exam_policy_set", "", "focus loss outcome is invalid", "")
-	}
-
 	if err := p.Execution.Validate(); err != nil {
 		return err
 	}
@@ -280,6 +296,38 @@ func EncodeExamPolicySet(policy ExamPolicySet) ([]byte, error) {
 	return data, nil
 }
 
+// DecodeExamPolicySet reads a policy document of the current schema version
+// and refuses one that lacks any member: a missing member is never read as its
+// default, so an exam cannot quietly change policy when the code's defaults
+// change.
+//
+// Changing the shape (adding, removing or reinterpreting a member) affects two
+// kinds of stored document differently:
+//
+//   - A draft's policy (exam_drafts.policy) is editable and has no digest. The
+//     release migrates every draft, writing the value the new member should
+//     have for an exam that predates it.
+//   - A published revision is immutable. Its policy_canonical bytes, their
+//     policy_digest and its policy_schema_version also feed the revision's
+//     content_digest, which attempts, deliveries and integrity evidence refer
+//     to. Never rewrite them, nor policy_document: a revision must keep its
+//     original bytes, identity and meaning. Instead, raise
+//     ExamPolicySchemaVersion for new publications and keep reading the
+//     earlier version: verify the stored digest over the stored bytes, and
+//     interpret that version as it was meant (a member it lacks means the
+//     behavior before the member existed, which need not be the new
+//     default).
+//
+// Every reader of a published policy decodes its canonical bytes with this
+// function: the revision reader (CanonicalizeExamRevisionPolicy, which also
+// re-encodes them) and the stores that read a revision's policy for an
+// attempt, a delivery or a security check. That is right only while one
+// version exists. The first change of shape must therefore teach the earlier
+// version here, where every one of those readers receives it, rather than in
+// any single reader. TestPublishedExamPolicyKeepsItsBytesAndDigest fails until
+// it does.
+// The Browser Policy frozen beside it (browser_policy_canonical and its digest)
+// follows the same rule.
 func DecodeExamPolicySet(data []byte) (ExamPolicySet, error) {
 	if len(data) == 0 || len(data) > ExamPolicySetMaxBytes {
 		return ExamPolicySet{}, invalidModelError("DecodeExamPolicySet", "exam_policy", "", "exam policy document size is invalid", "")

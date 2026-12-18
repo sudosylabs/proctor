@@ -25,7 +25,7 @@ GOPRIVATE ?= github.com/sudosylabs/proctor
 
 export PROCTOR_POSTGRES_PORT PROCTOR_REDIS_PORT PROCTOR_MINIO_PORT PROCTOR_MAILPIT_SMTP_PORT PROCTOR_MAILPIT_HTTP_PORT GOPRIVATE
 
-.PHONY: check architecture generate errors-generate errors-check actions-check i18n-check openapi-build openapi-check openapi-validate openapi-agreement asyncapi-build asyncapi-check test test-race vet build package mail-templates-install mail-templates-generate mail-templates-check mail-templates-test mail-preview postgres-up postgres-down postgres-logs redis-up redis-logs minio-up minio-logs mailpit-up mailpit-down mailpit-logs integration-all integration-postgres integration-redis integration-s3 integration-providers integration-realtime independent-modules phase-file-jobs phase-access-onboarding phase-transactional-mail conformance-postgres conformance-realtime
+.PHONY: check architecture generate errors-generate errors-check actions-check i18n-check openapi-build openapi-check openapi-validate openapi-agreement asyncapi-build asyncapi-check test test-race vet build package mail-templates-install mail-templates-generate mail-templates-check mail-templates-test mail-preview postgres-up postgres-down postgres-logs redis-up redis-logs minio-up minio-logs mailpit-up mailpit-down mailpit-logs integration-all integration-postgres integration-rehearse integration-redis integration-s3 integration-providers integration-realtime independent-modules phase-file-jobs phase-access-onboarding phase-transactional-mail conformance-postgres conformance-realtime
 
 check: architecture errors-check actions-check i18n-check openapi-agreement asyncapi-check test test-race vet
 
@@ -187,6 +187,18 @@ integration-postgres:
 	PROCTOR_TEST_DATABASE_URL='$(PROCTOR_TEST_DATABASE_URL)' \
 		$(GO_TEST) -tags=integration -timeout=90m -p=$(INTEGRATION_PACKAGE_PARALLELISM) -parallel=$(INTEGRATION_TEST_PARALLELISM) $(INTEGRATION_POSTGRES_PACKAGES) -skip '$(INTEGRATION_POSTGRES_SKIP)' -count=1
 
+# integration-rehearse runs the sqlstore suite with every transaction body run
+# twice (PROCTOR_TEST_REHEARSE_RETRIES): a body that keeps state across
+# attempts, or acts outside its transaction, fails it. It doubles the suite's
+# time, so the nightly stress workflow runs it instead of every pull request.
+integration-rehearse:
+	@set -eu; \
+	cleanup() { $(COMPOSE) down --remove-orphans; }; \
+	trap cleanup EXIT INT TERM; \
+	$(COMPOSE) up --detach --wait postgres; \
+	PROCTOR_TEST_DATABASE_URL='$(PROCTOR_TEST_DATABASE_URL)' PROCTOR_TEST_REHEARSE_RETRIES=1 \
+		$(GO_TEST) -tags=integration -timeout=60m -parallel=$(INTEGRATION_TEST_PARALLELISM) ./store/sqlstore -count=1
+
 # integration-changed stresses the integration tests a change adds or edits,
 # against the base revision BASE, with every service they may need.
 integration-changed:
@@ -251,8 +263,6 @@ phase-access-onboarding: check
 		$(GO_TEST) -tags=integration ./integration -run '^TestAccessAndOnboardingServerPhaseCertification$$' -count=1; \
 	PROCTOR_TEST_DATABASE_URL='$(PROCTOR_TEST_DATABASE_URL)' \
 		$(GO_TEST) -tags=integration ./app -run '^TestJobRunnerRecoversNodeLossAroundADurableDomainCommit$$' -count=1; \
-	PROCTOR_TEST_DATABASE_URL='$(PROCTOR_TEST_DATABASE_URL)' \
-		$(GO_TEST) -tags=integration ./store/sqlstore -run '^TestLocalCacheLayerConformance$$' -count=1; \
 	PROCTOR_TEST_DATABASE_URL='$(PROCTOR_TEST_DATABASE_URL)' \
 		$(GO_TEST) -tags=integration ./store/sqlstore -run '^TestAuthenticationTerminalCommitsRecheckCurrentAccessPolicy$$' -count=1; \
 	PROCTOR_TEST_DATABASE_URL='$(PROCTOR_TEST_DATABASE_URL)' \

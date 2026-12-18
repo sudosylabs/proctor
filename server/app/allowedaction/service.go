@@ -68,9 +68,9 @@ type Dependencies struct {
 	Authorizer  *access.Authorizer
 	Users       store.UserStore
 	Invitations store.InvitationStore
-	// MFAEnabled is whether this deployment offers MFA at all; without it
-	// an MFA reset is refused.
-	MFAEnabled bool
+	// MFAEnabled answers whether this deployment offers MFA now, a setting
+	// that can change while it runs. Required.
+	MFAEnabled func() bool
 }
 
 // Service answers which actions a caller may take.
@@ -80,6 +80,9 @@ type Service struct {
 
 // New builds a Service from deps.
 func New(deps Dependencies) *Service {
+	if deps.MFAEnabled == nil {
+		panic("allowedaction: MFAEnabled is required")
+	}
 	return &Service{deps: deps}
 }
 
@@ -169,7 +172,7 @@ func (d *decider) user(ctx context.Context, id model.UserID) ([]Action, error) {
 		actions = append(actions, UserEnable)
 	}
 
-	if d.deps.MFAEnabled && id != caller {
+	if d.deps.MFAEnabled() && id != caller {
 		reset, resetErr := d.deps.Authorizer.Can(ctx, d.inv.Principal(), model.ActionUserMFAReset,
 			model.Resource{Type: model.ResourceUser, ID: id.String()})
 		if resetErr != nil && !apperror.Is(resetErr, "resource.not_found") {

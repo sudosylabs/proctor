@@ -112,16 +112,12 @@ func TestSessionExpiryEnforcementAcrossHTTPRefreshAndEstablishedWebSocket(t *tes
 		require.NoError(t, err)
 		return result.Session, result.Tokens
 	}
-	expire := func(sessionID model.SessionID, accessToken string) {
+	expire := func(sessionID model.SessionID) {
 		t.Helper()
 		_, err := persistence.GetMaster().Exec(ctx, `UPDATE sessions
 			SET last_activity_at=created_at, idle_expires_at=created_at+interval '1 millisecond'
 			WHERE id=?`, sessionID.String())
 		require.NoError(t, err)
-		// The test shortens an already-cached deadline out of band. Production
-		// deadline changes flow through the application and its invalidation
-		// effects, so mirror that invalidation before exercising the read path.
-		require.NoError(t, helper.Cache.Delete(ctx, "authentication/access/"+model.HashToken(accessToken)))
 	}
 	assertExpired := func(sessionID model.SessionID) {
 		t.Helper()
@@ -132,7 +128,7 @@ func TestSessionExpiryEnforcementAcrossHTTPRefreshAndEstablishedWebSocket(t *tes
 	}
 
 	httpSession, httpTokens := login("expiry-http")
-	expire(httpSession.ID, httpTokens.AccessToken)
+	expire(httpSession.ID)
 	response := performJSONRequest(
 		t,
 		helper.Handler(), http.MethodGet, "/api/v1/users/me", nil, httpTokens.AccessToken,
@@ -142,7 +138,7 @@ func TestSessionExpiryEnforcementAcrossHTTPRefreshAndEstablishedWebSocket(t *tes
 	assertExpired(httpSession.ID)
 
 	refreshSession, refreshTokens := login("expiry-refresh")
-	expire(refreshSession.ID, refreshTokens.AccessToken)
+	expire(refreshSession.ID)
 	response = performJSONRequest(
 		t,
 		helper.Handler(), http.MethodPost, "/api/v1/auth/refresh", nil, refreshTokens.RefreshToken,
@@ -154,7 +150,7 @@ func TestSessionExpiryEnforcementAcrossHTTPRefreshAndEstablishedWebSocket(t *tes
 	websocketSession, websocketTokens := login("expiry-websocket")
 	principal, err := helper.App.Identity.AuthenticateAccess(ctx, websocketTokens.AccessToken)
 	require.NoError(t, err)
-	expire(websocketSession.ID, websocketTokens.AccessToken)
+	expire(websocketSession.ID)
 	err = helper.App.RealtimeAdmission.ValidateWebSocketPrincipal(ctx, *principal)
 	require.True(t, apperror.Is(err, "authentication.token_invalid"), "expired WebSocket principal error = %v", err)
 	assertExpired(websocketSession.ID)

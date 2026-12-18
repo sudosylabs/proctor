@@ -77,6 +77,15 @@ copies a proof can't reuse it for a different request. When Desktop refreshes
 its Session, it uses the same registered key and a separate kind of refresh
 proof.
 
+A refresh credential works once, and sending a used one again revokes the
+Session as a stolen credential would. Because only the registered key can use
+a Desktop's credentials, a Desktop whose refresh reply was lost may retry: for
+a minute, and as long as no one has used the refresh credential it missed, the
+retry gets a fresh pair instead. The retry also ends the access credential it
+missed. Whoever still holds the refresh credential the retry replaced reveals
+a second copy of the Session the moment they use it, and the Session is
+revoked.
+
 ## Compatibility is checked separately
 
 `system/ping` checks the Desktop release, build ID, platform, architecture and

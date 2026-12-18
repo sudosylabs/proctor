@@ -9,9 +9,7 @@ package resource
 
 import (
 	"context"
-	"errors"
 
-	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
@@ -36,10 +34,10 @@ func (s *Service) RestoreExamResourceContent(
 	ctx context.Context,
 	inv invocation.Invocation,
 	command RestoreContentCommand,
-) (_ store.ExamResourceRecord, resultErr error) {
+) (_ store.ExamResourceReceipt, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	if !command.ExamID.IsValid() || !command.ResourceID.IsValid() || !command.FromRevisionID.IsValid() || command.ExpectedDraftRevision < 1 {
-		return store.ExamResourceRecord{}, apperror.Invalid("exam.resource.invalid", "identity")
+		return store.ExamResourceReceipt{}, apperror.Invalid("exam.resource.invalid", "identity")
 	}
 
 	commandIdempotency, err := idempotency.Require(inv, idempotencyOperationRestoreResourceContent, command.IdempotencyKey, struct {
@@ -49,51 +47,23 @@ func (s *Service) RestoreExamResourceContent(
 		FromRevisionID        string `json:"from_revision_id"`
 	}{command.ExamID.String(), command.ExpectedDraftRevision, command.ResourceID.String(), command.FromRevisionID.String()})
 	if err != nil {
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
 
 	authorization, err := s.authorizeExam(ctx, inv, command.ExamID, true)
 	if err != nil {
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
 
-	action := model.ActionExamManage
-	if authorization.override {
-		action = model.ActionExamManageOverride
-	}
-	auditID, err := s.auditor.Begin(ctx, access.Mutation{
-		Invocation: inv,
-		Action:     action,
-		Resource:   model.Resource{Type: model.ResourceExam, ID: command.ExamID.String()},
-		ScopeType:  model.RoleScopeAcademicUnit,
-		ScopeID:    authorization.academicUnitID.String(),
-		Operation:  "restore_resource_content",
-		Value: map[string]any{"exam_id": command.ExamID.String(), "exam_resource_id": command.ResourceID.String(),
-			"from_revision_id": command.FromRevisionID.String()},
-	})
+	change, err := s.beginChange(ctx, inv, authorization, command.ExamID, command.ExpectedDraftRevision, "restore_resource_content",
+		map[string]any{"exam_resource_id": command.ResourceID.String(), "from_revision_id": command.FromRevisionID.String()})
 	if err != nil {
-		return store.ExamResourceRecord{}, err
+		return store.ExamResourceReceipt{}, err
 	}
-
-	at := model.TimeUTC(s.now())
 	result, err := s.resources.RestoreContent(ctx, &store.ExamResourceContentRestore{
-		ExamID:                command.ExamID,
-		ActorUserID:           inv.Principal().UserID,
-		ManagerOverride:       authorization.override,
-		ExpectedDraftRevision: command.ExpectedDraftRevision,
-		ResourceID:            command.ResourceID,
-		FromRevisionID:        command.FromRevisionID,
-		ChangedAt:             at,
-		AuditEventID:          auditID,
-		AuditAt:               at,
+		ExamDraftContentChange: change,
+		ResourceID:             command.ResourceID,
+		FromRevisionID:         command.FromRevisionID,
 	}, commandIdempotency)
-	if err != nil {
-		return store.ExamResourceRecord{}, s.failAudit(ctx, auditID, err)
-	}
-	if result == nil || result.Value == nil {
-		return store.ExamResourceRecord{}, apperror.New("exam.resource.unavailable").Wrap(errors.New("missing restore outcome"))
-	}
-
-	s.publishChanged(ctx, result)
-	return *result.Value, nil
+	return s.finishChange(ctx, change, result, err)
 }

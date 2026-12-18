@@ -40,7 +40,8 @@ func raceMFASettingsAndEnrollment(t *testing.T, saveFirst bool) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	db := openTestStore(t)
+	// Each case pins which write takes the key fence first.
+	db := openTestStore(t).runOnce()
 	resetTestStore(t, db)
 	user := saveIntegrationUser(t, ctx, db, &model.User{Username: "mfa-race", Email: "mfa-race@example.edu"})
 	seed := newSettingsSeed(t)

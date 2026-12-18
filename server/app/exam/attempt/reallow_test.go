@@ -41,8 +41,8 @@ func TestReallowRequiresExactSuspensionAndKeepsPrivateReasonOutOfEffects(t *test
 	require.Equal(t, suspensionID, input.SuspensionID, "result=%#v input=%#v effects=%#v order=%v", result, input, f.publisher.Calls(), f.order)
 	require.Equal(t, int64(2), input.ExpectedRevision, "result=%#v input=%#v effects=%#v order=%v", result, input, f.publisher.Calls(), f.order)
 	require.Equal(t, reason, input.PrivateReason, "result=%#v input=%#v effects=%#v order=%v", result, input, f.publisher.Calls(), f.order)
-	require.Equal(t, managerID, input.ActorUserID, "result=%#v input=%#v effects=%#v order=%v", result, input, f.publisher.Calls(), f.order)
-	require.False(t, input.ManagerOverride, "result=%#v input=%#v effects=%#v order=%v", result, input, f.publisher.Calls(), f.order)
+	require.Equal(t, managerID, input.Authority.UserID(), "result=%#v input=%#v effects=%#v order=%v", result, input, f.publisher.Calls(), f.order)
+	require.True(t, input.Authority.NeedsManager(), "result=%#v input=%#v effects=%#v order=%v", result, input, f.publisher.Calls(), f.order)
 	require.Equal(t, model.ExamAttemptReady, result.Attempt.State, "result=%#v input=%#v effects=%#v order=%v", result, input, f.publisher.Calls(), f.order)
 	require.Equal(t, model.AttemptSuspensionClosed, result.Suspension.State, "result=%#v input=%#v effects=%#v order=%v", result, input, f.publisher.Calls(), f.order)
 	require.Equal(t, reallowedCalls(t, result), f.publisher.Calls(), "result=%#v input=%#v effects=%#v order=%v", result, input, f.publisher.Calls(), f.order)
@@ -123,7 +123,7 @@ func TestReallowReplaySuppressesEffectAndPropagatesAuthorizedOverride(t *testing
 	})
 	require.NoError(t, err, "result=%#v input=%#v error=%v effects=%#v", result, f.persistence.reallow, err, f.publisher.Calls())
 	require.True(t, result.Replayed, "result=%#v input=%#v error=%v effects=%#v", result, f.persistence.reallow, err, f.publisher.Calls())
-	require.True(t, f.persistence.reallow.ManagerOverride, "result=%#v input=%#v error=%v effects=%#v", result, f.persistence.reallow, err, f.publisher.Calls())
+	require.False(t, f.persistence.reallow.Authority.NeedsManager(), "result=%#v input=%#v error=%v effects=%#v", result, f.persistence.reallow, err, f.publisher.Calls())
 	require.Empty(t, f.publisher.Calls(), "result=%#v input=%#v error=%v effects=%#v", result, f.persistence.reallow, err, f.publisher.Calls())
 }
 

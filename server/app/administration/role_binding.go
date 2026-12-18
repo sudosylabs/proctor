@@ -261,13 +261,23 @@ func (s *Service) CreateRoleBinding(
 	}
 
 	batchitem.BindOnboardingImport(idempotency, command.Batch.Fields().OnboardingImportID, command.Batch.Fields().OnboardingImportRowNumber)
-	if command.Batch.Fields().Authorization != nil {
-		command.Batch.Fields().Authorization.DelegatedActions = make([]model.Action, 0, len(delegatedPermissions))
-		for _, permission := range delegatedPermissions {
-			command.Batch.Fields().Authorization.DelegatedActions = append(
-				command.Batch.Fields().Authorization.DelegatedActions,
-				model.Action(permission),
-			)
+	delegatedActions := make([]model.Action, 0, len(delegatedPermissions))
+	for _, permission := range delegatedPermissions {
+		delegatedActions = append(delegatedActions, model.Action(permission))
+	}
+	// The store proves the grantor's authority again under its locks: a batch
+	// item's through the batch's authority on its command, a single command's
+	// through its own.
+	var authority *store.CommandAuthorization
+	if batchAuthority := command.Batch.Fields().Authorization; batchAuthority != nil {
+		batchAuthority.DelegatedActions = delegatedActions
+	} else {
+		authority = &store.CommandAuthorization{
+			Principal:        inv.Principal(),
+			ScopeType:        candidate.ScopeType,
+			ScopeID:          candidate.ScopeID,
+			Actions:          []model.Action{model.ActionRoleBindingManage},
+			DelegatedActions: delegatedActions,
 		}
 	}
 
@@ -288,8 +298,10 @@ func (s *Service) CreateRoleBinding(
 		func(ctx context.Context, reference access.MutationReference) (*model.RoleBinding, error) {
 			input := &store.RoleBindingCreation{
 				Binding:                 candidate,
+				Immediate:               command.StartAt == 0,
 				ExpectedRoleUpdatedAt:   role.UpdatedAt,
 				ExpectedRolePermissions: append([]string(nil), role.Permissions...),
+				Authority:               authority,
 				Recipient:               recipient,
 				Notice:                  notice,
 				AuditEventID:            reference.ID,

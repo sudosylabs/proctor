@@ -65,7 +65,7 @@ func TestCredentialMailDescriptorUsesDedicatedPoolAndReserve(t *testing.T) {
 	persistence := &mailStoreFake{delivery: delivery}
 	sender := &mailSenderFake{enabled: true, from: mail.Address{Address: "no-reply@example.test"}}
 	descriptor := NewMailCredentialDelivery(MailDeliveryDependencies{
-		Deliveries: persistence, Sender: sender, Sealer: sealer, Relevance: mail.DeliveryIsRelevant,
+		Deliveries: persistence, Sender: sender, Sealer: sealer,
 		Now: func() time.Time { return at.Add(time.Second) },
 	}).Descriptor
 	require.Equal(t, model.JobTypeMailDeliverCredential, descriptor.Type, "credential descriptor = type")
@@ -164,7 +164,7 @@ func TestMailDeliveryHandlerRecordsAttemptBeforeCompletionFailure(t *testing.T) 
 	sender := &mailSenderFake{enabled: true, from: mail.Address{Address: "no-reply@example.test"}}
 	recorder := &jobMailMetricsFake{}
 	descriptor := NewMailDelivery(MailDeliveryDependencies{
-		Deliveries: persistence, Sender: sender, Sealer: sealer, Recorder: recorder, Relevance: mail.DeliveryIsRelevant,
+		Deliveries: persistence, Sender: sender, Sealer: sealer, Recorder: recorder,
 		Now: func() time.Time { return at.Add(time.Second) },
 	}).Descriptor
 	outcome := descriptor.Handler.Run(context.Background(), job.NewExecution(record, nil, nil, nil))
@@ -254,7 +254,7 @@ func runMailDeliveryJob(persistence store.MailStore, sender mail.Sender,
 	sealer *secretseal.Sealer, now func() time.Time, record *model.Job,
 ) job.Outcome {
 	descriptor := NewMailDelivery(MailDeliveryDependencies{
-		Deliveries: persistence, Sender: sender, Sealer: sealer, Relevance: mail.DeliveryIsRelevant, Now: now,
+		Deliveries: persistence, Sender: sender, Sealer: sealer, Now: now,
 	}).Descriptor
 	return descriptor.Handler.Run(context.Background(), job.NewExecution(record, nil, nil, nil))
 }
@@ -278,7 +278,7 @@ func TestMailDeliveryHandlerAnnouncesEachCommittedStateChange(t *testing.T) {
 	now := at.Add(time.Second)
 	run := func() job.Outcome {
 		descriptor := NewMailDelivery(MailDeliveryDependencies{
-			Changes: changes, Deliveries: persistence, Sender: sender, Sealer: sealer, Relevance: mail.DeliveryIsRelevant,
+			Changes: changes, Deliveries: persistence, Sender: sender, Sealer: sealer,
 			Now: func() time.Time { now = now.Add(time.Second); return now },
 		}).Descriptor
 		return descriptor.Handler.Run(context.Background(), job.NewExecution(record, nil, nil, nil))
@@ -342,7 +342,7 @@ func TestMailDeliveryRetriesAfterRelayGreetingRejection(t *testing.T) {
 	health := mail.NewHealth(true)
 	handler := NewMailDelivery(MailDeliveryDependencies{
 		Deliveries: persistence, Sender: sender, Sealer: sealer, Health: health,
-		Relevance: mail.DeliveryIsRelevant, Now: func() time.Time { return at.Add(time.Second) },
+		Now: func() time.Time { return at.Add(time.Second) },
 	}).Descriptor.Handler
 	run := func() job.Outcome { return handler.Run(ctx, job.NewExecution(record, nil, nil, nil)) }
 
@@ -448,6 +448,37 @@ func TestMailDeliveryHandlerClassifiesRetryableAndPermanentFailures(t *testing.T
 			require.Equal(t, sender.messages[1], sender.messages[0], "retry=%#v delivery=%#v messages", second, persistence.delivery)
 		})
 	}
+}
+
+// canceledWritesMailStore refuses writes once their context is canceled,
+// as a database does.
+type canceledWritesMailStore struct{ *mailStoreFake }
+
+func (s canceledWritesMailStore) CompleteDelivery(ctx context.Context, completion *store.MailDeliveryCompletion) (*model.MailDelivery, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return s.mailStoreFake.CompleteDelivery(ctx, completion)
+}
+
+// A node stopping mid-send cancels the run. A send that certainly reached no
+// relay must go back to the queue: left Sending, the next attempt would fail
+// it for good as possibly delivered.
+func TestMailDeliveryRequeuesASendCancelledByShutdown(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 8, 17, 12, 0, 0, 0, time.UTC)
+	sealer, record, delivery := mailDeliveryHandlerFixture(t, at, time.Hour)
+	persistence := &mailStoreFake{delivery: delivery}
+	ctx, stop := context.WithCancel(context.Background())
+	sender := &mailSenderFake{enabled: true, outcome: mail.TransportTemporary, err: context.Canceled, afterSend: stop}
+	descriptor := NewMailDelivery(MailDeliveryDependencies{
+		Deliveries: canceledWritesMailStore{persistence}, Sender: sender, Sealer: sealer,
+		Now: func() time.Time { return at.Add(time.Second) },
+	}).Descriptor
+	outcome := descriptor.Handler.Run(ctx, job.NewExecution(record, nil, nil, nil))
+	require.Equal(t, job.OutcomeRetryableFailure, outcome.Kind, "%#v", outcome)
+	require.Equal(t, model.MailDeliveryQueued, persistence.delivery.State)
+	require.Equal(t, "mail.transport.temporary", persistence.delivery.PublicFailureCode)
 }
 
 func TestMailDeliveryHandlerFailsTemporaryFailureOnLastJobAttempt(t *testing.T) {
@@ -561,14 +592,12 @@ func TestMailDeliveryDoesNotResendAfterAcceptedWriteFailure(t *testing.T) {
 func TestMailDeliveryFailsLastJobAttemptBeforeSending(t *testing.T) {
 	t.Parallel()
 	at := model.NowUTC()
-	sealer, record, delivery := mailDeliveryHandlerFixture(t, at, time.Hour)
+	_, record, delivery := mailDeliveryHandlerFixture(t, at, time.Hour)
 	record.AttemptCount = record.MaximumAttempts
 	persistence := &mailStoreFake{delivery: delivery}
 	sender := &mailSenderFake{enabled: true}
-	handler := mailDeliveryHandler{deliveries: persistence, sender: sender, sealer: sealer,
-		relevance: func(context.Context, *model.MailDelivery) (bool, error) {
-			return false, errors.New("relevance lookup unavailable")
-		},
+	// Without its payload sealer the run fails before SMTP starts.
+	handler := mailDeliveryHandler{deliveries: persistence, sender: sender,
 		now: func() time.Time { return at.Add(time.Second) }}
 
 	outcome := handler.Run(t.Context(), job.NewExecution(record, nil, nil, nil))

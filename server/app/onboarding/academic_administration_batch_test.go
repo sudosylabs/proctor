@@ -105,12 +105,10 @@ func newBatchWorld(t *testing.T, now time.Time, options batchWorldOptions) *batc
 
 	diagnostics := newBatchDiagnostics(t)
 	cache := struct{ identity.AuthenticationCache }{}
-	invalidator, err := identity.NewCacheInvalidator(identity.CacheInvalidatorDependencies{Cache: cache, Diagnostics: diagnostics})
-	require.NoError(t, err)
 	identityService, err := identity.New(identity.Dependencies{
 		Store: catalog, Cache: cache, Registry: batchProviders{}, Authorizer: fixture.Authorizer, Auditor: fixture.Auditor,
 		Capabilities: capabilities, Security: publisher, Publisher: publisher, Mail: composer, Hasher: testPasswordHasher(t), Attempts: testAttempts(t),
-		Invalidator: invalidator, Invitations: struct{ identity.InvitationAcceptor }{}, SkipDesktopCompatibility: true,
+		Invitations: struct{ identity.InvitationAcceptor }{}, SkipDesktopCompatibility: true,
 		NodeID: "node-1", PublicURL: "https://proctor.example.edu",
 		Sessions: identity.SessionPolicy{AccessTTL: time.Minute, RefreshTTL: time.Hour, IdleTTL: time.Hour, AbsoluteTTL: 24 * time.Hour,
 			MaximumPerUser: 5},

@@ -416,8 +416,11 @@ func (p *CandidateWorkspaceJournalPage) NotBehind(afterCursor int64) bool {
 // metadata, bodies or object identities. If a mutation fails nothing changes
 // and the error is an ErrAttemptWorkspaceBatchItem naming it, except
 // capacity, which belongs to the whole batch. Required workspace corrections
-// are checked under the same sitting lock as publication. Exact replays
-// recheck write eligibility and return the retained result. The journal keeps
+// are checked under the same sitting lock as publication. An exact replay
+// returns the retained result without checking write eligibility again: the
+// writer is asking what became of a batch that already committed, which the
+// attempt ending or the participation moving on since does not change. It
+// still requires the outcome's attempt, workspace and author kind. The journal keeps
 // the command's KeyDigest for correlation; candidate projections omit it. At
 // most the newest 4,096 entries remain; pruning and append are atomic.
 // Stable conflicts are
@@ -442,6 +445,12 @@ type ExamAttemptWorkspaceStore interface {
 	ResolveWorkspacePath(context.Context, ExamAttemptWorkspaceReadAccess, string) (*CandidateAttemptWorkspaceItem, bool, error)
 	ListJournal(context.Context, CandidateWorkspaceJournalOptions) (*CandidateWorkspaceJournalPage, error)
 	ReserveObjects(context.Context, *ExamAttemptWorkspaceObjectReservation) (*ExamAttemptWorkspaceMutationTarget, error)
+	// FindBatchReplay returns the target of a batch already committed under
+	// the command, or nil while none has, without checking write
+	// eligibility (see ApplyBatch). A writer that names its candidate calls
+	// it before ReserveObjects, so a retry is not refused by the access check
+	// a reservation makes.
+	FindBatchReplay(context.Context, ExamAttemptWorkspaceWriteAccess, *CommandIdempotency) (*ExamAttemptWorkspaceMutationTarget, error)
 	MarkObjectsReady(context.Context, *ExamAttemptWorkspaceObjectsReady) error
 	ApplyBatch(context.Context, *ExamAttemptWorkspaceBatch, *CommandIdempotency) (*ExamAttemptWorkspaceBatchResult, error)
 	MarkObjectsReclaimable(context.Context, []model.AttemptWorkspaceObjectID) error

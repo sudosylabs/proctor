@@ -199,6 +199,7 @@ func roleResource(app *administration.Service) route.Resource {
 			Errors: operatorMutationErrorCodes(
 				"request.invalid",
 				"resource.not_found",
+				"role.bound",
 				"role.built_in.protected",
 				"role.conflict",
 				"administration.unavailable",

@@ -62,14 +62,14 @@ func (s SQLExamAuthoringStore) ReserveCopy(ctx context.Context, input *store.Exa
 	return err
 }
 
-func (s SQLExamAuthoringStore) FindCopy(ctx context.Context, command *store.CommandIdempotency) (*store.ExamAuthoringSnapshot, error) {
-	result, err := replayIdempotentMutation(ctx, s.SQLStore, "find exam copy", idempotentMutation[*store.ExamAuthoringSnapshot]{
+func (s SQLExamAuthoringStore) FindCopy(ctx context.Context, command *store.CommandIdempotency) (model.ExamID, error) {
+	result, err := replayIdempotentMutation(ctx, s.SQLStore, "find exam copy", idempotentMutation[model.ExamID]{
 		command:           command,
-		decode:            decodeExamCopyOutcome,
-		freshAuditEventID: func(*store.ExamAuthoringSnapshot) (model.AuditEventID, error) { return "", nil },
+		decode:            decodeExamCreation,
+		freshAuditEventID: func(model.ExamID) (model.AuditEventID, error) { return "", nil },
 	})
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	return result.Value, nil
 }
@@ -77,17 +77,18 @@ func (s SQLExamAuthoringStore) FindCopy(ctx context.Context, command *store.Comm
 func (s SQLExamAuthoringStore) ReplayCopy(
 	ctx context.Context,
 	command *store.CommandIdempotency,
-	audit store.ExamCopyReplay,
+	replay store.ExamCopyReplay,
 ) (*store.ExamAuthoringSnapshot, error) {
-	if !audit.SourceExamID.IsValid() || !audit.CreateAuditEventID.IsValid() || !audit.SourceAuditEventID.IsValid() ||
-		audit.CreateAuditEventID == audit.SourceAuditEventID || audit.AuditAt.IsZero() {
+	if command == nil || !replay.SourceExamID.IsValid() || !replay.CreateAuditEventID.IsValid() || !replay.SourceAuditEventID.IsValid() ||
+		replay.CreateAuditEventID == replay.SourceAuditEventID {
 		return nil, store.NewErrInvalidInput("exam", "copy_replay_audit", nil)
 	}
 	result, err := replayIdempotentMutation(ctx, s.SQLStore, "replay exam copy", idempotentMutation[*store.ExamAuthoringSnapshot]{
 		command:        command,
-		auditEventID:   audit.CreateAuditEventID,
-		decode:         decodeExamCopyOutcome,
-		completeReplay: completeExamCopyReplay(audit),
+		auditEventID:   replay.CreateAuditEventID,
+		decode:         replayedExam,
+		hydrateReplay:  readExamAsNow(command.UserID),
+		completeReplay: completeExamCopyReplay(replay),
 	})
 	if err != nil {
 		return nil, err
@@ -95,23 +96,15 @@ func (s SQLExamAuthoringStore) ReplayCopy(
 	return result.Value, nil
 }
 
-func decodeExamCopyOutcome(data []byte) (*store.ExamAuthoringSnapshot, error) {
-	var outcome examAuthoringOutcome
-	if err := decodeOutcome(data, &outcome); err != nil {
-		return nil, err
-	}
-	return outcome.model()
-}
-
 func (s SQLExamAuthoringStore) CommitCopy(
 	ctx context.Context,
 	input *store.ExamCopyCommit,
 	command *store.CommandIdempotency,
-) (*store.ExamAuthoringCommandResult, error) {
-	if err := validateExamCopyCommit(input); err != nil || command == nil {
-		if err != nil {
-			return nil, err
-		}
+) (*store.ExamCreationResult, error) {
+	if err := validateExamCopyCommit(input); err != nil {
+		return nil, err
+	}
+	if command == nil {
 		return nil, store.NewErrInvalidInput("exam", "idempotency", nil)
 	}
 
@@ -121,42 +114,39 @@ func (s SQLExamAuthoringStore) CommitCopy(
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (*store.ExamAuthoringSnapshot, error) {
 			return commitExamCopy(ctx, tx, input)
 		},
-		encode: encodeExamAuthoringOutcome,
-		decode: decodeExamCopyOutcome,
+		encode:        encodeExamCreation,
+		decode:        replayedExam,
+		hydrateReplay: readExamAsNow(input.SourceAuthority.UserID()),
 		completeReplay: completeExamCopyReplay(store.ExamCopyReplay{
-			SourceExamID: input.SourceExamID, CreateAuditEventID: input.CreateAuditEventID,
-			SourceAuditEventID: input.SourceAuditEventID, AuditAt: input.AuditAt,
+			SourceExamID:       input.SourceExamID,
+			CreateAuditEventID: input.CreateAuditEventID,
+			SourceAuditEventID: input.SourceAuditEventID,
 		}),
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	return &store.ExamAuthoringCommandResult{Value: result.Value, Replayed: result.Replayed}, nil
+	return &store.ExamCreationResult{Value: result.Value, Replayed: result.Replayed}, nil
 }
 
-func completeExamCopyReplay(audit store.ExamCopyReplay) func(context.Context, *sqlxTxWrapper, *store.ExamAuthoringSnapshot, string) error {
+func completeExamCopyReplay(replay store.ExamCopyReplay) func(context.Context, *sqlxTxWrapper, *store.ExamAuthoringSnapshot, string) error {
 	return func(ctx context.Context, tx *sqlxTxWrapper, snapshot *store.ExamAuthoringSnapshot, originalAuditID string) error {
-		encoded, err := model.EncodeAuditData(map[string]any{
-			"exam_id": snapshot.Exam.ID.String(), "source_exam_id": audit.SourceExamID.String(),
+		audit := commandAudit{result: map[string]any{
+			"exam_id": snapshot.Exam.ID.String(), "source_exam_id": replay.SourceExamID.String(),
 			"idempotency_replayed": true, "original_audit_event_id": originalAuditID,
-		})
-		if err != nil {
+		}}
+		if err := completeCommandAuditNow(ctx, tx, replay.CreateAuditEventID, audit); err != nil {
 			return err
 		}
-		for _, id := range []model.AuditEventID{audit.CreateAuditEventID, audit.SourceAuditEventID} {
-			if _, err = completeAuditEvent(ctx, tx, id, model.AuditStatusSuccess, "", encoded, audit.AuditAt); err != nil {
-				return err
-			}
-		}
-		return nil
+		return completeCommandAuditNow(ctx, tx, replay.SourceAuditEventID, audit)
 	}
 }
 
 func validateExamCopyCommit(input *store.ExamCopyCommit) error {
 	if input == nil || !input.SourceExamID.IsValid() || !input.ExamID.IsValid() || input.SourceExamID == input.ExamID ||
 		input.ExpectedSourceDraftRevision < 1 ||
-		!input.ActorUserID.IsValid() || input.ChangedAt.IsZero() || input.AuditAt.IsZero() ||
+		!input.SourceAuthority.IsFor(model.ActionExamManage) || !input.CreationAuthority().IsValid() ||
 		!input.CreateAuditEventID.IsValid() || !input.SourceAuditEventID.IsValid() ||
 		input.CreateAuditEventID == input.SourceAuditEventID ||
 		len(input.Resources) > model.ExamResourceMaximumCount ||
@@ -180,20 +170,59 @@ func validateExamCopyCommit(input *store.ExamCopyCommit) error {
 	return nil
 }
 
-// commitExamCopy holds the source under a share lock while it rechecks the
-// manager relationship, so a concurrent removal waits; the copy itself is
-// locked as the row it publishes.
-func commitExamCopy(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamCopyCommit) (*store.ExamAuthoringSnapshot, error) {
-	var source examAccessRow
-	if err := tx.Get(ctx, &source, examAccessSelect+` FOR SHARE OF e`, input.ActorUserID.String(), input.SourceExamID.String()); err != nil {
-		return nil, translateError("exam", input.SourceExamID.String(), err)
+type reservedExamCopyRow struct {
+	AcademicUnitID model.AcademicUnitID `db:"academic_unit_id"`
+	CopyingUntil   sql.NullTime         `db:"copying_until"`
+}
+
+// lockExamCopy locks the source, the reserved copy, and what lets someone
+// manage the one and create the other. The source is only kept as it is, so
+// copies of one exam do not wait for each other.
+//
+// Both units' memberships are locked before either role binding. Ending a
+// membership locks it and then the bindings that came with it, and one of those
+// may be what grants the action in the other unit.
+func lockExamCopy(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamCopyCommit) (*lockedAuthority, reservedExamCopyRow, error) {
+	var reserved reservedExamCopyRow
+	authority, err := lockAuthority(ctx, tx, input.SourceAuthority.Principal)
+	if err != nil {
+		return nil, reserved, err
 	}
-	if !source.ActorIsManager && !input.SourceManagerOverride {
-		return nil, store.NewErrNotFound("exam_manager", input.ActorUserID.String())
+	source, err := lockExamRow(ctx, tx, input.SourceExamID, lockExamToKeep)
+	if err != nil {
+		return nil, reserved, err
+	}
+	if err = tx.Get(ctx, &reserved, `SELECT academic_unit_id, copying_until
+		FROM exams
+		WHERE id = ?
+		FOR UPDATE`, input.ExamID.String()); err != nil {
+		return nil, reserved, translateError("exam", input.ExamID.String(), err)
+	}
+
+	creation := input.CreationAuthority()
+	if err = authority.lockExamRelationship(ctx, tx, input.SourceAuthority, source.ID, source.AcademicUnitID); err != nil {
+		return nil, reserved, err
+	}
+	if err = authority.lockExamCreatorMembership(ctx, tx, creation, reserved.AcademicUnitID); err != nil {
+		return nil, reserved, err
+	}
+	if err = authority.lockExamGrant(ctx, tx, creation.Principal, input.SourceAuthority.Action, source.AcademicUnitID); err != nil {
+		return nil, reserved, err
+	}
+	return authority, reserved, authority.lockExamGrant(ctx, tx, creation.Principal, creation.Action, reserved.AcademicUnitID)
+}
+
+// commitExamCopy makes the reserved exam appear with everything that was copied
+// for it. The source may be archived.
+func commitExamCopy(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamCopyCommit) (*store.ExamAuthoringSnapshot, error) {
+	copyID, actorID := input.ExamID, input.SourceAuthority.UserID()
+	authority, reserved, err := lockExamCopy(ctx, tx, input)
+	if err != nil {
+		return nil, err
 	}
 
 	var sourceDraftRevision int64
-	if err := tx.Get(ctx, &sourceDraftRevision, `SELECT revision FROM exam_drafts WHERE exam_id = ? FOR SHARE`,
+	if err = tx.Get(ctx, &sourceDraftRevision, `SELECT revision FROM exam_drafts WHERE exam_id = ? FOR SHARE`,
 		input.SourceExamID.String()); err != nil {
 		return nil, translateError("exam_draft", input.SourceExamID.String(), err)
 	}
@@ -201,18 +230,11 @@ func commitExamCopy(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamCop
 		return nil, store.NewErrConflict("exam", "exam_copy_source_changed", nil)
 	}
 
-	var copyingUntil sql.NullTime
-	if err := tx.Get(ctx, &copyingUntil, `SELECT copying_until
-		FROM exams
-		WHERE id = ?
-		FOR UPDATE`, input.ExamID.String()); err != nil {
-		return nil, translateError("exam", input.ExamID.String(), err)
-	}
-	at, err := databaseWallTime(ctx, tx)
+	at, err := authority.requireNow(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	if !copyingUntil.Valid || !at.Before(copyingUntil.Time) {
+	if !reserved.CopyingUntil.Valid || !at.Before(reserved.CopyingUntil.Time) {
 		return nil, store.NewErrConflict("exam", "exam_copy_lapsed", nil)
 	}
 
@@ -225,31 +247,12 @@ func commitExamCopy(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamCop
 	}
 
 	for _, copied := range input.Resources {
-		finalization := &store.ExamResourceUploadFinalization{
-			ExamID: input.ExamID, ActorUserID: input.ActorUserID, Resource: copied.Resource,
-			LeaseID: copied.LeaseID, Rendition: copied.Rendition, ChangedAt: input.ChangedAt,
-		}
-		expiresAt, lockErr := lockExamResourceUploadLease(ctx, tx, finalization)
-		if lockErr != nil {
-			return nil, lockErr
-		}
-		if err = makeExamResourceUploadCurrent(ctx, tx, finalization, expiresAt); err != nil {
+		upload := examResourceUpload{actorID: actorID, resource: copied.Resource, leaseID: copied.LeaseID, rendition: copied.Rendition}
+		if err = upload.makeCurrent(ctx, tx); err != nil {
 			return nil, err
 		}
-		resource := copied.Resource
-		if _, err = tx.Exec(ctx, `INSERT INTO exam_resource_identities (id, exam_id, file_entry_id) VALUES (?, ?, ?)`,
-			resource.ID.String(), input.ExamID.String(), resource.FileEntryID.String()); err != nil {
-			return nil, fmt.Errorf("copy exam resource identity: %w", translateError("exam_resource", resource.ID.String(), err))
-		}
-		if _, err = tx.Exec(ctx, `INSERT INTO exam_resources (
-				id, exam_id, file_entry_id, selected_file_revision_id, display_name,
-				description_markdown, position, created_at, updated_at, updated_by_user_id, archived_at
-			)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
-			resource.ID.String(), input.ExamID.String(), resource.FileEntryID.String(),
-			copied.Rendition.RevisionID.String(), resource.DisplayName, resource.DescriptionMarkdown,
-			resource.Position, resource.CreatedAt, input.ChangedAt, input.ActorUserID.String()); err != nil {
-			return nil, fmt.Errorf("copy exam resource: %w", translateError("exam_resource", resource.ID.String(), err))
+		if err = insertExamResource(ctx, tx, copied.Resource, actorID, at); err != nil {
+			return nil, err
 		}
 	}
 
@@ -259,27 +262,22 @@ func commitExamCopy(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamCop
 	slices.SortFunc(entries, func(a, b store.ExamCopyStarterEntry) int { return strings.Compare(a.Entry.Path, b.Entry.Path) })
 	for _, copied := range entries {
 		if copied.Entry.Kind == model.StarterWorkspaceEntryFile {
-			if _, err = consumeStarterWorkspaceObject(ctx, tx, &store.ExamStarterWorkspaceMutation{
-				ExamID: input.ExamID, ObjectID: copied.Entry.CurrentObjectID, ContentVersion: copied.ContentVersion,
-				MediaType: copied.MediaType, SizeBytes: copied.SizeBytes, SHA256: copied.SHA256, ChangedAt: input.ChangedAt,
+			if _, err = consumeStarterWorkspaceObject(ctx, tx, starterWorkspaceUpload{
+				examID: copyID, objectID: copied.Entry.CurrentObjectID, contentVersion: copied.ContentVersion,
+				mediaType: copied.MediaType, sizeBytes: copied.SizeBytes, sha256: copied.SHA256,
 			}); err != nil {
 				return nil, err
 			}
 		}
-		if err = insertStarterWorkspaceEntry(ctx, tx, copied.Entry, input.ActorUserID); err != nil {
+		if err = insertStarterWorkspaceEntry(ctx, tx, copied.Entry, actorID); err != nil {
 			return nil, err
 		}
 	}
 
-	if _, err = tx.Exec(ctx, `UPDATE exams SET copying_until = NULL WHERE id = ?`, input.ExamID.String()); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE exams SET copying_until = NULL WHERE id = ?`, copyID.String()); err != nil {
 		return nil, fmt.Errorf("publish exam copy: %w", err)
 	}
-
-	var row examAuthoringRow
-	if err = tx.Get(ctx, &row, examAuthoringSelect+` AND e.id = ?`, input.ActorUserID.String(), input.ExamID.String()); err != nil {
-		return nil, translateError("exam", input.ExamID.String(), err)
-	}
-	snapshot, err := row.model()
+	snapshot, err := getExamAuthoring(ctx, tx, copyID, actorID)
 	if err != nil {
 		return nil, err
 	}
@@ -287,24 +285,19 @@ func commitExamCopy(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamCop
 	created := snapshot.Exam.Auditable()
 	created["source_exam_id"] = input.SourceExamID.String()
 	created["resource_count"], created["starter_entry_count"] = len(input.Resources), len(input.StarterEntries)
-	createData, err := model.EncodeAuditData(created)
-	if err != nil {
+	if err = completeCommandAudit(ctx, tx, input.CreateAuditEventID, at, commandAudit{result: created, operation: "exam copy"}); err != nil {
 		return nil, err
 	}
-	sourceData, err := model.EncodeAuditData(map[string]any{
-		"exam_id": input.SourceExamID.String(), "copy_exam_id": input.ExamID.String(),
-	})
-	if err != nil {
+	if err = completeCommandAudit(ctx, tx, input.SourceAuditEventID, at, commandAudit{
+		result:    map[string]any{"exam_id": input.SourceExamID.String(), "copy_exam_id": copyID.String()},
+		operation: "exam copy source",
+	}); err != nil {
 		return nil, err
-	}
-	if _, err = completeAuditEvent(ctx, tx, input.CreateAuditEventID, model.AuditStatusSuccess, "", createData, input.AuditAt); err != nil {
-		return nil, fmt.Errorf("complete exam copy audit: %w", err)
-	}
-	if _, err = completeAuditEvent(ctx, tx, input.SourceAuditEventID, model.AuditStatusSuccess, "", sourceData, input.AuditAt); err != nil {
-		return nil, fmt.Errorf("complete exam copy source audit: %w", err)
 	}
 
-	return snapshot, nil
+	// The uploads and staged objects were locked after the first look.
+	_, err = authority.requireNow(ctx, tx)
+	return snapshot, err
 }
 
 func exceedsCopyCapacity(capacity model.ExamCapacityPolicy, input *store.ExamCopyCommit) bool {

@@ -52,7 +52,7 @@ type academicUnitMemberRoleResponse struct {
 
 type createAcademicUnitMemberRequest struct {
 	UserID  string `json:"user_id"`
-	StartAt string `json:"start_at"`
+	StartAt string `json:"start_at,omitempty"`
 }
 
 type academicUnitMemberHandlers struct {

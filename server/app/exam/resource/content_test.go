@@ -27,16 +27,17 @@ func TestCreateStagesVerifiedBytesBeforeAuditAndAtomicVisibility(t *testing.T) {
 	f.memberships.items = []*model.AcademicUnitMember{{AcademicUnitID: f.unitID, UserID: f.userID}}
 	got, err := f.service.CreateExamResource(context.Background(), f.inv, CreateCommand{ExamID: f.examID, ExpectedDraftRevision: 1, DisplayName: "  Reference  ", DescriptionMarkdown: "Read **carefully**.", MediaType: model.ExamResourceMediaMarkdown, Body: strings.NewReader("# Notes"), Size: 7, ExpectedSHA256: strings.Repeat("a", 64), IdempotencyKey: "test-key"})
 	require.NoError(t, err)
-	require.Equal(t, "Reference", got.Resource.DisplayName)
-	require.False(t, got.Resource.FileEntryID.IsZero())
-	require.Equal(t, got.Rendition.RevisionID, got.Resource.SelectedFileRevisionID)
-	require.Equal(t, int64(2), got.DraftRevision)
+	finalized := f.persistence.finalization
+	require.Equal(t, store.ExamResourceReceipt{ResourceID: finalized.Resource.ID, DraftRevision: 2, Changed: true}, got)
+	require.Equal(t, "Reference", finalized.Resource.DisplayName)
+	require.False(t, finalized.Resource.FileEntryID.IsZero())
+	require.Equal(t, finalized.Rendition.RevisionID, finalized.Resource.SelectedFileRevisionID)
 	// Contract: authorization precedes the reservation, verified bytes are stored
 	// inside the reservation before the audit begins (guardrail 8) and the
 	// atomic finalization commits before its effect (guardrail 14).
 	require.Equal(t, []string{
 		"access", "membership", "grants", "decision:exam.manage:success",
-		"list", "reserve", "content.store", "audit-begin:exam.manage", "finalize", "effect",
+		"committed", "list", "reserve", "content.store", "audit-begin:exam.manage", "finalize", "effect",
 	}, f.order)
 	// Contract: the committed create publishes exactly one Draft update, at the
 	// revision the Store committed.
@@ -94,6 +95,9 @@ func TestFinalizeReplayDoesNotRepublish(t *testing.T) {
 	_, err := f.service.CreateExamResource(context.Background(), f.inv, CreateCommand{ExamID: f.examID, ExpectedDraftRevision: 1, DisplayName: "Reference", MediaType: model.ExamResourceMediaText, Body: strings.NewReader("notes"), Size: 5, ExpectedSHA256: strings.Repeat("a", 64), IdempotencyKey: "test-key"})
 	require.NoError(t, err)
 	require.Empty(t, f.publisher.Calls(), "replay effects")
+	// A submission of the same command committed while this one uploaded:
+	// its bytes never became visible and are discarded.
+	require.Equal(t, []model.FileRevisionID{f.persistence.finalization.Rendition.RevisionID}, f.content.removed)
 }
 
 func TestExactCreateRetryRecoversUnknownCommitWithoutRepublishing(t *testing.T) {
@@ -109,9 +113,13 @@ func TestExactCreateRetryRecoversUnknownCommitWithoutRepublishing(t *testing.T) 
 	command.Body = strings.NewReader("notes")
 	recovered, err := f.service.CreateExamResource(context.Background(), f.inv, command)
 	require.NoError(t, err)
-	require.Equal(t, first.Resource.ID, recovered.Resource.ID, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
-	require.Equal(t, 2, f.persistence.reserveCalls, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
-	require.Equal(t, 2, f.persistence.finalizeCalls, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
+	require.Equal(t, first.ResourceID, recovered.ResourceID, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
+	// Contract: the retry finds the committed outcome before it reserves or
+	// stores anything, so the bytes are stored once.
+	require.Equal(t, 1, f.persistence.reserveCalls, "reservations")
+	require.Equal(t, 1, f.content.storeCalls, "content storage calls")
+	require.Equal(t, 1, f.persistence.finalizeCalls, "finalizations")
+	require.Equal(t, 1, f.persistence.replayCalls, "replays")
 	// Contract: the first commit publishes one Draft update and the replayed
 	// retry publishes nothing.
 	require.Equal(t, []realtimetest.Call{draftUpdated(t, f.examID, 2)}, f.publisher.Calls())
@@ -130,13 +138,19 @@ func TestExactTenthCreateRetryReachesStoredOutcome(t *testing.T) {
 	command.Body = strings.NewReader("notes")
 	first, err := f.service.CreateExamResource(context.Background(), f.inv, command)
 	require.NoError(t, err)
-	f.persistence.items = append(f.persistence.items, first)
+	added := testRecord(f.examID, first.ResourceID, model.NewFileEntryID(), model.NewFileRevisionID(), first.DraftRevision)
+	added.Resource.Position = model.ExamResourceMaximumCount - 1
+	f.persistence.items = append(f.persistence.items, added)
 	command.Body = strings.NewReader("notes")
 	recovered, err := f.service.CreateExamResource(context.Background(), f.inv, command)
 	require.NoError(t, err)
-	require.Equal(t, first.Resource.ID, recovered.Resource.ID, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
-	require.Equal(t, 2, f.persistence.reserveCalls, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
-	require.Equal(t, 2, f.persistence.finalizeCalls, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
+	require.Equal(t, first.ResourceID, recovered.ResourceID, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
+	// Contract: the retry finds the committed outcome before it reserves or
+	// stores anything, so the bytes are stored once.
+	require.Equal(t, 1, f.persistence.reserveCalls, "reservations")
+	require.Equal(t, 1, f.content.storeCalls, "content storage calls")
+	require.Equal(t, 1, f.persistence.finalizeCalls, "finalizations")
+	require.Equal(t, 1, f.persistence.replayCalls, "replays")
 	// Contract: the first commit publishes one Draft update and the replayed
 	// retry publishes nothing.
 	require.Equal(t, []realtimetest.Call{draftUpdated(t, f.examID, 2)}, f.publisher.Calls())
@@ -152,14 +166,19 @@ func TestExactReplacementRetryRecoversUnknownCommitWithoutRepublishing(t *testin
 	command.Body = strings.NewReader("notes")
 	first, err := f.service.ReplaceExamResourceContent(context.Background(), f.inv, command)
 	require.NoError(t, err)
-	// Simulate the same lost-success response as Create: the reservation is
-	// disposable and Finalize recovers the durable idempotent outcome.
+	// Simulate the same lost-success response as Create, after another editor
+	// removed the resource: the retry still recovers the committed outcome.
+	f.persistence.items = nil
 	command.Body = strings.NewReader("notes")
 	recovered, err := f.service.ReplaceExamResourceContent(context.Background(), f.inv, command)
 	require.NoError(t, err)
-	require.Equal(t, first.Resource.SelectedFileRevisionID, recovered.Resource.SelectedFileRevisionID, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
-	require.Equal(t, 2, f.persistence.reserveCalls, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
-	require.Equal(t, 2, f.persistence.finalizeCalls, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
+	require.Equal(t, store.ExamResourceReceipt{ResourceID: first.ResourceID, DraftRevision: first.DraftRevision, Changed: first.Changed, Replayed: true}, recovered, "first=%#v recovered=%#v reserve=%d finalize=%d effects", first, recovered, f.persistence.reserveCalls, f.persistence.finalizeCalls)
+	// Contract: the retry finds the committed outcome before it reserves or
+	// stores anything, so the bytes are stored once.
+	require.Equal(t, 1, f.persistence.reserveCalls, "reservations")
+	require.Equal(t, 1, f.content.storeCalls, "content storage calls")
+	require.Equal(t, 1, f.persistence.finalizeCalls, "finalizations")
+	require.Equal(t, 1, f.persistence.replayCalls, "replays")
 	// Contract: the first commit publishes one Draft update and the replayed
 	// retry publishes nothing.
 	require.Equal(t, []realtimetest.Call{draftUpdated(t, f.examID, 2)}, f.publisher.Calls())
@@ -201,8 +220,8 @@ func TestCreateUsesExplicitOverrideWhenCurrentManagerMembershipIsAbsent(t *testi
 	_, err := f.service.CreateExamResource(context.Background(), f.inv, CreateCommand{ExamID: f.examID, ExpectedDraftRevision: 1, DisplayName: "Reference", MediaType: model.ExamResourceMediaText, Body: strings.NewReader("notes"), Size: 5, ExpectedSHA256: strings.Repeat("a", 64), IdempotencyKey: "test-key"})
 	require.NoError(t, err)
 	require.Equal(t, []model.Action{model.ActionExamManageOverride}, f.decidedActions(), "action")
-	require.NotNil(t, f.persistence.reservation, "action")
-	require.True(t, f.persistence.reservation.ManagerOverride, "action")
+	require.NotNil(t, f.persistence.finalization)
+	require.Equal(t, model.ActionExamManageOverride, f.persistence.finalization.Authority.Action)
 }
 
 func TestCreateStopsWhenCurrentManagerMembershipCannotBeRead(t *testing.T) {

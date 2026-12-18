@@ -48,7 +48,6 @@ type Settings struct {
 	// or for a new connection.
 	ControlConnections int
 	QueryTimeout       time.Duration
-	MigrationTimeout   time.Duration
 	// ReadOnly opens every session with default_transaction_read_only, so
 	// PostgreSQL itself rejects any write, DDL, or sequence advance the
 	// holder attempts. Operator inspection commands open the store this way.
@@ -57,6 +56,9 @@ type Settings struct {
 	Diagnostics *logging.Logger
 	// ClockOffset lets a test advance PostgreSQL time for all its Stores.
 	ClockOffset *TestClockOffset
+	// TransactionRetry is zero, running every transaction once, unless set;
+	// SettingsFromConfig sets DefaultTransactionRetry.
+	TransactionRetry TransactionRetry
 }
 
 // SettingsFromConfig copies the database configuration into Settings. ReadOnly
@@ -70,7 +72,7 @@ func SettingsFromConfig(dataSource string, cfg config.Database) Settings {
 		ConnectionMaxIdleTime: cfg.ConnectionMaxIdleTime.Duration,
 		ControlConnections:    cfg.ControlConnections,
 		QueryTimeout:          cfg.QueryTimeout.Duration,
-		MigrationTimeout:      cfg.MigrationTimeout.Duration,
+		TransactionRetry:      DefaultTransactionRetry(),
 	}
 }
 
@@ -97,10 +99,12 @@ func (s Settings) validate() error {
 	if s.ControlConnections < 0 || s.ControlConnections > 4 {
 		return errors.New("database control connections must be between 0 and 4")
 	}
+	if err := s.TransactionRetry.validate(); err != nil {
+		return err
+	}
 	if s.ConnectionMaxLifetime <= 0 ||
 		s.ConnectionMaxIdleTime <= 0 ||
-		s.QueryTimeout <= 0 ||
-		s.MigrationTimeout <= 0 {
+		s.QueryTimeout <= 0 {
 		return errors.New("database timeouts and connection lifetimes must be greater than zero")
 	}
 	return nil
@@ -189,9 +193,9 @@ type SQLStore struct {
 	opened                       map[string]*countingConnector
 	stores                       SQLStoreStores
 	settings                     Settings
-	executionLeaseSlots          chan struct{}
 	deliveryAppendSlots          chan struct{}
 	assistantAttributionFailures atomic.Uint64
+	retrier                      *transactionRetrier
 }
 
 // sessionConnector connects with the session TimeZone fixed to UTC, replacing
@@ -251,13 +255,12 @@ func New(ctx context.Context, settings Settings) (*SQLStore, error) {
 	}
 	db, mainConnector := main.db, main.connector
 
+	retrier := &transactionRetrier{policy: settings.TransactionRetry}
 	sqlStore := &SQLStore{
-		masterX:  newSqlxDBWrapper(db, settings.QueryTimeout, storeClock{offset: settings.ClockOffset}),
+		retrier:  retrier,
+		masterX:  newSqlxDBWrapper(db, settings.QueryTimeout, storeClock{offset: settings.ClockOffset}, retrier),
 		opened:   map[string]*countingConnector{PoolMain: mainConnector},
 		settings: settings,
-		// A host-effect lease retains one connection while its owner performs
-		// ordinary Store operations. Those operations must still make progress.
-		executionLeaseSlots: make(chan struct{}, db.Stats().MaxOpenConnections-1),
 		// Detail intake cannot fill the pool with transactions waiting on
 		// attempt locks. Leave at least half the connections for control reads
 		// and mutations, independently of the durable per-candidate rate limit.
@@ -653,7 +656,7 @@ func (ss *SQLStore) attachControlPool() error {
 	if err != nil {
 		return err
 	}
-	ss.controlX = newSqlxDBWrapper(control.db, min(ss.settings.QueryTimeout, controlStatementTimeout), ss.masterX.clock())
+	ss.controlX = newSqlxDBWrapper(control.db, min(ss.settings.QueryTimeout, controlStatementTimeout), ss.masterX.clock(), ss.retrier)
 	ss.opened[PoolControl] = control.connector
 	return nil
 }

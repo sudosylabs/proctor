@@ -55,7 +55,6 @@ type AuthenticationMethodMutationResult struct {
 	Identity           *model.ExternalIdentity
 	PasswordCredential *model.PasswordCredential
 	RevokedSessions    []*model.Session
-	RevokedTokenHashes []string
 }
 
 // ExternalIdentityStore persists provider-subject links. ResolveOrProvision

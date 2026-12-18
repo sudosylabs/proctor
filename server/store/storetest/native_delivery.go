@@ -10,6 +10,7 @@ package storetest
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -188,7 +189,7 @@ func TestNativeDeliveryAppendStore(t *testing.T, ss store.Store, refill Delivery
 	audit := func() model.AuditEventID {
 		return saveIntegrityReviewAudit(t, ctx, ss, fixture, sub, model.ActionSubmissionReview).ID
 	}
-	decided, err := ss.ExamIntegrityReview().SaveDecision(ctx, &store.ExamIntegrityReviewDecisionMutation{SubmissionID: sub, ReviewID: model.NewSubmissionReviewID(), DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flags.Items[0].Flag.ID, ActorUserID: fixture.manager.ID, Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "The second display was reported once.", ChangedAt: model.NowUTC(), AuditEventID: audit(), AuditAt: model.NowUTC()}, examCommand(fixture.manager.ID, store.ExamIntegrityReviewDecisionOperation, "native-review-decision", "native-review-decision"))
+	decided, err := ss.ExamIntegrityReview().SaveDecision(ctx, &store.ExamIntegrityReviewDecisionMutation{SubmissionID: sub, ReviewID: model.NewSubmissionReviewID(), DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flags.Items[0].Flag.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionReview), Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "The second display was reported once.", ChangedAt: model.NowUTC(), AuditEventID: audit(), AuditAt: model.NowUTC()}, examCommand(fixture.manager.ID, store.ExamIntegrityReviewDecisionOperation, "native-review-decision", "native-review-decision"))
 	require.NoError(t, err)
 	before, err := ss.ExamIntegrityReview().Get(ctx, sub)
 	require.NoError(t, err)
@@ -215,7 +216,7 @@ func TestNativeDeliveryAppendStore(t *testing.T, ss store.Store, refill Delivery
 	settleReviewUploads(t, ctx, ss, fixture, connected.Attempt.ID)
 	settledReview, err := ss.ExamIntegrityReview().Get(ctx, sub)
 	require.NoError(t, err)
-	_, err = ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{SubmissionID: sub, ReviewID: decided.Review.ID, ExpectedRevision: settledReview.Review.Revision, ActorUserID: fixture.manager.ID, ChangedAt: model.NowUTC(), AuditEventID: audit(), AuditAt: model.NowUTC()}, examCommand(fixture.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "native-review-finalize", "native-review-finalize"))
+	_, err = ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{SubmissionID: sub, ReviewID: decided.Review.ID, ExpectedRevision: settledReview.Review.Revision, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionSubmissionReview), ChangedAt: model.NowUTC(), AuditEventID: audit(), AuditAt: model.NowUTC()}, examCommand(fixture.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "native-review-finalize", "native-review-finalize"))
 	require.NoError(t, err)
 
 }
@@ -380,4 +381,43 @@ func TestNativeSuspensionStore(t *testing.T, ss store.Store) {
 	require.NotNil(t, snapshot.ActiveSuspension)
 	require.Equal(t, flagged.Suspended.Suspension.ID, snapshot.ActiveSuspension.ID)
 	require.Equal(t, model.AttemptParticipationEndPolicySuspended, snapshot.LatestParticipation.EndReason)
+}
+
+// TestNativeDeliveryDetailBudgetExhaustion checks that a batch which would
+// exceed the participation's retained-record budget is refused as
+// detail_budget_exhausted, latches the stream summary-only and retains nothing.
+// exhaust fills the participation's retained records to the limit; latched
+// reports whether the participation's stream is summary-only.
+func TestNativeDeliveryDetailBudgetExhaustion(t *testing.T, ss store.Store,
+	exhaust func(*testing.T, model.AttemptParticipationID), latched func(*testing.T, model.AttemptParticipationID) bool,
+) {
+	ctx := context.Background()
+	fixture := newExamAttemptFixture(t, ctx, ss)
+	connect := &store.ExamAttemptConnect{SittingID: fixture.sitting.ID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID, DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, AttemptID: model.NewExamAttemptID(), WorkspaceID: model.NewExamAttemptWorkspaceID(), ParticipationID: model.NewAttemptParticipationID(), ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: model.HashToken(model.NewCredentialToken()), AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+	prepareExamAttemptConnect(t, ctx, ss, connect)
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, connect, examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "native-budget-connect", "native-budget-connect"))
+	require.NoError(t, err)
+	access := store.NativeDeliveryAccess{Access: store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, ConnectionID: connected.Connection.ID, CandidateUserID: connect.CandidateUserID, SessionID: connect.SessionID, DesktopRegistrationID: connect.DesktopRegistrationID, DPoPKeyThumbprint: connect.DPoPKeyThumbprint, ContinuityCredentialHash: connect.ContinuityCredentialHash}, StreamID: connected.Security.DeliveryStreamID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation}
+	at := time.Now().UTC().Truncate(time.Millisecond)
+	appendBatch := func(seq int64, key string) error {
+		t.Helper()
+		b := model.NativeSecurityBatch{StreamID: access.StreamID, BatchSequence: seq, ParticipationID: access.ParticipationID, Generation: access.Generation, SecuritySessionID: connected.Security.SecuritySessionID, PolicyDigest: connected.Security.Policy.Digest, ApplicationReleaseID: connected.Security.Policy.ApplicationReleaseID, MatrixID: connected.Security.Policy.MatrixID, Records: []model.NativeRecord{singleDisplay(seq+1, at.Add(time.Duration(seq)*time.Second))}}
+		raw, canonicalErr := b.Canonical()
+		require.NoError(t, canonicalErr)
+		_, appendErr := ss.NativeDelivery().AppendNativeDelivery(ctx, &store.NativeDeliveryAppend{Access: access, Batch: b, DesktopBuild: connect.DesktopBuild, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}, examCommand(fixture.candidate.ID, store.NativeDeliveryAppendOperation, key, model.SHA256Fingerprint(raw)))
+		return appendErr
+	}
+
+	exhaust(t, access.ParticipationID)
+	require.False(t, latched(t, access.ParticipationID), "summary-only before any refusal")
+	for _, attempt := range []struct{ seq int64 }{{1}, {2}} {
+		err = appendBatch(attempt.seq, "native-budget-"+strconv.FormatInt(attempt.seq, 10))
+		var refusal *store.NativeDeliveryRefusal
+		require.ErrorAs(t, err, &refusal, "batch %d over the record budget", attempt.seq)
+		require.Equal(t, "detail_budget_exhausted", refusal.Reason, "batch %d over the record budget", attempt.seq)
+	}
+	status, err := ss.NativeDelivery().NativeDeliveryStatus(ctx, access)
+	require.NoError(t, err)
+	require.Equal(t, int64(0), status.HighestContiguousBatchSequence, "a refused batch was retained")
+	require.True(t, latched(t, access.ParticipationID), "the refusal did not latch the stream summary-only")
 }

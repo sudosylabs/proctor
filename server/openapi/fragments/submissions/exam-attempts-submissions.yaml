@@ -365,8 +365,9 @@ components:
           description: When the candidate acknowledged the correction.
     ExamSubmissionReceiptResponse:
       description: >-
-        The receipt for a sealed Submission. It is safe to show the candidate and is the same every time it
-        is returned.
+        The receipt for a sealed Submission. It is safe to show the candidate. Everything the seal bound is the
+        same every time it is returned; `browser_activity` is the current settlement of activity still
+        arriving after the seal, and changes until it is `settled` or `incomplete`.
       type: object
       additionalProperties: false
       required:

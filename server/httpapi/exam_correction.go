@@ -8,8 +8,6 @@
 package httpapi
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -33,7 +31,7 @@ type examSittingCorrectionStageMetadata struct {
 	TargetKind         string `json:"target_kind"`
 	ReplacesResourceID string `json:"replaces_resource_id,omitempty"`
 	MediaType          string `json:"media_type"`
-	Size               *int64 `json:"size"`
+	Size               int64  `json:"size"`
 	SHA256             string `json:"sha256"`
 }
 
@@ -81,30 +79,17 @@ type examSittingCorrectionResponse struct {
 	EffectiveAt          string                      `json:"effective_at"`
 }
 
+// UnmarshalJSON refuses what the kernel's shape check allows a presence-aware
+// member: a null instruction or browser policy, which a correction cannot
+// clear. It also bounds the manifest before anything reads it.
 func (b *applyExamSittingCorrectionRequest) UnmarshalJSON(encoded []byte) error {
 	type wire applyExamSittingCorrectionRequest
 	var decoded wire
-	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
+	if err := route.DecodeJSONObject(encoded, &decoded); err != nil {
 		return err
-	}
-
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(encoded, &members); err != nil {
-		return err
-	}
-
-	resources, exists := members["resources"]
-	if !exists || bytes.Equal(bytes.TrimSpace(resources), []byte("null")) {
-		return errors.New("resources is required and must be an array")
 	}
 	if len(decoded.AffectedCapabilities) == 0 || model.ValidateCandidateCapabilities(decoded.AffectedCapabilities) != nil {
 		return errors.New("affected_capabilities must be a nonempty sorted selection")
-	}
-	if _, exists = members["candidate_summary"]; !exists {
-		return errors.New("candidate_summary is required")
-	}
-	if value, exists := members["acknowledgement_required"]; !exists || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-		return errors.New("acknowledgement_required is required")
 	}
 	if decoded.InstructionsMarkdown.IsNull() {
 		return errors.New("instructions_markdown must be a string when present")
@@ -117,16 +102,6 @@ func (b *applyExamSittingCorrectionRequest) UnmarshalJSON(encoded []byte) error 
 	}
 
 	*b = applyExamSittingCorrectionRequest(decoded)
-	return nil
-}
-
-func (i *examSittingCorrectionResourceRequest) UnmarshalJSON(encoded []byte) error {
-	type wire examSittingCorrectionResourceRequest
-	var decoded wire
-	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
-		return err
-	}
-	*i = examSittingCorrectionResourceRequest(decoded)
 	return nil
 }
 
@@ -211,10 +186,6 @@ func (h examSittingCorrectionHandlers) stage(request route.Request) (route.Proto
 	if err != nil {
 		return route.ProtocolResult{}, route.InvalidRequest(err)
 	}
-	if metadata.Size == nil {
-		return route.ProtocolResult{}, route.InvalidRequest(errors.New("size is required"))
-	}
-
 	baseRevisionID, err := model.ParseExamRevisionID(metadata.BaseRevisionID)
 	if err != nil {
 		return route.ProtocolResult{}, route.InvalidRequest(err)
@@ -251,7 +222,7 @@ func (h examSittingCorrectionHandlers) stage(request route.Request) (route.Proto
 			ResourceID:     resourceID,
 			MediaType:      model.ExamResourceMediaType(metadata.MediaType),
 			Body:           content,
-			Size:           *metadata.Size,
+			Size:           metadata.Size,
 			ExpectedSHA256: metadata.SHA256,
 			IdempotencyKey: request.IdempotencyKey,
 		},

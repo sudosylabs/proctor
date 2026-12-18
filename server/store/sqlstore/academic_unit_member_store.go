@@ -102,17 +102,24 @@ func (s SQLAcademicUnitMemberStore) Create(
 		}
 	}
 
-	encoded, appErr := model.EncodeAuditData(candidate.Auditable())
-	if appErr != nil {
-		return nil, appErr
-	}
-
 	execute := func(ctx context.Context, tx *sqlxTxWrapper) (*academicUnitMemberMutationResult, error) {
 		if err := lockAcademicUnitMemberLifecycle(ctx, tx); err != nil {
 			return nil, err
 		}
 		if err := lockAcademicUnitMember(ctx, tx, candidate.AcademicUnitID.String(), candidate.UserID.String()); err != nil {
 			return nil, err
+		}
+		if input.Immediate {
+			// After the locks that can wait, by the clock a class-scope grant
+			// reads when it looks for this membership at its own start.
+			startsAt, err := databaseWallTime(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
+			candidate.StartsAt = startsAt
+			if err = candidate.Validate(); err != nil {
+				return nil, store.NewErrInvalidInput("academic_unit_member", "value", nil).Wrap(err)
+			}
 		}
 
 		existing, err := findExactAcademicUnitMember(ctx, tx, &candidate)
@@ -149,20 +156,8 @@ func (s SQLAcademicUnitMemberStore) Create(
 			}
 		}
 
-		if ensureErr := ensureAcademicUnitMemberRangeAvailable(ctx, tx, &candidate); ensureErr != nil {
-			return nil, ensureErr
-		}
-
-		row := newAcademicUnitMemberRow(&candidate)
-		if _, namedExecErr := tx.NamedExec(ctx, `INSERT INTO academic_unit_members (
-				id, created_at, updated_at, archived_at, revision, academic_unit_id, user_id,
-				start_at, end_at
-			)
-			VALUES (
-				:id, :created_at, :updated_at, :archived_at, :revision, :academic_unit_id, :user_id,
-				:start_at, :end_at
-			)`, &row); namedExecErr != nil {
-			return nil, fmt.Errorf("create academic unit member: %w", translateError("academic_unit_member", candidate.ID.String(), namedExecErr))
+		if err = insertAcademicUnitMember(ctx, tx, &candidate); err != nil {
+			return nil, fmt.Errorf("create academic unit member: %w", err)
 		}
 
 		if input.Notice != nil {
@@ -171,6 +166,10 @@ func (s SQLAcademicUnitMemberStore) Create(
 			}
 		}
 
+		encoded, appErr := model.EncodeAuditData(candidate.Auditable())
+		if appErr != nil {
+			return nil, appErr
+		}
 		if _, err := completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", encoded, input.AuditAt); err != nil {
 			return nil, fmt.Errorf("complete academic unit member creation audit: %w", err)
 		}
@@ -218,7 +217,6 @@ func (s SQLAcademicUnitMemberStore) Save(
 		return nil, store.NewErrInvalidInput("academic_unit_member", "value", nil).Wrap(err)
 	}
 
-	row := newAcademicUnitMemberRow(&candidate)
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "academic unit member save", func(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
@@ -229,23 +227,8 @@ func (s SQLAcademicUnitMemberStore) Save(
 		if err := lockAcademicUnitMember(ctx, tx, candidate.AcademicUnitID.String(), candidate.UserID.String()); err != nil {
 			return nil, err
 		}
-		if err := ensureAcademicUnitMemberRangeAvailable(ctx, tx, &candidate); err != nil {
-			return nil, err
-		}
-
-		if _, err := tx.NamedExec(ctx, `
-			INSERT INTO academic_unit_members (
-				id, created_at, updated_at, archived_at, revision, academic_unit_id, user_id,
-				start_at, end_at
-			)
-			VALUES (
-				:id, :created_at, :updated_at, :archived_at, :revision, :academic_unit_id, :user_id,
-				:start_at, :end_at
-			)`, &row); err != nil {
-			return nil, fmt.Errorf(
-				"save academic unit member: %w",
-				translateError("academic_unit_member", candidate.ID.String(), err),
-			)
+		if err := insertAcademicUnitMember(ctx, tx, &candidate); err != nil {
+			return nil, fmt.Errorf("save academic unit member: %w", err)
 		}
 
 		return &candidate, nil
@@ -294,6 +277,26 @@ func (s SQLAcademicUnitMemberStore) ListByAcademicUnit(
 	return s.selectMembers(ctx, query.OrderBy("academic_unit_members.user_id", "academic_unit_members.id"))
 }
 
+// IsCurrentMember tests the exact unit at the same clock that starts and
+// ends immediate memberships. This read takes no row locks.
+func (s SQLAcademicUnitMemberStore) IsCurrentMember(ctx context.Context, userID model.UserID, unitID model.AcademicUnitID) (bool, error) {
+	if !userID.IsValid() || !unitID.IsValid() {
+		return false, store.NewErrInvalidInput("academic_unit_member", "identity", nil)
+	}
+	db := s.GetMaster()
+	var current bool
+	err := db.Get(ctx, &current, `WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
+		SELECT EXISTS (
+			SELECT 1 FROM academic_unit_members m CROSS JOIN decision
+			WHERE m.user_id = ? AND m.academic_unit_id = ? AND m.archived_at IS NULL
+			  AND m.start_at <= decision.at AND (m.end_at IS NULL OR decision.at < m.end_at)
+		)`, db.clock().offsetMicroseconds(), userID.String(), unitID.String())
+	if err != nil {
+		return false, fmt.Errorf("check current academic unit membership: %w", err)
+	}
+	return current, nil
+}
+
 // ListActiveByUser returns the unarchived academic unit memberships of userID
 // that are active at at.
 func (s SQLAcademicUnitMemberStore) ListActiveByUser(
@@ -310,7 +313,8 @@ func (s SQLAcademicUnitMemberStore) ListActiveByUser(
 		OrderBy("academic_unit_members.academic_unit_id", "academic_unit_members.id"))
 }
 
-// End ends the academic unit membership at input.EndAt, fenced on
+// End ends the academic unit membership at input.EndAt, or at database time
+// with input.Immediate, fenced on
 // ExpectedRevision, and may enqueue an assignment-ended notice mail in the same
 // transaction. Ending an already-ended membership is a conflict without
 // input.Command, and an audited no-op (input.NoOp set) under a command
@@ -380,7 +384,16 @@ func (s SQLAcademicUnitMemberStore) End(ctx context.Context, input *store.Academ
 			}
 		}
 
-		ended, err := s.endAcademicUnitMember(ctx, tx, input.ID, input.ExpectedRevision, input.EndAt)
+		endAt := input.EndAt
+		if input.Immediate {
+			// Under the lifecycle lock, by the clock authorization reads: the
+			// membership and the Invitation-origin grants it ends stop applying
+			// when this commits, not when a fast node's clock says so.
+			if endAt, err = databaseWallTime(ctx, tx); err != nil {
+				return nil, err
+			}
+		}
+		ended, err := s.endAcademicUnitMember(ctx, tx, input.ID, input.ExpectedRevision, endAt)
 		if err != nil {
 			return nil, err
 		}
@@ -584,6 +597,17 @@ func (s SQLAcademicUnitMemberStore) endAcademicUnitMember(
 		return nil, err
 	}
 
+	// Checking what a role allows locks its bindings by ID, so they are locked in
+	// that order here too. An update alone would take them in any order.
+	if _, err = tx.Exec(ctx, `SELECT rb.id
+		FROM role_bindings rb
+		WHERE rb.origin_academic_unit_member_id = ?
+			AND rb.origin_invitation_id IS NOT NULL
+			AND rb.archived_at IS NULL
+		ORDER BY rb.id
+		FOR UPDATE`, id); err != nil {
+		return nil, fmt.Errorf("lock Invitation-origin Role Bindings: %w", err)
+	}
 	if _, err = tx.Exec(ctx, `UPDATE role_bindings rb
 		SET updated_at = GREATEST(rb.updated_at, ?), end_at = ?
 		WHERE rb.origin_academic_unit_member_id = ?
@@ -620,6 +644,35 @@ func lockAcademicUnitMemberLifecycle(ctx context.Context, executor sqlxExecutor)
 func lockAcademicUnitMember(ctx context.Context, executor sqlxExecutor, unitID, userID string) error {
 	if err := lockAdvisory(ctx, executor, advisoryLockKey("academic-unit-member", unitID, userID)); err != nil {
 		return fmt.Errorf("lock academic unit member: %w", err)
+	}
+	return nil
+}
+
+// insertAcademicUnitMember adds a membership to a unit that stays active until
+// the transaction ends. The caller holds the membership's locks.
+func insertAcademicUnitMember(ctx context.Context, tx *sqlxTxWrapper, member *model.AcademicUnitMember) error {
+	if err := ensureAcademicUnitMemberRangeAvailable(ctx, tx, member); err != nil {
+		return err
+	}
+	active, err := holdActiveRow(ctx, tx, "academic_units", member.AcademicUnitID.String())
+	if err != nil {
+		return err
+	}
+	if !active {
+		return store.NewErrReference("academic_unit_member", "academic_unit_members_academic_unit_id_fkey", nil)
+	}
+
+	row := newAcademicUnitMemberRow(member)
+	if _, err = tx.NamedExec(ctx, `
+		INSERT INTO academic_unit_members (
+			id, created_at, updated_at, archived_at, revision, academic_unit_id, user_id,
+			start_at, end_at
+		)
+		VALUES (
+			:id, :created_at, :updated_at, :archived_at, :revision, :academic_unit_id, :user_id,
+			:start_at, :end_at
+		)`, &row); err != nil {
+		return translateError("academic_unit_member", member.ID.String(), err)
 	}
 	return nil
 }

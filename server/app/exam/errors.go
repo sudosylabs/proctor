@@ -25,7 +25,6 @@ var examStoreErrors = apperror.StoreTable{
 		"exam_active":                     "exam.active",
 		"exam_draft_revision":             "exam.draft.revision_conflict",
 		"exam_revision":                   "exam.revision_conflict",
-		"exam_draft_no_changes":           "exam.draft.no_changes",
 		"exam_revision_no_changes":        "exam.revision.no_changes",
 		"exam_revision_capacity":          "exam.revision.capacity_exceeded",
 		"exam_manager_exists":             "exam.manager.exists",
@@ -39,10 +38,11 @@ var examStoreErrors = apperror.StoreTable{
 		"assistant_profile_unusable":      "exam.assistant.profile_unusable",
 		"execution_disabled":              "exam.execution.disabled",
 	},
-	NotFound:    "exam.not_found",
-	Conflict:    "exam.conflict",
-	Invalid:     "exam.invalid",
-	Unavailable: "exam.unavailable",
+	AuthorityLost: "exam.not_found",
+	NotFound:      "exam.not_found",
+	Conflict:      "exam.conflict",
+	Invalid:       "exam.invalid",
+	Unavailable:   "exam.unavailable",
 }
 
 func (a *Authoring) recordOperational(event string, err error) {
@@ -57,22 +57,17 @@ func (p *Publication) recordOperational(event string, err error) {
 	}
 }
 
-// examRecordsStoreErrors reports an authorization refusal found by the store
-// as a missing exam.
-var examRecordsStoreErrors = examStoreErrors.With(
-	apperror.StoreRule{Kind: apperror.StoreConflict, Entity: "authorization", Code: "exam.not_found"})
-
 var examExportStoreErrors = apperror.StoreTable{
-	Rules: append([]apperror.StoreRule{{Kind: apperror.StoreConflict, Entity: "authorization", Code: "exam.export.not_found"}},
-		apperror.Conflicts("exam_export", map[string]apperror.Code{
-			"policy_unconfigured": "exam.export.policy_unconfigured",
-			"limit":               "exam.export.limit",
-			"source_retired":      "exam.export.source_retired",
-			"scope_changed":       "exam.export.scope_changed",
-			"expired":             "exam.export.expired",
-			"claim_lost":          "exam.export.claim_lost",
-		})...),
-	NotFound:    "exam.export.not_found",
-	Conflict:    "exam.export.conflict",
-	Unavailable: "exam.export.unavailable",
+	Rules: apperror.Conflicts("exam_export", map[string]apperror.Code{
+		"policy_unconfigured": "exam.export.policy_unconfigured",
+		"limit":               "exam.export.limit",
+		"source_retired":      "exam.export.source_retired",
+		"scope_changed":       "exam.export.scope_changed",
+		"expired":             "exam.export.expired",
+		"claim_lost":          "exam.export.claim_lost",
+	}),
+	AuthorityLost: "exam.export.not_found",
+	NotFound:      "exam.export.not_found",
+	Conflict:      "exam.export.conflict",
+	Unavailable:   "exam.export.unavailable",
 }

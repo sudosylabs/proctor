@@ -52,7 +52,7 @@ func TestLifecycleDomainEvents(t *testing.T, ss store.Store, find LifecycleDomai
 		started.OccurredAt, connected.Participation.StartedAt)
 
 	paused, err := ss.ExamSitting().Pause(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
-		SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: fixture.sitting.Revision,
+		SittingID: fixture.sitting.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: fixture.sitting.Revision,
 		PrivateReason: "lifecycle event pause", ChangedAt: model.NowUTC(),
 		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC()},
 		examCommand(fixture.manager.ID, "exam.sitting.pause", "lifecycle-events-pause", "lifecycle-events-pause"))
@@ -60,7 +60,7 @@ func TestLifecycleDomainEvents(t *testing.T, ss store.Store, find LifecycleDomai
 	requireOneLifecycleEvent(t, ctx, ss, find, model.DomainEventTopicExamSittingPaused, "sitting_id", fixture.sitting.ID.String(), sittingData)
 
 	resumed, err := ss.ExamSitting().Resume(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
-		SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: paused.Value.Sitting.Revision,
+		SittingID: fixture.sitting.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: paused.Value.Sitting.Revision,
 		PrivateReason: "lifecycle event resume", ChangedAt: model.NowUTC(),
 		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC()},
 		examCommand(fixture.manager.ID, "exam.sitting.resume", "lifecycle-events-resume", "lifecycle-events-resume"))
@@ -82,7 +82,7 @@ func TestLifecycleDomainEvents(t *testing.T, ss store.Store, find LifecycleDomai
 
 	closeAt := model.NowUTC()
 	_, err = ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
-		SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: resumed.Value.Sitting.Revision,
+		SittingID: fixture.sitting.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: resumed.Value.Sitting.Revision,
 		FinalizeJob:   newExamSittingFinalizeJob(t, fixture.sitting.ID, resumed.Value.Sitting.Revision+1, closeAt),
 		PrivateReason: "lifecycle event close", ChangedAt: closeAt,
 		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC()},

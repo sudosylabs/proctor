@@ -51,13 +51,18 @@ func TestExamAttemptScreenClipStore(t *testing.T, ss store.Store) {
 	})
 
 	fixture := newExamAttemptFixtureWithScreenRecording(t, ctx, ss)
+	supervising := supervisingCandidate(t, ctx, ss, fixture)
 	connected, access, _ := connectScreenClipAttempt(t, ctx, ss, fixture, "on")
 
 	self := screenClipRequest(t, ctx, ss, fixture, connected.Attempt.ID)
-	self.Clip.RequestedByUserID = fixture.candidate.ID
+	self.Clip.RequestedByUserID, self.Authority = supervising.UserID(), supervising
 	_, err := ss.ExamAttemptScreenClip().RequestScreenClip(ctx, self,
+		examCommand(fixture.candidate.ID, store.ExamAttemptScreenClipRequestOperation, "clip-override", "clip-override"))
+	require.ErrorAs(t, err, new(*store.ErrInvalidInput), "only a manager of the exam asks for a clip")
+	self.Authority.Action = model.ActionExamSittingManage
+	_, err = ss.ExamAttemptScreenClip().RequestScreenClip(ctx, self,
 		examCommand(fixture.candidate.ID, store.ExamAttemptScreenClipRequestOperation, "clip-self", "clip-self"))
-	require.True(t, store.IsNotFound(err), "a candidate cannot request clips of their own Attempt")
+	requireCommandAuthorityRefused(t, err)
 
 	future := screenClipRequest(t, ctx, ss, fixture, connected.Attempt.ID)
 	future.Clip.Range = model.ScreenClipRange{Start: DatabaseNow(t, ss), End: DatabaseNow(t, ss).Add(time.Hour)}
@@ -189,7 +194,7 @@ func TestScreenClipParticipationOwnership(t *testing.T, ss store.Store,
 	require.NoError(t, err)
 	_, err = ss.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{
 		ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: first.Attempt.ID, SuspensionID: expired.Suspension.ID,
-		ActorUserID: fixture.manager.ID, ExpectedRevision: expired.Attempt.Revision, PrivateReason: "verified device replacement",
+		Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: expired.Attempt.Revision, PrivateReason: "verified device replacement",
 		AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss),
 	}, examCommand(fixture.manager.ID, store.ExamAttemptReallowOperation, "ownership-reallow", "ownership-reallow"))
 	require.NoError(t, err)
@@ -285,6 +290,7 @@ func screenClipRequest(
 	require.NoError(t, err)
 	return &store.ExamAttemptScreenClipRequest{
 		ExamID: fixture.examID, SittingID: fixture.sitting.ID, Clip: clip,
+		Authority:    examAuthority(t, ctx, ss, fixture.examID, clip.RequestedByUserID, model.ActionExamSittingManage),
 		AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss),
 	}
 }

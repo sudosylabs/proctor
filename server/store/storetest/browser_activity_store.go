@@ -115,7 +115,7 @@ func testBrowserActivityLifecycle(t *testing.T, ss store.Store, refill DeliveryR
 	assertBrowserActivityAcknowledgement(t, acknowledgement, sourceID, 66, 66, nil, false)
 
 	paused, err := ss.ExamSitting().Pause(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
-		SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: fixture.sitting.Revision,
+		SittingID: fixture.sitting.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: fixture.sitting.Revision,
 		PrivateReason: "prove Browser Activity is fenced while paused", ChangedAt: DatabaseNow(t, ss),
 		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.manager.ID, "exam.sitting.pause", "browser-activity-pause", "browser-activity-pause"))
@@ -147,7 +147,7 @@ func testBrowserActivityLifecycle(t *testing.T, ss store.Store, refill DeliveryR
 	})
 	requireConflictConstraint(t, err, "exam_sitting_state")
 	resumed, err := ss.ExamSitting().Resume(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
-		SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: paused.Value.Sitting.Revision,
+		SittingID: fixture.sitting.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: paused.Value.Sitting.Revision,
 		PrivateReason: "finish Browser Activity conformance", ChangedAt: DatabaseNow(t, ss),
 		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.manager.ID, "exam.sitting.resume", "browser-activity-resume", "browser-activity-resume"))
@@ -377,7 +377,7 @@ func testBrowserActivitySourceLimit(t *testing.T, ss store.Store) {
 		policy, newErr := model.NewBrowserPolicy(true, "start", []model.BrowserPolicyRule{{RuleID: "start", Origin: "https://example.edu", PathPrefix: fmt.Sprintf("/revision-%d", index), HostMatch: model.BrowserPolicyHostExact, AllowRedirects: true, BlockedNavigationOutcome: model.BrowserPolicyBlockedNavigationRecord}})
 		require.NoError(t, newErr)
 		key := fmt.Sprintf("source-capacity-correction-%d", index)
-		corrected, newErr := ss.ExamCorrection().Apply(ctx, &store.ExamCorrectionApplication{RevisionID: model.NewExamRevisionID(), ExamID: f.examID, SittingID: f.sitting.ID, CurrentRevisionID: f.revisionID, ExpectedSittingRevision: f.sitting.Revision, ActorUserID: f.manager.ID, Resources: []store.ExamCorrectionResourceManifestItem{}, BrowserPolicy: &policy, CandidateSummary: "Updated browser references", AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser}, PrivateReason: "Verify independent Browser source budgets", AppliedAt: DatabaseNow(t, ss), AuditEventID: saveExamSittingAudit(t, ctx, ss, f.manager.ID, f.examID, f.unitID).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, "exam.sitting.correction.apply", key, key))
+		corrected, newErr := ss.ExamCorrection().Apply(ctx, &store.ExamCorrectionApplication{RevisionID: model.NewExamRevisionID(), ExamID: f.examID, SittingID: f.sitting.ID, CurrentRevisionID: f.revisionID, ExpectedSittingRevision: f.sitting.Revision, Authority: examAuthority(t, ctx, ss, f.examID, f.manager.ID, model.ActionExamSittingManage), Resources: []store.ExamCorrectionResourceManifestItem{}, BrowserPolicy: &policy, CandidateSummary: "Updated browser references", AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser}, PrivateReason: "Verify independent Browser source budgets", AppliedAt: DatabaseNow(t, ss), AuditEventID: saveExamSittingAudit(t, ctx, ss, f.manager.ID, f.examID, f.unitID).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, "exam.sitting.correction.apply", key, key))
 		require.NoError(t, newErr)
 		f.revisionID, f.sitting = corrected.Revision.ID, corrected.Sitting.Sitting
 		next := browserSourceID(200 + index)

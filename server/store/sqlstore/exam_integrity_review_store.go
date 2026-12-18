@@ -763,18 +763,11 @@ func (s *SQLExamIntegrityReviewStore) SaveDecision(
 		command,
 		input.AuditEventID,
 		input.AuditAt,
-		input.ActorUserID,
-		input.ManagerOverride,
 		func(ctx context.Context, tx *sqlxTxWrapper) (examIntegrityReviewOutcome, error) {
-			return saveReviewDecision(ctx, tx, input)
-		},
-		func(ctx context.Context, tx *sqlxTxWrapper, value examIntegrityReviewOutcome, original string) error {
-			if err := guardExamSittingManagerExam(ctx, tx, value.Authorization.ExamID, input.ActorUserID, input.ManagerOverride, true); err != nil {
-				return err
-			}
-			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
-				integrityReviewAudit(value, true, original),
-			)
+			return changeReview(ctx, tx, input.SubmissionID, input.Authority,
+				func(auth *store.ExamIntegrityReviewAuthorization) (examIntegrityReviewOutcome, error) {
+					return saveReviewDecision(ctx, tx, input, auth)
+				})
 		},
 	)
 }
@@ -793,18 +786,11 @@ func (s *SQLExamIntegrityReviewStore) UpdateDraft(
 		command,
 		input.AuditEventID,
 		input.AuditAt,
-		input.ActorUserID,
-		input.ManagerOverride,
 		func(ctx context.Context, tx *sqlxTxWrapper) (examIntegrityReviewOutcome, error) {
-			return updateReviewDraft(ctx, tx, input)
-		},
-		func(ctx context.Context, tx *sqlxTxWrapper, value examIntegrityReviewOutcome, original string) error {
-			if err := guardExamSittingManagerExam(ctx, tx, value.Authorization.ExamID, input.ActorUserID, input.ManagerOverride, true); err != nil {
-				return err
-			}
-			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
-				integrityReviewAudit(value, true, original),
-			)
+			return changeReview(ctx, tx, input.SubmissionID, input.Authority,
+				func(auth *store.ExamIntegrityReviewAuthorization) (examIntegrityReviewOutcome, error) {
+					return updateReviewDraft(ctx, tx, input, auth)
+				})
 		},
 	)
 }
@@ -814,7 +800,7 @@ func (s *SQLExamIntegrityReviewStore) Finalize(
 	input *store.ExamIntegrityReviewFinalize,
 	command *store.CommandIdempotency,
 ) (*store.ExamIntegrityReviewMutationResult, error) {
-	if err := validateReviewFinalizeInput(input, command, store.ExamIntegrityReviewFinalizeOperation); err != nil {
+	if err := validateReviewFinalizeInput(input, command, store.ExamIntegrityReviewFinalizeOperation, model.ActionSubmissionReview); err != nil {
 		return nil, err
 	}
 	return s.runReviewMutation(
@@ -823,18 +809,11 @@ func (s *SQLExamIntegrityReviewStore) Finalize(
 		command,
 		input.AuditEventID,
 		input.AuditAt,
-		input.ActorUserID,
-		input.ManagerOverride,
 		func(ctx context.Context, tx *sqlxTxWrapper) (examIntegrityReviewOutcome, error) {
-			return finalizeReview(ctx, tx, input)
-		},
-		func(ctx context.Context, tx *sqlxTxWrapper, value examIntegrityReviewOutcome, original string) error {
-			if err := guardExamSittingManagerExam(ctx, tx, value.Authorization.ExamID, input.ActorUserID, input.ManagerOverride, true); err != nil {
-				return err
-			}
-			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
-				integrityReviewAudit(value, true, original),
-			)
+			return changeReview(ctx, tx, input.SubmissionID, input.Authority,
+				func(auth *store.ExamIntegrityReviewAuthorization) (examIntegrityReviewOutcome, error) {
+					return finalizeReview(ctx, tx, input, auth)
+				})
 		},
 	)
 }
@@ -851,14 +830,13 @@ func (s *SQLExamIntegrityReviewStore) Release(
 	probe := &store.ExamIntegrityReviewFinalize{
 		SubmissionID:     input.SubmissionID,
 		ReviewID:         input.ReviewID,
-		ActorUserID:      input.ActorUserID,
-		ManagerOverride:  input.ManagerOverride,
+		Authority:        input.Authority,
 		ExpectedRevision: input.ExpectedRevision,
 		ChangedAt:        input.ChangedAt,
 		AuditEventID:     input.AuditEventID,
 		AuditAt:          input.AuditAt,
 	}
-	if err := validateReviewFinalizeInput(probe, command, store.ExamIntegrityReviewReleaseOperation); err != nil {
+	if err := validateReviewFinalizeInput(probe, command, store.ExamIntegrityReviewReleaseOperation, model.ActionSubmissionRelease); err != nil {
 		return nil, err
 	}
 
@@ -868,18 +846,8 @@ func (s *SQLExamIntegrityReviewStore) Release(
 		command,
 		input.AuditEventID,
 		input.AuditAt,
-		input.ActorUserID,
-		input.ManagerOverride,
 		func(ctx context.Context, tx *sqlxTxWrapper) (examIntegrityReviewOutcome, error) {
 			return releaseReview(ctx, tx, input)
-		},
-		func(ctx context.Context, tx *sqlxTxWrapper, value examIntegrityReviewOutcome, original string) error {
-			if err := guardExamSittingManagerExam(ctx, tx, value.Authorization.ExamID, input.ActorUserID, input.ManagerOverride, true); err != nil {
-				return err
-			}
-			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
-				integrityReviewAudit(value, true, original),
-			)
 		},
 	)
 }
@@ -895,14 +863,13 @@ func (s *SQLExamIntegrityReviewStore) Reopen(
 	probe := &store.ExamIntegrityReviewFinalize{
 		SubmissionID:     input.SubmissionID,
 		ReviewID:         input.ReviewID,
-		ActorUserID:      input.ActorUserID,
-		ManagerOverride:  input.ManagerOverride,
+		Authority:        input.Authority,
 		ExpectedRevision: input.ExpectedRevision,
 		ChangedAt:        input.ChangedAt,
 		AuditEventID:     input.AuditEventID,
 		AuditAt:          input.AuditAt,
 	}
-	if err := validateReviewFinalizeInput(probe, command, store.ExamIntegrityReviewReopenOperation); err != nil {
+	if err := validateReviewFinalizeInput(probe, command, store.ExamIntegrityReviewReopenOperation, model.ActionSubmissionReview); err != nil {
 		return nil, err
 	}
 
@@ -912,18 +879,11 @@ func (s *SQLExamIntegrityReviewStore) Reopen(
 		command,
 		input.AuditEventID,
 		input.AuditAt,
-		input.ActorUserID,
-		input.ManagerOverride,
 		func(ctx context.Context, tx *sqlxTxWrapper) (examIntegrityReviewOutcome, error) {
-			return reopenReview(ctx, tx, input)
-		},
-		func(ctx context.Context, tx *sqlxTxWrapper, value examIntegrityReviewOutcome, original string) error {
-			if err := guardExamSittingManagerExam(ctx, tx, value.Authorization.ExamID, input.ActorUserID, input.ManagerOverride, true); err != nil {
-				return err
-			}
-			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
-				integrityReviewAudit(value, true, original),
-			)
+			return changeReview(ctx, tx, input.SubmissionID, input.Authority,
+				func(auth *store.ExamIntegrityReviewAuthorization) (examIntegrityReviewOutcome, error) {
+					return reopenReview(ctx, tx, input, auth)
+				})
 		},
 	)
 }
@@ -931,12 +891,12 @@ func (s *SQLExamIntegrityReviewStore) Reopen(
 // reopenReview keeps the decisions and the earlier finalization's inventory
 // and snapshot, which stay keyed by their finalization revision. A pending
 // release reservation belongs to the finalized revision, so it goes.
-func reopenReview(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamIntegrityReviewReopen) (examIntegrityReviewOutcome, error) {
-	auth, err := lockReviewScope(ctx, tx, input.SubmissionID, input.ActorUserID, input.ManagerOverride)
-	if err != nil {
-		return examIntegrityReviewOutcome{}, err
-	}
-
+func reopenReview(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	input *store.ExamIntegrityReviewReopen,
+	auth *store.ExamIntegrityReviewAuthorization,
+) (examIntegrityReviewOutcome, error) {
 	review, err := loadReviewForMutation(ctx, tx, input.SubmissionID)
 	if err != nil {
 		return examIntegrityReviewOutcome{}, err
@@ -967,7 +927,7 @@ func reopenReview(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamInteg
 			submission_review_id, review_revision, actor_user_id, reason, reopened_at
 		)
 		VALUES (?, ?, ?, ?, ?)`,
-		review.ID.String(), review.Revision, input.ActorUserID.String(), input.Reason, review.UpdatedAt); err != nil {
+		review.ID.String(), review.Revision, input.Authority.UserID().String(), input.Reason, review.UpdatedAt); err != nil {
 		return examIntegrityReviewOutcome{}, fmt.Errorf("record Integrity Review reopening: %w", err)
 	}
 	if err = invalidateSittingRecordsForIntegrity(ctx, tx, auth.SittingID, review.UpdatedAt); err != nil {
@@ -992,79 +952,93 @@ func (s *SQLExamIntegrityReviewStore) PrepareRelease(
 	submissionID := input.SubmissionID
 	reviewID := input.ReviewID
 	expectedRevision := input.ExpectedRevision
-	if !submissionID.IsValid() || !reviewID.IsValid() || expectedRevision < 1 {
+	if !submissionID.IsValid() || !reviewID.IsValid() || expectedRevision < 1 ||
+		!input.Authority.IsFor(model.ActionSubmissionRelease) {
 		return nil, store.NewErrInvalidInput("submission_review", "release_preparation", nil)
 	}
 
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "prepare Student Result release", func(ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.ExamIntegrityReviewReleasePreparation, error) {
-		if err := requireLiveSubmissionIntegrity(ctx, tx, submissionID); err != nil {
+		return changeReview(ctx, tx, submissionID, input.Authority,
+			func(*store.ExamIntegrityReviewAuthorization) (*store.ExamIntegrityReviewReleasePreparation, error) {
+				return prepareResultRelease(ctx, tx, submissionID, reviewID, expectedRevision)
+			})
+	})
+}
+
+func prepareResultRelease(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	submissionID model.SubmissionID,
+	reviewID model.SubmissionReviewID,
+	expectedRevision int64,
+) (*store.ExamIntegrityReviewReleasePreparation, error) {
+	if err := requireLiveSubmissionIntegrity(ctx, tx, submissionID); err != nil {
+		return nil, err
+	}
+
+	review, err := loadReviewForMutation(ctx, tx, submissionID)
+	if err != nil {
+		return nil, err
+	}
+	if review.ID != reviewID {
+		return nil, store.NewErrConflict("submission_review", "integrity_review_revision", nil)
+	}
+
+	replayed := review.State == model.SubmissionReviewFinalized &&
+		review.ReleaseState == model.SubmissionReviewReleased &&
+		review.Revision == expectedRevision+1
+	fresh := review.State == model.SubmissionReviewFinalized &&
+		review.ReleaseState == model.SubmissionReviewWithheld &&
+		review.Revision == expectedRevision
+	if !fresh && !replayed {
+		return nil, store.NewErrConflict("submission_review", "integrity_review_state", nil)
+	}
+	if fresh {
+		if err = requireSettledReviewDelivery(ctx, tx, submissionID); err != nil {
 			return nil, err
 		}
+	}
 
-		review, err := loadReviewForMutation(ctx, tx, submissionID)
-		if err != nil {
-			return nil, err
-		}
-		if review.ID != reviewID {
-			return nil, store.NewErrConflict("submission_review", "integrity_review_revision", nil)
-		}
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, fmt.Errorf("read Student Result release time: %w", err)
+	}
 
-		replayed := review.State == model.SubmissionReviewFinalized &&
-			review.ReleaseState == model.SubmissionReviewReleased &&
-			review.Revision == expectedRevision+1
-		fresh := review.State == model.SubmissionReviewFinalized &&
-			review.ReleaseState == model.SubmissionReviewWithheld &&
-			review.Revision == expectedRevision
-		if !fresh && !replayed {
-			return nil, store.NewErrConflict("submission_review", "integrity_review_state", nil)
-		}
-		if fresh {
-			if err = requireSettledReviewDelivery(ctx, tx, submissionID); err != nil {
-				return nil, err
-			}
-		}
+	// PostgreSQL time chooses the release instant, raised to the review's own
+	// lifecycle so a node-clock finalization never postdates its release.
+	releaseAt := resultReleaseInstant(databaseNow, review)
+	if replayed {
+		return &store.ExamIntegrityReviewReleasePreparation{Replayed: true, ReleaseAt: releaseAt}, nil
+	}
 
-		databaseNow, err := databaseWallTime(ctx, tx)
-		if err != nil {
-			return nil, fmt.Errorf("read Student Result release time: %w", err)
-		}
-
-		// PostgreSQL time chooses the release instant, raised to the review's own
-		// lifecycle so a node-clock finalization never postdates its release.
-		releaseAt := resultReleaseInstant(databaseNow, review)
-		if replayed {
-			return &store.ExamIntegrityReviewReleasePreparation{Replayed: true, ReleaseAt: releaseAt}, nil
-		}
-
-		if _, err = tx.Exec(
-			ctx,
-			`INSERT INTO submission_review_release_preparations (
+	if _, err = tx.Exec(
+		ctx,
+		`INSERT INTO submission_review_release_preparations (
 				submission_review_id, submission_id, expected_review_revision, release_at
 			)
 			VALUES (?, ?, ?, ?)
 			ON CONFLICT (submission_review_id) DO UPDATE SET release_at = EXCLUDED.release_at
 			WHERE submission_review_release_preparations.submission_id = EXCLUDED.submission_id
 				AND submission_review_release_preparations.expected_review_revision = EXCLUDED.expected_review_revision`,
-			reviewID.String(),
-			submissionID.String(),
-			expectedRevision,
-			releaseAt,
-		); err != nil {
-			return nil, fmt.Errorf("reserve Student Result release time: %w", err)
-		}
+		reviewID.String(),
+		submissionID.String(),
+		expectedRevision,
+		releaseAt,
+	); err != nil {
+		return nil, fmt.Errorf("reserve Student Result release time: %w", err)
+	}
 
-		preparation, err := lockResultReleasePreparation(ctx, tx, reviewID)
-		if err != nil {
-			return nil, err
-		}
-		if preparation.SubmissionID != submissionID.String() || preparation.ExpectedReviewRevision != expectedRevision {
-			return nil, store.NewErrConflict("submission_review", "result_release_time", nil)
-		}
+	preparation, err := lockResultReleasePreparation(ctx, tx, reviewID)
+	if err != nil {
+		return nil, err
+	}
+	if preparation.SubmissionID != submissionID.String() || preparation.ExpectedReviewRevision != expectedRevision {
+		return nil, store.NewErrConflict("submission_review", "result_release_time", nil)
+	}
 
-		return &store.ExamIntegrityReviewReleasePreparation{ReleaseAt: model.TimeUTC(preparation.ReleaseAt)}, nil
-	})
+	return &store.ExamIntegrityReviewReleasePreparation{ReleaseAt: model.TimeUTC(preparation.ReleaseAt)}, nil
 }
 
 func (s *SQLExamIntegrityReviewStore) runReviewMutation(
@@ -1073,10 +1047,7 @@ func (s *SQLExamIntegrityReviewStore) runReviewMutation(
 	command *store.CommandIdempotency,
 	auditID model.AuditEventID,
 	auditAt time.Time,
-	actorID model.UserID,
-	override bool,
 	execute func(context.Context, *sqlxTxWrapper) (examIntegrityReviewOutcome, error),
-	replay func(context.Context, *sqlxTxWrapper, examIntegrityReviewOutcome, string) error,
 ) (*store.ExamIntegrityReviewMutationResult, error) {
 	result, err := runIdempotentMutation(ctx, s.SQLStore, name, idempotentMutation[examIntegrityReviewOutcome]{
 		command:      command,
@@ -1085,12 +1056,13 @@ func (s *SQLExamIntegrityReviewStore) runReviewMutation(
 		encode:       encodeExamIntegrityReviewOutcome,
 		decode:       decodeExamIntegrityReviewOutcome,
 		hydrateReplay: func(ctx context.Context, tx *sqlxTxWrapper, value examIntegrityReviewOutcome) (examIntegrityReviewOutcome, error) {
-			// Replay still checks authoritative retirement when the original audit
-			// is reused; completeReplay alone is skipped in that retry path.
-			_, err := lockReviewScope(ctx, tx, value.Authorization.SubmissionID, actorID, override)
-			return value, err
+			// Content that retention has removed is not given out again, also when a
+			// retry reuses the original audit and completeReplay does not run.
+			return value, requireLiveSubmissionIntegrity(ctx, tx, value.Authorization.SubmissionID)
 		},
-		completeReplay: replay,
+		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value examIntegrityReviewOutcome, originalAuditID string) error {
+			return completeCommandAudit(ctx, tx, auditID, auditAt, integrityReviewAudit(value, true, originalAuditID))
+		},
 	})
 	if err != nil {
 		return nil, err
@@ -1113,7 +1085,7 @@ func validateReviewDecisionInput(input *store.ExamIntegrityReviewDecisionMutatio
 		!input.ReviewID.IsValid() ||
 		!input.DecisionID.IsValid() ||
 		!input.FlagID.IsValid() ||
-		!input.ActorUserID.IsValid() ||
+		!input.Authority.IsFor(model.ActionSubmissionReview) ||
 		input.ExpectedReviewRevision < 0 ||
 		input.ExpectedRevision < 0 ||
 		input.ChangedAt.IsZero() ||
@@ -1131,7 +1103,7 @@ func validateReviewDraftInput(input *store.ExamIntegrityReviewDraftMutation, com
 		command.Operation != store.ExamIntegrityReviewDraftOperation ||
 		!input.SubmissionID.IsValid() ||
 		!input.ReviewID.IsValid() ||
-		!input.ActorUserID.IsValid() ||
+		!input.Authority.IsFor(model.ActionSubmissionReview) ||
 		input.ExpectedRevision < 0 ||
 		input.ChangedAt.IsZero() ||
 		!input.AuditEventID.IsValid() ||
@@ -1139,20 +1111,20 @@ func validateReviewDraftInput(input *store.ExamIntegrityReviewDraftMutation, com
 		return store.NewErrInvalidInput("submission_review", "draft", nil)
 	}
 
-	if _, err := model.NewSubmissionReview(input.ReviewID, input.SubmissionID, input.ActorUserID, input.ChangedAt); err != nil {
+	if _, err := model.NewSubmissionReview(input.ReviewID, input.SubmissionID, input.Authority.UserID(), input.ChangedAt); err != nil {
 		return store.NewErrInvalidInput("submission_review", "draft", nil).Wrap(err)
 	}
 
 	return nil
 }
 
-func validateReviewFinalizeInput(input *store.ExamIntegrityReviewFinalize, command *store.CommandIdempotency, operation string) error {
+func validateReviewFinalizeInput(input *store.ExamIntegrityReviewFinalize, command *store.CommandIdempotency, operation string, action model.Action) error {
 	if input == nil ||
 		command == nil ||
 		command.Operation != operation ||
 		!input.SubmissionID.IsValid() ||
 		!input.ReviewID.IsValid() ||
-		!input.ActorUserID.IsValid() ||
+		!input.Authority.IsFor(action) ||
 		input.ExpectedRevision < 1 ||
 		input.ChangedAt.IsZero() ||
 		!input.AuditEventID.IsValid() ||
@@ -1163,35 +1135,64 @@ func validateReviewFinalizeInput(input *store.ExamIntegrityReviewFinalize, comma
 	return nil
 }
 
-func lockReviewScope(
+// changeReview makes one change that someone was authorized to make to the
+// review of a submission. An archived exam's submissions are still reviewed.
+func changeReview[T any](
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	submissionID model.SubmissionID,
-	actorID model.UserID,
-	override bool,
-) (*store.ExamIntegrityReviewAuthorization, error) {
-	// Submission identity is immutable. Resolve its owning exam without taking
-	// a lower-aggregate lock, then preserve the installation lock order by
-	// authorizing/locking the exam before locking submission and attempt.
-	examIDString, readErr := getOne[string](ctx, tx, "submission", submissionID.String(), `SELECT a.exam_id
+	actor store.ExamAuthority,
+	change func(*store.ExamIntegrityReviewAuthorization) (T, error),
+) (T, error) {
+	var none T
+	authority, err := lockAuthority(ctx, tx, actor.Principal)
+	if err != nil {
+		return none, err
+	}
+	return changeReviewWith(ctx, tx, authority, submissionID, actor, change)
+}
+
+// changeReviewWith is the rest of changeReview, for a change that must lock
+// other rows between the actor's credential and the exam.
+func changeReviewWith[T any](
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	authority *lockedAuthority,
+	submissionID model.SubmissionID,
+	actor store.ExamAuthority,
+	change func(*store.ExamIntegrityReviewAuthorization) (T, error),
+) (T, error) {
+	var none T
+	// A submission never moves to another exam, so its exam is read before it is
+	// locked.
+	raw, err := getOne[string](ctx, tx, "submission", submissionID.String(), `SELECT a.exam_id
 		FROM exam_submissions sub
 		JOIN exam_attempts a ON a.id = sub.exam_attempt_id
 		WHERE sub.id = ?
 			AND sub.sealed = true`, submissionID.String())
-	if readErr != nil {
-		return nil, readErr
-	}
-
-	examID, err := model.ParseExamID(examIDString)
 	if err != nil {
-		return nil, invalidPersistedState("submission", "exam_id", err)
+		return none, err
 	}
-	if err = guardExamSittingManagerExam(ctx, tx, examID, actorID, override, true); err != nil {
-		return nil, err
+	examID, err := model.ParseExamID(raw)
+	if err != nil {
+		return none, invalidPersistedState("submission", "exam_id", err)
 	}
+	return changeExamWith(ctx, tx, authority, examID, actor, lockExamToKeep, func(*lockedExam) (T, error) {
+		auth, err := lockReviewedSubmission(ctx, tx, submissionID)
+		if err != nil {
+			return none, err
+		}
+		return change(auth)
+	})
+}
 
+func lockReviewedSubmission(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	submissionID model.SubmissionID,
+) (*store.ExamIntegrityReviewAuthorization, error) {
 	var sittingID string
-	if err = tx.Get(ctx, &sittingID, `SELECT s.id
+	if err := tx.Get(ctx, &sittingID, `SELECT s.id
 		FROM exam_sittings s
 		JOIN exam_attempts a ON a.exam_sitting_id = s.id
 		JOIN exam_submissions sub ON sub.exam_attempt_id = a.id
@@ -1208,15 +1209,7 @@ func lockReviewScope(
 		return nil, readErr
 	}
 
-	auth, err := row.value()
-	if err != nil {
-		return nil, err
-	}
-	if auth.ExamID != examID {
-		return nil, invalidPersistedState("submission", "exam_id", errors.New("ownership changed while locking"))
-	}
-
-	return auth, nil
+	return row.value()
 }
 
 func loadReviewForMutation(ctx context.Context, tx *sqlxTxWrapper, submissionID model.SubmissionID) (*model.SubmissionReview, error) {
@@ -1347,12 +1340,9 @@ func saveReviewDecision(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamIntegrityReviewDecisionMutation,
+	auth *store.ExamIntegrityReviewAuthorization,
 ) (examIntegrityReviewOutcome, error) {
-	auth, err := lockReviewScope(ctx, tx, input.SubmissionID, input.ActorUserID, input.ManagerOverride)
-	if err != nil {
-		return examIntegrityReviewOutcome{}, err
-	}
-
+	var err error
 	var review *model.SubmissionReview
 	var at time.Time
 	if input.ExpectedReviewRevision == 0 {
@@ -1360,7 +1350,7 @@ func saveReviewDecision(
 		if err != nil {
 			return examIntegrityReviewOutcome{}, err
 		}
-		review, err = model.NewSubmissionReview(input.ReviewID, input.SubmissionID, input.ActorUserID, at)
+		review, err = model.NewSubmissionReview(input.ReviewID, input.SubmissionID, input.Authority.UserID(), at)
 		if err == nil {
 			err = insertReview(ctx, tx, review, auth.AttemptID)
 		}
@@ -1421,7 +1411,7 @@ func saveReviewDecision(
 			review.ID,
 			input.FlagID,
 			input.Outcome,
-			input.ActorUserID,
+			input.Authority.UserID(),
 			input.PrivateRationale,
 			at,
 		)
@@ -1456,7 +1446,7 @@ func saveReviewDecision(
 			at, err = reviewTransitionTime(ctx, tx, review.UpdatedAt, decision.DecidedAt)
 		}
 		if err == nil {
-			err = decision.Revise(input.ExpectedRevision, input.Outcome, input.ActorUserID, input.PrivateRationale, at)
+			err = decision.Revise(input.ExpectedRevision, input.Outcome, input.Authority.UserID(), input.PrivateRationale, at)
 		}
 
 		if err == nil {
@@ -1517,12 +1507,9 @@ func updateReviewDraft(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamIntegrityReviewDraftMutation,
+	auth *store.ExamIntegrityReviewAuthorization,
 ) (examIntegrityReviewOutcome, error) {
-	auth, err := lockReviewScope(ctx, tx, input.SubmissionID, input.ActorUserID, input.ManagerOverride)
-	if err != nil {
-		return examIntegrityReviewOutcome{}, err
-	}
-
+	var err error
 	var review *model.SubmissionReview
 	var floor time.Time
 	if input.ExpectedRevision > 0 {
@@ -1541,7 +1528,7 @@ func updateReviewDraft(
 		return examIntegrityReviewOutcome{}, err
 	}
 	if review == nil {
-		review, err = model.NewSubmissionReview(input.ReviewID, input.SubmissionID, input.ActorUserID, at)
+		review, err = model.NewSubmissionReview(input.ReviewID, input.SubmissionID, input.Authority.UserID(), at)
 		if err != nil {
 			return examIntegrityReviewOutcome{}, err
 		}
@@ -1575,16 +1562,27 @@ func updateReviewDraft(
 }
 
 func releaseReview(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamIntegrityReviewRelease) (examIntegrityReviewOutcome, error) {
+	authority, err := lockAuthority(ctx, tx, input.Authority.Principal)
+	if err != nil {
+		return examIntegrityReviewOutcome{}, err
+	}
 	recipient, err := lockMailRecipientUser(ctx, tx, input.CandidateUserID)
 	if err != nil {
 		return examIntegrityReviewOutcome{}, err
 	}
+	return changeReviewWith(ctx, tx, authority, input.SubmissionID, input.Authority,
+		func(auth *store.ExamIntegrityReviewAuthorization) (examIntegrityReviewOutcome, error) {
+			return releaseReviewTo(ctx, tx, input, auth, recipient)
+		})
+}
 
-	auth, err := lockReviewScope(ctx, tx, input.SubmissionID, input.ActorUserID, input.ManagerOverride)
-	if err != nil {
-		return examIntegrityReviewOutcome{}, err
-	}
-
+func releaseReviewTo(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	input *store.ExamIntegrityReviewRelease,
+	auth *store.ExamIntegrityReviewAuthorization,
+	recipient *model.User,
+) (examIntegrityReviewOutcome, error) {
 	review, err := loadReviewForMutation(ctx, tx, input.SubmissionID)
 	if err != nil {
 		return examIntegrityReviewOutcome{}, err
@@ -1631,7 +1629,7 @@ func releaseReview(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamInte
 		}
 	}
 
-	if err = review.Release(input.ExpectedRevision, input.ActorUserID, releaseAt); err != nil {
+	if err = review.Release(input.ExpectedRevision, input.Authority.UserID(), releaseAt); err != nil {
 		return examIntegrityReviewOutcome{}, store.NewErrConflict("submission_review", "integrity_review_state", err)
 	}
 	if err = persistReview(ctx, tx, review, input.ExpectedRevision); err != nil {

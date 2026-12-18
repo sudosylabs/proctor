@@ -247,8 +247,7 @@ type ExamSubmissionManagerEndRequest struct {
 	ExamID                  model.ExamID
 	SittingID               model.ExamSittingID
 	AttemptID               model.ExamAttemptID
-	ActorUserID             model.UserID
-	ManagerOverride         bool
+	Authority               ExamAuthority
 	ExpectedAttemptRevision int64
 	PrivateReason           string
 }

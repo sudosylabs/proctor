@@ -109,11 +109,8 @@ type managerMembershipStore struct {
 	w *sittingManagers
 }
 
-func (s managerMembershipStore) ListActiveByUser(_ context.Context, userID model.UserID, _ time.Time) ([]*model.AcademicUnitMember, error) {
-	if !s.w.members[userID] {
-		return nil, nil
-	}
-	return []*model.AcademicUnitMember{{UserID: userID, AcademicUnitID: s.w.exam().AcademicUnitID}}, nil
+func (s managerMembershipStore) IsCurrentMember(_ context.Context, userID model.UserID, unitID model.AcademicUnitID) (bool, error) {
+	return s.w.members[userID] && unitID == s.w.exam().AcademicUnitID, nil
 }
 
 // quietSubmissions lets the authorizer resolve a Submission's unit from the

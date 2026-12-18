@@ -13,9 +13,11 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/sudosylabs/execenv"
 	"github.com/sudosylabs/execenv/memory"
@@ -88,8 +90,9 @@ func newPreparedRig(t *testing.T, timing environment.OwnerTiming, prepare func(*
 		AttemptID: r.attemptID, SittingID: model.NewExamSittingID(), ProfileID: model.NewEnvironmentProfileID(),
 		Image: "python", Resources: model.EnvironmentResources{CPUMillis: 1000, MemoryBytes: 512 << 20, DiskBytes: 1 << 30},
 		Network: model.EnvironmentNetworkNone, IdleWindow: 10 * time.Minute, Terminals: 2,
-		Desired: model.AttemptEnvironmentDesiredRunning, State: model.AttemptEnvironmentPending, Generation: 1,
-		Revision: 1, CreatedAt: now, UpdatedAt: now,
+		Desired: model.AttemptEnvironmentDesiredRunning, Generation: 1,
+		AttemptEnvironmentProgress: model.AttemptEnvironmentProgress{State: model.AttemptEnvironmentPending},
+		Revision:                   1, CreatedAt: now, UpdatedAt: now,
 	}}
 	if timing == (environment.OwnerTiming{}) {
 		timing = environment.OwnerTiming{ObserveWait: time.Second, HarvestQuiet: 10 * time.Millisecond, HarvestMax: 40 * time.Millisecond,
@@ -351,6 +354,103 @@ func TestOwnerRetriesHarvestEvidenceBeforeAcknowledging(t *testing.T) {
 	require.Equal(t, "editor\n", held)
 }
 
+// A harvest that fails after some of its batches committed keeps them: the
+// next harvest plans only what is left. Planned again against the workspace
+// it produced, a stored create whose file a stored write then changed reads
+// as a create that lost to newer content, and is reported as overwritten.
+func TestOwnerKeepsTheBatchesOfAHarvestThatFailedPartWay(t *testing.T) {
+	t.Parallel()
+	timing := environment.OwnerTiming{ObserveWait: time.Second, HarvestQuiet: 600 * time.Millisecond, HarvestMax: 3 * time.Second,
+		Idle: 50 * time.Millisecond, Retry: 10 * time.Millisecond, RetryMax: 50 * time.Millisecond}
+	last := fmt.Sprintf("src/f%03d.txt", environment.MaxProjectionMutations-1)
+	r := newPreparedRig(t, timing, func(r *rig) {
+		r.workspace.failOnce = func(batch environment.WorkspaceBatch) error {
+			for _, mutation := range batch.Mutations {
+				if mutation.DestinationPath == last {
+					return errors.New("the workspace is briefly unavailable")
+				}
+			}
+			return nil
+		}
+	})
+	r.running()
+	ctx, grant := t.Context(), r.grant()
+	// The write reaches the owner in a later observation round than the
+	// create, so it waits for the create's batch; the files after it fill
+	// the second batch and spill one into a third.
+	require.NoError(t, r.host.WriteGuest(ctx, grant, "src/x.txt", []byte("first\n")))
+	r.poke()
+	time.Sleep(150 * time.Millisecond)
+	require.NoError(t, r.host.WriteGuest(ctx, grant, "src/x.txt", []byte("second\n")))
+	for index := range environment.MaxProjectionMutations {
+		require.NoError(t, r.host.WriteGuest(ctx, grant, fmt.Sprintf("src/f%03d.txt", index), []byte("f\n")))
+	}
+	r.poke()
+
+	require.Eventually(t, r.workspaceHolds(last, "f\n"), 2*eventually, tick)
+	r.running()
+	require.Eventually(t, r.workspaceHolds("src/x.txt", "second\n"), eventually, tick)
+	require.Empty(t, r.evidence.details(model.AttemptEvidenceOverwritten), "a stored change was reported as lost")
+	require.Empty(t, r.environments.snapshot().SyncPaths)
+}
+
+// A harvest that recorded a lost change and then lost its host while
+// confirming a stored batch keeps what it decided across the reconnect, so
+// the lost change is recorded once, not again when the machine serves the
+// unacknowledged observations a second time.
+func TestOwnerKeepsAHarvestAcrossAHostDrop(t *testing.T) {
+	t.Parallel()
+	var drop atomic.Bool
+	r := newRig(t, environment.OwnerTiming{ObserveWait: time.Second, HarvestQuiet: 300 * time.Millisecond, HarvestMax: time.Second,
+		Idle: 50 * time.Millisecond, Retry: 10 * time.Millisecond, RetryMax: 50 * time.Millisecond, HostLossLimit: time.Minute},
+		func(hosts environment.Hosts) environment.Hosts { return droppingHosts{Hosts: hosts, drop: &drop} })
+	r.running()
+	ctx, grant := t.Context(), r.grant()
+	drop.Store(true)
+	// The guest's edit loses to the editor's; the new file is stored, but
+	// confirming it finds the host gone.
+	require.NoError(t, r.host.WriteGuest(ctx, grant, "src/main.py", []byte("guest\n")))
+	require.NoError(t, r.host.WriteGuest(ctx, grant, "src/other.txt", []byte("other\n")))
+	r.workspace.edit("src/main.py", "editor\n")
+	r.poke()
+	require.Eventually(t, r.workspaceHolds("src/other.txt", "other\n"), eventually, tick)
+	require.Eventually(t, func() bool { return !drop.Load() }, eventually, tick, "the confirmation never failed")
+	require.NoError(t, r.host.WriteGuest(ctx, grant, "src/later.txt", []byte("later\n")))
+	r.poke()
+	require.Eventually(t, r.workspaceHolds("src/later.txt", "later\n"), eventually, tick)
+	r.running()
+	require.Len(t, r.evidence.details(model.AttemptEvidenceOverwritten), 1, "the lost change is recorded once")
+}
+
+// droppingHosts' machines fail one observation confirmation as if the host
+// dropped, once drop is set.
+type droppingHosts struct {
+	environment.Hosts
+	drop *atomic.Bool
+}
+
+func (h droppingHosts) Ensure(ctx context.Context, grant environment.GrantRef, spec environment.MachineSpec) (environment.Machine, error) {
+	machine, err := h.Hosts.Ensure(ctx, grant, spec)
+	if err != nil {
+		return nil, err
+	}
+	return droppingMachine{Machine: machine, drop: h.drop}, nil
+}
+
+type droppingMachine struct {
+	environment.Machine
+	drop *atomic.Bool
+}
+
+func (m droppingMachine) ConfirmObservation(ctx context.Context, fence environment.Fence, hostSequence uint64,
+	mutation environment.ProjectionMutation,
+) error {
+	if m.drop.CompareAndSwap(true, false) {
+		return environment.ErrHostUnavailable
+	}
+	return m.Machine.ConfirmObservation(ctx, fence, hostSequence, mutation)
+}
+
 func TestOwnerLetsTheJournalWinAConflict(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, environment.OwnerTiming{ObserveWait: time.Second, HarvestQuiet: 300 * time.Millisecond, HarvestMax: time.Second,
@@ -475,6 +575,118 @@ func TestOwnerTakeoverDrainsBeforeClosingSettle(t *testing.T) {
 		t.Fatal("the successor did not settle the inherited machine")
 	}
 	require.True(t, r.workspaceHolds("src/unobserved", "last")(), "the workspace must contain the last guest edit before signaling")
+}
+
+// hookedHosts runs a test's hook at a point of the owner's work that others
+// can otherwise only race with. Each hook runs once, when it is armed.
+type hookedHosts struct {
+	environment.Hosts
+	// refuse is the next placement's failure.
+	refuse atomic.Pointer[error]
+	// placed runs once a new machine exists and before it is recorded.
+	placed atomic.Pointer[func()]
+	// drained runs after a round has read what the guest changed and before
+	// it records how far it got.
+	drained atomic.Pointer[func()]
+}
+
+func (h *hookedHosts) Ensure(ctx context.Context, grant environment.GrantRef, spec environment.MachineSpec) (environment.Machine, error) {
+	if refusal := h.refuse.Swap(nil); refusal != nil {
+		return nil, *refusal
+	}
+	machine, err := h.Hosts.Ensure(ctx, grant, spec)
+	if err != nil {
+		return nil, err
+	}
+	if placed := h.placed.Swap(nil); placed != nil {
+		(*placed)()
+	}
+	return &hookedMachine{Machine: machine, hosts: h}, nil
+}
+
+type hookedMachine struct {
+	environment.Machine
+	hosts *hookedHosts
+}
+
+func (m *hookedMachine) ObserveProcesses(ctx context.Context, fence environment.Fence, after uint64, limit int) (environment.ProcessPage, error) {
+	if drained := m.hosts.drained.Swap(nil); drained != nil {
+		(*drained)()
+	}
+	return m.Machine.ObserveProcesses(ctx, fence, after, limit)
+}
+
+// requestSettle asks for one more settle as the store does, so the owner's row
+// is out of date.
+func (f *environmentsFake) requestSettle() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.row.SettleRequested++
+	f.row.SettleRequestedAt = time.Now()
+	f.row.Revision++
+}
+
+// A settle asked for while another one drains the machine was asked for after
+// the drain had read it, so it needs a drain of its own.
+func TestOwnerDrainsAgainForASettleAskedDuringADrain(t *testing.T) {
+	t.Parallel()
+	hosts := &hookedHosts{}
+	r := newRig(t, environment.OwnerTiming{}, func(inner environment.Hosts) environment.Hosts {
+		hosts.Hosts = inner
+		return hosts
+	})
+	r.running()
+	r.cancel()
+	require.NoError(t, <-r.done)
+
+	require.NoError(t, r.host.WriteGuest(t.Context(), r.grant(), "src/first", []byte("first")))
+	r.environments.requestSettle()
+	hosts.drained.Store(new(func() {
+		assert.NoError(t, r.host.WriteGuest(t.Context(), r.grant(), "src/second", []byte("second")))
+		r.environments.requestSettle()
+	}))
+	held := make(chan bool, 1)
+	r.environments.mu.Lock()
+	r.environments.onSave = func(row model.AttemptEnvironment) {
+		if row.SettleCompleted == 2 {
+			select {
+			case held <- r.workspaceHolds("src/second", "second")():
+			default:
+			}
+		}
+	}
+	r.environments.mu.Unlock()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		r.done <- r.newOwner(r.attemptID).Run(ctx, store.AttemptRuntimeLease{
+			AttemptID: r.attemptID, NodeID: "node-b", Fence: 8, ExpiresAt: time.Now().Add(time.Minute),
+		}, r.wake)
+	}()
+	defer func() { cancel(); require.NoError(t, <-r.done) }()
+	select {
+	case complete := <-held:
+		require.True(t, complete, "the second settle was recorded complete without what the guest wrote before it")
+	case <-time.After(eventually):
+		t.Fatal("the second settle never completed")
+	}
+}
+
+// A host that fails for another reason than being full is reported, and the
+// candidate gets a machine once it works again.
+func TestOwnerReportsAHostThatCannotPlaceTheMachine(t *testing.T) {
+	t.Parallel()
+	hosts := &hookedHosts{}
+	fault := errors.New("no space left for the machine's image")
+	hosts.refuse.Store(&fault)
+	r := newRig(t, environment.OwnerTiming{}, func(inner environment.Hosts) environment.Hosts {
+		hosts.Hosts = inner
+		return hosts
+	})
+	r.running()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	require.ErrorIs(t, errors.Join(r.reports...), fault)
 }
 
 func TestOwnerJournalsAChangeByTheProcessThatWroteIt(t *testing.T) {

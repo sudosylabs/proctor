@@ -34,6 +34,8 @@ type allowedFixture struct {
 	disabled *model.User
 	pending  model.InvitationID
 	accepted model.InvitationID
+	// mfaEnabled can change while the service runs, as the setting can.
+	mfaEnabled bool
 }
 
 func newAllowedFixture(t *testing.T, mfaEnabled bool, grant func(caller model.UserID, unit model.AcademicUnitID) []accesstest.Grant) *allowedFixture {
@@ -46,6 +48,8 @@ func newAllowedFixture(t *testing.T, mfaEnabled bool, grant func(caller model.Us
 		disabled: &model.User{ID: model.NewUserID(), Username: "disabled", Revision: 1, DisabledAt: model.OptionalTimeFrom(now)},
 		pending:  model.NewInvitationID(),
 		accepted: model.NewInvitationID(),
+
+		mfaEnabled: mfaEnabled,
 	}
 	period := &periods{}
 	f.class = &model.Class{ID: model.NewClassID(), ProgrammeLevelID: model.NewProgrammeLevelID(), AcademicPeriodID: model.NewAcademicPeriodID(), Name: "cs-204", DisplayName: "CS 204"}
@@ -59,7 +63,7 @@ func newAllowedFixture(t *testing.T, mfaEnabled bool, grant func(caller model.Us
 	period.period = &model.AcademicPeriod{ID: f.class.AcademicPeriodID, Owner: model.NewInstitutionAcademicPeriodOwner(f.access.Institution.ID),
 		Name: "2026", DisplayName: "2026", StartsAt: now.Add(-time.Hour), EndsAt: now.Add(time.Hour)}
 	f.service = New(Dependencies{
-		Authorizer: f.access.Authorizer, Users: users, MFAEnabled: mfaEnabled,
+		Authorizer: f.access.Authorizer, Users: users, MFAEnabled: func() bool { return f.mfaEnabled },
 		Invitations: invitations{byID: map[model.InvitationID]model.InvitationState{
 			f.pending: model.InvitationPending, f.accepted: model.InvitationAccepted,
 		}},
@@ -161,8 +165,8 @@ func TestAllowedActionsFollowTheItemsState(t *testing.T) {
 		Item{ItemClass, model.NewClassID().String()},
 	), "the caller can't disable themself; missing items answer nothing")
 
-	withoutMFA := newAllowedFixture(t, false, everything)
-	require.Equal(t, [][]Action{{UserDisable, RoleBindingCreate}}, withoutMFA.allowed(t, Item{ItemUser, withoutMFA.enabled.ID.String()}),
+	f.mfaEnabled = false
+	require.Equal(t, [][]Action{{UserDisable, RoleBindingCreate}}, f.allowed(t, Item{ItemUser, f.enabled.ID.String()}),
 		"without MFA there is nothing to reset")
 	require.Empty(t, f.access.Audits.Events())
 }

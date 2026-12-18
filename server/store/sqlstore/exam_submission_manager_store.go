@@ -23,7 +23,7 @@ func validManagerEndRequest(request store.ExamSubmissionManagerEndRequest) bool 
 	return request.ExamID.IsValid() &&
 		request.SittingID.IsValid() &&
 		request.AttemptID.IsValid() &&
-		request.ActorUserID.IsValid() &&
+		request.Authority.IsFor(model.ActionExamSittingManage) &&
 		request.ExpectedAttemptRevision > 0 &&
 		utf8.ValidString(request.PrivateReason) &&
 		request.PrivateReason == strings.TrimSpace(request.PrivateReason) &&
@@ -41,74 +41,81 @@ func (s *SQLExamSubmissionStore) PrepareManagerEnd(ctx context.Context,
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "prepare manager-ended Exam Submission", func(ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.ExamSubmissionManagerEndPreparation, error) {
-		if err := guardExamSittingManagerExam(ctx, tx, request.ExamID, request.ActorUserID, request.ManagerOverride, false); err != nil {
-			return nil, err
+		return changeActiveExam(ctx, tx, request.ExamID, request.Authority, lockExamToKeep,
+			func(*lockedExam) (*store.ExamSubmissionManagerEndPreparation, error) {
+				return prepareManagerEnd(ctx, tx, request)
+			})
+	})
+}
+
+func prepareManagerEnd(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	request store.ExamSubmissionManagerEndRequest,
+) (*store.ExamSubmissionManagerEndPreparation, error) {
+	row, err := lockAutomaticExamSubmission(ctx, tx, request.AttemptID)
+	if err != nil {
+		return nil, err
+	}
+
+	target, err := row.target()
+	if err != nil {
+		return nil, err
+	}
+	if target.ExamID != request.ExamID || target.SittingID != request.SittingID {
+		return nil, store.NewErrNotFound("exam_attempt", request.AttemptID.String())
+	}
+	if target.CandidateUserID == request.Authority.UserID() {
+		return nil, store.NewErrNotFound("exam_attempt", request.AttemptID.String())
+	}
+
+	decisionAt, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, fmt.Errorf("read manager-ended Exam Submission time: %w", err)
+	}
+
+	sealAt := model.TimeFromMillis(model.MillisFromTime(decisionAt))
+	if row.AttemptState == string(model.ExamAttemptSubmitted) {
+		if row.AttemptRevision != request.ExpectedAttemptRevision+1 {
+			return nil, store.NewErrConflict("exam_attempt", "exam_attempt_revision", nil)
 		}
 
-		row, err := lockAutomaticExamSubmission(ctx, tx, request.AttemptID)
-		if err != nil {
-			return nil, err
-		}
-
-		target, err := row.target()
-		if err != nil {
-			return nil, err
-		}
-		if target.ExamID != request.ExamID || target.SittingID != request.SittingID {
-			return nil, store.NewErrNotFound("exam_attempt", request.AttemptID.String())
-		}
-		if target.CandidateUserID == request.ActorUserID {
-			return nil, store.NewErrNotFound("exam_attempt", request.AttemptID.String())
-		}
-
-		decisionAt, err := databaseWallTime(ctx, tx)
-		if err != nil {
-			return nil, fmt.Errorf("read manager-ended Exam Submission time: %w", err)
-		}
-
-		sealAt := model.TimeFromMillis(model.MillisFromTime(decisionAt))
-		if row.AttemptState == string(model.ExamAttemptSubmitted) {
-			if row.AttemptRevision != request.ExpectedAttemptRevision+1 {
-				return nil, store.NewErrConflict("exam_attempt", "exam_attempt_revision", nil)
-			}
-
-			var provenance string
-			if err = tx.Get(ctx, &provenance, `SELECT provenance
+		var provenance string
+		if err = tx.Get(ctx, &provenance, `SELECT provenance
 				FROM exam_submissions
 				WHERE exam_attempt_id = ?
 					AND sealed = true
 				FOR UPDATE`, request.AttemptID.String()); err != nil {
-				return nil, translateError("exam_submission", request.AttemptID.String(), err)
-			}
-
-			if provenance != string(model.ExamSubmissionManagerEndedAttempt) {
-				return nil, store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
-			}
-
-			return &store.ExamSubmissionManagerEndPreparation{
-				Target:                  target,
-				ExpectedAttemptRevision: request.ExpectedAttemptRevision,
-				Replayed:                true,
-				SealAt:                  sealAt,
-			}, nil
+			return nil, translateError("exam_submission", request.AttemptID.String(), err)
 		}
 
-		if row.AttemptRevision != request.ExpectedAttemptRevision {
-			return nil, store.NewErrConflict("exam_attempt", "exam_attempt_revision", nil)
-		}
-
-		if !model.ExamAttemptState(row.AttemptState).IsUnresolved() ||
-			(row.SittingState != string(model.ExamSittingOpen) && row.SittingState != string(model.ExamSittingPaused)) ||
-			!sealAt.Before(row.SittingEndAt) {
+		if provenance != string(model.ExamSubmissionManagerEndedAttempt) {
 			return nil, store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
 		}
 
 		return &store.ExamSubmissionManagerEndPreparation{
 			Target:                  target,
 			ExpectedAttemptRevision: request.ExpectedAttemptRevision,
+			Replayed:                true,
 			SealAt:                  sealAt,
 		}, nil
-	})
+	}
+
+	if row.AttemptRevision != request.ExpectedAttemptRevision {
+		return nil, store.NewErrConflict("exam_attempt", "exam_attempt_revision", nil)
+	}
+
+	if !model.ExamAttemptState(row.AttemptState).IsUnresolved() ||
+		(row.SittingState != string(model.ExamSittingOpen) && row.SittingState != string(model.ExamSittingPaused)) ||
+		!sealAt.Before(row.SittingEndAt) {
+		return nil, store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
+	}
+
+	return &store.ExamSubmissionManagerEndPreparation{
+		Target:                  target,
+		ExpectedAttemptRevision: request.ExpectedAttemptRevision,
+		SealAt:                  sealAt,
+	}, nil
 }
 
 func (s *SQLExamSubmissionStore) EndByManager(
@@ -128,7 +135,7 @@ func (s *SQLExamSubmissionStore) EndByManager(
 		input.AuditAt.IsZero() ||
 		command == nil ||
 		command.Operation != store.ExamSubmissionManagerEndOperation ||
-		command.UserID != input.Request.ActorUserID {
+		command.UserID != input.Request.Authority.UserID() {
 		return nil, store.NewErrInvalidInput("exam_submission", "manager_end", nil)
 	}
 
@@ -137,7 +144,23 @@ func (s *SQLExamSubmissionStore) EndByManager(
 		command:      command,
 		auditEventID: prepared.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (examSubmissionSealOutcome, error) {
-			return endExamAttemptByManager(ctx, tx, &prepared)
+			// The candidate's user row comes before the exam, as in their own
+			// submission.
+			authority, err := lockAuthority(ctx, tx, prepared.Request.Authority.Principal)
+			if err != nil {
+				return examSubmissionSealOutcome{}, err
+			}
+			recipient, err := lockMailRecipientUser(ctx, tx, prepared.Target.CandidateUserID)
+			if err != nil {
+				return examSubmissionSealOutcome{}, err
+			}
+			return changeExamWith(ctx, tx, authority, prepared.Request.ExamID, prepared.Request.Authority, lockExamToKeep,
+				func(exam *lockedExam) (examSubmissionSealOutcome, error) {
+					if err := exam.requireActive(); err != nil {
+						return examSubmissionSealOutcome{}, err
+					}
+					return endExamAttemptByManager(ctx, tx, &prepared, recipient)
+				})
 		},
 		encode: func(outcome examSubmissionSealOutcome) ([]byte, error) { return encodeOutcome(outcome) },
 		decode: func(data []byte) (examSubmissionSealOutcome, error) {
@@ -152,52 +175,6 @@ func (s *SQLExamSubmissionStore) EndByManager(
 			return outcome, nil
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, outcome examSubmissionSealOutcome, originalAuditID string) error {
-			if err := guardExamSittingManagerExam(
-				ctx,
-				tx,
-				prepared.Request.ExamID,
-				prepared.Request.ActorUserID,
-				prepared.Request.ManagerOverride,
-				false,
-			); err != nil {
-				return err
-			}
-
-			row, err := lockAutomaticExamSubmission(ctx, tx, prepared.Request.AttemptID)
-			if err != nil {
-				return err
-			}
-
-			target, err := row.target()
-			if err != nil {
-				return err
-			}
-			if target.CandidateUserID == prepared.Request.ActorUserID {
-				return store.NewErrNotFound("exam_attempt", prepared.Request.AttemptID.String())
-			}
-
-			if row.AttemptState != string(model.ExamAttemptSubmitted) ||
-				row.AttemptRevision != prepared.Request.ExpectedAttemptRevision+1 ||
-				outcome.ExamID != prepared.Request.ExamID.String() ||
-				outcome.SittingID != prepared.Request.SittingID.String() ||
-				outcome.Receipt.AttemptID != prepared.Request.AttemptID {
-				return store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
-			}
-
-			var provenance string
-			if err = tx.Get(
-				ctx,
-				&provenance,
-				`SELECT provenance FROM exam_submissions WHERE id = ? AND sealed = true FOR UPDATE`,
-				outcome.Receipt.SubmissionID.String(),
-			); err != nil {
-				return translateError("exam_submission", outcome.Receipt.SubmissionID.String(), err)
-			}
-
-			if provenance != string(model.ExamSubmissionManagerEndedAttempt) {
-				return store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
-			}
-
 			return completeCommandAudit(ctx, tx, prepared.AuditEventID, prepared.AuditAt,
 				examSubmissionAudit(outcome, true, originalAuditID),
 			)
@@ -221,13 +198,9 @@ func endExamAttemptByManager(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamSubmissionManagerEnd,
+	recipient *model.User,
 ) (examSubmissionSealOutcome, error) {
 	var zero examSubmissionSealOutcome
-	recipient, err := lockMailRecipientUser(ctx, tx, input.Target.CandidateUserID)
-	if err != nil {
-		return zero, err
-	}
-
 	row, target, err := lockManagerEndTarget(ctx, tx, input)
 	if err != nil {
 		return zero, err
@@ -368,24 +341,13 @@ func endExamAttemptByManager(
 	return outcome, nil
 }
 
-// lockManagerEndTarget guards the manager's exam authority, locks the attempt,
-// and requires it to be another candidate's unresolved attempt in an open or
-// paused sitting at the expected identity and revision.
+// lockManagerEndTarget locks the attempt and requires it to be another
+// candidate's unresolved attempt in an open or paused sitting at the expected
+// identity and revision.
 func lockManagerEndTarget(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamSubmissionManagerEnd,
 ) (automaticExamSubmissionRow, store.ExamSubmissionAutomaticSealTarget, error) {
 	var zeroRow automaticExamSubmissionRow
 	var zeroTarget store.ExamSubmissionAutomaticSealTarget
-	if err := guardExamSittingManagerExam(
-		ctx,
-		tx,
-		input.Request.ExamID,
-		input.Request.ActorUserID,
-		input.Request.ManagerOverride,
-		false,
-	); err != nil {
-		return zeroRow, zeroTarget, err
-	}
-
 	row, err := lockAutomaticExamSubmission(ctx, tx, input.Request.AttemptID)
 	if err != nil {
 		return zeroRow, zeroTarget, err
@@ -395,7 +357,7 @@ func lockManagerEndTarget(ctx context.Context, tx *sqlxTxWrapper, input *store.E
 	if err != nil {
 		return zeroRow, zeroTarget, err
 	}
-	if target.CandidateUserID == input.Request.ActorUserID {
+	if target.CandidateUserID == input.Request.Authority.UserID() {
 		return zeroRow, zeroTarget, store.NewErrNotFound("exam_attempt", input.Request.AttemptID.String())
 	}
 	if !sameManagerEndTargetIdentity(target, input.Target) || row.AttemptRevision != input.Request.ExpectedAttemptRevision {
@@ -426,7 +388,7 @@ func recordManagerEndAction(
 		VALUES (?, ?, ?, ?, ?, ?)`,
 		submission.ID.String(),
 		submission.AttemptID.String(),
-		input.Request.ActorUserID.String(),
+		input.Request.Authority.UserID().String(),
 		input.Request.PrivateReason,
 		input.AuditEventID,
 		submission.SubmittedAt,

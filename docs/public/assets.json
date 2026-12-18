@@ -1115,7 +1115,7 @@
         "status": "approved",
         "basis": "Contains product concepts and synthetic labels only; no Institution, User, Exam, credential, hostname, or operational data."
       },
-      "alt": "The Browser Policy decides which pages open, three kinds of top-level events are recorded, and a minimal record is kept. A separate list shows what is never collected, such as query strings, page content, cookies and screenshots.",
+      "alt": "The Browser Policy decides which pages open, three kinds of top-level events are recorded, and a minimal record is kept. A separate list shows what is never part of it, such as query strings, page content, cookies and pictures of pages.",
       "caption": "Proctor keeps a cut-down record of top-level pages only, never page content, and marks missing records as gaps.",
       "theme": "site",
       "visual_system": "proctor-diagrams-v2",
@@ -1128,8 +1128,8 @@
       ],
       "visual_review": {
         "status": "approved",
-        "source_sha256": "07f7072f732977b13b70f82e6d5962c9fa6da3a0d3f012249f6cca868d3077bb",
-        "reviewed": "2026-11-15",
+        "source_sha256": "e4ba65300f21c0119adc4c3ed99b98d16f4b125b771cbea4c86b1c67cd6f563d",
+        "reviewed": "2026-12-17",
         "method": "Chromium review of the rendered diagram on its documentation pages and on a review page, in the light and dark themes, at 1440x1024 (736px column, side by side) and 390x844 (stacked); print colours come from the print tokens in the component stylesheet. Checked text containment, arrow and connector endpoints, label fit in the arrow gaps, stacked order and source labels, and no horizontal overflow.",
         "checks": [
           "text_containment",

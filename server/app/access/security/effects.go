@@ -25,28 +25,22 @@ func NewEffects(delivery *realtime.Delivery) *Effects {
 	return &Effects{delivery: delivery}
 }
 
-// SessionsRevoked closes revoked sockets and clears cached authentication.
+// SessionsRevoked closes revoked sockets and clears their debounced activity.
 func (s *Effects) SessionsRevoked(
 	ctx context.Context,
 	userID model.UserID,
 	sessionIDs []model.SessionID,
-	accessTokenHashes []string,
 	_ ...model.SessionFencedAttempt,
 ) {
-	s.delivery.SessionsRevoked(ctx, userID, sessionIDs, accessTokenHashes)
-}
-
-// AuthenticationCacheInvalidated clears cached authentications locally and
-// then on peers, without closing sockets.
-func (s *Effects) AuthenticationCacheInvalidated(
-	ctx context.Context,
-	userID model.UserID,
-	accessTokenHashes []string,
-) {
-	s.delivery.AuthenticationCacheInvalidated(ctx, userID, accessTokenHashes)
+	s.delivery.SessionsRevoked(ctx, userID, sessionIDs)
 }
 
 // InvalidateAuthorization invalidates the affected connections' authority.
 func (s *Effects) InvalidateAuthorization(ctx context.Context, userID model.UserID) {
 	s.delivery.InvalidateAuthorization(ctx, userID)
+}
+
+// InvalidateSessionAuthorization invalidates one Session's connections.
+func (s *Effects) InvalidateSessionAuthorization(ctx context.Context, userID model.UserID, sessionID model.SessionID) {
+	s.delivery.InvalidateSessionAuthorization(ctx, userID, sessionID)
 }

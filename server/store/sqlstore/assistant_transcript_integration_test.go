@@ -27,7 +27,7 @@ func TestAssistantTranscriptStore(t *testing.T) {
 		Name string
 		Wrap func(*testing.T, *SQLStore) store.Store
 	}{
-		{"SQL", func(_ *testing.T, s *SQLStore) store.Store { return s }}, {"Retry", newRetryConformanceStore}, {"Timer", newTimerConformanceStore},
+		{"SQL", func(_ *testing.T, s *SQLStore) store.Store { return s }}, {"Timer", newTimerConformanceStore},
 	} {
 		t.Run(test.Name, func(t *testing.T) {
 			resetPristineTestStore(t, persistence)
@@ -81,7 +81,7 @@ func TestAssistantProposalAppliedBeforeSeal(t *testing.T) {
 
 func TestAssistantAttributionLookupFailureKeepsSave(t *testing.T) {
 	t.Parallel()
-	persistence := openTestStore(t)
+	persistence := openTestStore(t).runOnce()
 	resetPristineTestStore(t, persistence)
 	storetest.TestAssistantProposalAttributionStore(t, persistence, func(t *testing.T) {
 		t.Helper()

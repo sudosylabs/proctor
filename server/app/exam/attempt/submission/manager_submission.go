@@ -61,8 +61,7 @@ func (s *Service) EndExamAttemptByManager(
 
 	// Authorize the exact sitting before reading the attempt so existence is
 	// not probeable.
-	management, err := s.managers.AuthorizeSittingManage(ctx, inv, command.SittingID)
-	override := management.Override
+	authority, err := s.managers.AuthorizeSittingManage(ctx, inv, command.SittingID)
 	if err != nil {
 		return store.ExamSubmissionReceipt{}, err
 	}
@@ -72,14 +71,9 @@ func (s *Service) EndExamAttemptByManager(
 		return store.ExamSubmissionReceipt{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 
-	action := model.ActionExamSittingManage
-	if override {
-		action = model.ActionExamSittingManageOverride
-	}
-
 	auditID, err := s.auditor.Begin(ctx, access.Mutation{
 		Invocation: inv,
-		Action:     action,
+		Action:     authority.Action,
 		Resource:   model.Resource{Type: model.ResourceExamSitting, ID: command.SittingID.String()},
 		ScopeType:  model.RoleScopeClass,
 		ScopeID:    sitting.Sitting.ClassID.String(),
@@ -119,8 +113,7 @@ func (s *Service) EndExamAttemptByManager(
 		ExamID:                  command.ExamID,
 		SittingID:               command.SittingID,
 		AttemptID:               command.AttemptID,
-		ActorUserID:             principal.UserID,
-		ManagerOverride:         override,
+		Authority:               authority,
 		ExpectedAttemptRevision: command.ExpectedAttemptRevision,
 		PrivateReason:           command.PrivateReason,
 	}

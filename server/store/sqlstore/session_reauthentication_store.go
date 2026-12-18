@@ -130,11 +130,6 @@ func commitSessionReauthentication(
 		return nil, fmt.Errorf("refresh password authentication: %w", err)
 	}
 
-	hashes, err := selectActiveAccessTokenHashes(ctx, tx, session.ID.String())
-	if err != nil {
-		return nil, err
-	}
-
 	encoded, err := model.EncodeAuditData(session.Auditable())
 	if err != nil {
 		return nil, err
@@ -143,7 +138,7 @@ func commitSessionReauthentication(
 		return nil, fmt.Errorf("complete password reauthentication audit: %w", err)
 	}
 
-	return &store.SessionReauthenticationResult{Session: session, AccessTokenHashes: hashes}, nil
+	return &store.SessionReauthenticationResult{Session: session}, nil
 }
 
 // externalReauthenticationClockSkew bounds how far an external proof time may

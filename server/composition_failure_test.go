@@ -152,11 +152,9 @@ func TestRealtimeHandlerRegistrationFailureUnwindsComposition(t *testing.T) {
 	require.Equal(t, int64(1), persistence.closedCount.Load(), "store close count")
 	require.Equal(t, int64(1), cache.closedCount.Load(), "cache close count")
 	require.Equal(t, int64(1), mailer.closedCount.Load(), "mailer close count")
-	// Ordering contract: the store cache registers its invalidation handler
-	// while infrastructure is acquired, then realtime registers its peer
-	// handlers in declaration order and stops at the first refusal.
+	// Ordering contract: realtime registers its peer handlers in declaration
+	// order and stops at the first refusal.
 	require.Equal(t, []cluster.Event{
-		cluster.Event("store.academic_period.invalidated"),
 		cluster.Event("websocket.publish"),
 		cluster.Event("websocket.unbind"),
 		cluster.Event("authentication.session_revoked"),

@@ -44,6 +44,8 @@ type reviewFixture struct {
 	// rendered.
 	renders *mailtest.Renders
 	userID  model.UserID
+	// unrelated leaves the caller without a part in managing the Exam.
+	unrelated bool
 	// candidateID made the Submission; the caller is another User, so the
 	// real authorizer does not deny them as its candidate.
 	candidateID  model.UserID
@@ -325,7 +327,7 @@ func (s reviewExamAccessFake) Access(_ context.Context, examID model.ExamID, use
 	if examID != s.f.examID {
 		return nil, store.NewErrNotFound("exam", examID.String())
 	}
-	return &store.ExamAccessSnapshot{Exam: &model.Exam{ID: examID, AcademicUnitID: s.f.unitID}, ActorIsManager: userID == s.f.userID}, nil
+	return &store.ExamAccessSnapshot{Exam: &model.Exam{ID: examID, AcademicUnitID: s.f.unitID}, ActorIsManager: userID == s.f.userID && !s.f.unrelated}, nil
 }
 
 // reviewMembershipsFake makes the caller a current member of the Exam's
@@ -335,11 +337,8 @@ type reviewMembershipsFake struct {
 	f *reviewFixture
 }
 
-func (s reviewMembershipsFake) ListActiveByUser(_ context.Context, userID model.UserID, _ time.Time) ([]*model.AcademicUnitMember, error) {
-	if userID != s.f.userID {
-		return nil, nil
-	}
-	return []*model.AcademicUnitMember{{AcademicUnitID: s.f.unitID, UserID: userID}}, nil
+func (s reviewMembershipsFake) IsCurrentMember(_ context.Context, userID model.UserID, unitID model.AcademicUnitID) (bool, error) {
+	return userID == s.f.userID && unitID == s.f.unitID, nil
 }
 
 // reviewSittingStoreFake is the fixture's Sitting, read by the result-release

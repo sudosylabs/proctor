@@ -25,7 +25,7 @@ import (
 
 type testIdentityEffects interface {
 	realtime.Publisher
-	access.SessionInvalidator
+	access.SecurityInvalidator
 }
 
 type authenticationCacheFake struct {
@@ -104,6 +104,11 @@ type authenticationStoreFake struct {
 	withdrawalFencedAttempts []model.SessionFencedAttempt
 	userGetErr               error
 	rotationInput            *store.SessionRefreshRotation
+	// roleHolderMFA plays the access policy rule Save and RotateRefresh read
+	// under their locks: a covered single-factor session is restricted on the
+	// web and refused elsewhere, provided the caller says MFA is enforceable.
+	roleHolderMFA map[model.UserID]bool
+	saveInput     *store.SessionCreation
 }
 
 func (authenticationDesktopRegistrationLookupFake) Get(context.Context, model.DesktopRegistrationID) (*model.DesktopRegistration, error) {
@@ -381,7 +386,15 @@ func (s authenticationSessionStore) Save(
 			return nil, nil, store.NewErrConflict("session", "sessions_maximum_per_user", errors.New("max"))
 		}
 	}
+	s.root.saveInput = input
 	cloned := *session
+	cloned.MFAEnrollmentRequired = false
+	if input.MFAEnforceable && cloned.AuthenticationStrength != model.AuthenticationMultiFactor && s.root.roleHolderMFA[cloned.UserID] {
+		if cloned.ClientType != model.SessionClientWeb {
+			return nil, nil, store.ErrMFAEnrollmentRequired
+		}
+		cloned.MFAEnrollmentRequired = true
+	}
 	now := cloned.LastActivityAt
 	if now.IsZero() {
 		now = model.NowUTC()
@@ -425,32 +438,29 @@ func (s authenticationSessionStore) UpdateActivity(_ context.Context, input *sto
 }
 
 func (s authenticationSessionStore) Withdraw(_ context.Context, input *store.SessionWithdrawal) (*store.SessionWithdrawalResult, error) {
-	hashes, err := s.revoke(input.ID.String(), model.TimeUTC(input.RevokedAt), input.Reason)
-	if err != nil {
+	if err := s.revoke(input.ID.String(), model.TimeUTC(input.RevokedAt), input.Reason); err != nil {
 		return nil, err
 	}
-	return &store.SessionWithdrawalResult{TokenHashes: hashes, FencedAttempts: s.root.withdrawalFencedAttempts}, nil
+	return &store.SessionWithdrawalResult{FencedAttempts: s.root.withdrawalFencedAttempts}, nil
 }
 
-func (s authenticationSessionStore) revoke(sessionID string, at time.Time, reason model.SessionRevocationReason) ([]string, error) {
+func (s authenticationSessionStore) revoke(sessionID string, at time.Time, reason model.SessionRevocationReason) error {
 	session, ok := s.root.sessions[sessionID]
 	if !ok {
-		return nil, store.NewErrNotFound("session", sessionID)
+		return store.NewErrNotFound("session", sessionID)
 	}
 	session.RevokedAt = model.OptionalTimeFrom(at)
 	session.RevocationReason = reason
 	if session.UpdatedAt.Before(at) {
 		session.UpdatedAt = at
 	}
-	var hashes []string
 	for hash, credential := range s.root.accessByHash {
 		if credential.SessionID.String() == sessionID {
-			hashes = append(hashes, hash)
 			delete(s.root.accessByHash, hash)
 			delete(s.root.sessionByCredential, hash)
 		}
 	}
-	return hashes, nil
+	return nil
 }
 
 func (s authenticationSessionStore) EnforceExpiry(_ context.Context, input *store.SessionExpiryEnforcement) (*store.SessionExpiryEnforcementResult, error) {
@@ -466,14 +476,11 @@ func (s authenticationSessionStore) EnforceExpiry(_ context.Context, input *stor
 		cloned := *session
 		return &store.SessionExpiryEnforcementResult{Session: &cloned}, nil
 	}
-	hashes, err := s.revoke(sessionID.String(), at, model.SessionRevocationExpired)
-	if err != nil {
+	if err := s.revoke(sessionID.String(), at, model.SessionRevocationExpired); err != nil {
 		return nil, err
 	}
 	cloned := *session
-	return &store.SessionExpiryEnforcementResult{
-		Session: &cloned, TokenHashes: hashes, Expired: true,
-	}, nil
+	return &store.SessionExpiryEnforcementResult{Session: &cloned, Expired: true}, nil
 }
 
 func (s authenticationSessionStore) Get(_ context.Context, id model.SessionID) (*model.Session, error) {
@@ -505,12 +512,11 @@ func (s authenticationSessionStore) Revoke(_ context.Context, input *store.Sessi
 		}
 		return nil, store.NewErrNotFound("session", input.SessionID.String())
 	}
-	hashes, err := s.revoke(input.SessionID.String(), model.TimeUTC(input.RevokedAt), input.Reason)
-	if err != nil {
+	if err := s.revoke(input.SessionID.String(), model.TimeUTC(input.RevokedAt), input.Reason); err != nil {
 		return nil, err
 	}
 	cloned := *session
-	return &store.SessionRevocationResult{Session: &cloned, TokenHashes: hashes}, nil
+	return &store.SessionRevocationResult{Session: &cloned}, nil
 }
 
 func (authenticationSessionStore) RevokeAllForUser(context.Context, *store.UserSessionsRevocation) (*store.UserSessionsRevocationResult, error) {
@@ -558,6 +564,15 @@ func (s authenticationSessionCredentialStore) RotateRefresh(_ context.Context, i
 		return nil, errors.New("unused")
 	}
 	result := *s.root.rotation
+	if session := result.Session; session != nil && input.MFAEnforceable &&
+		session.AuthenticationStrength != model.AuthenticationMultiFactor && s.root.roleHolderMFA[session.UserID] {
+		if session.ClientType != model.SessionClientWeb {
+			return nil, store.ErrMFAEnrollmentRequired
+		}
+		restricted := *session
+		restricted.MFAEnrollmentRequired = true
+		result.Session = &restricted
+	}
 	if !result.ReplayDetected {
 		now := model.TimeUTC(s.root.databaseNow())
 		access, refresh := *input.Access, *input.Refresh

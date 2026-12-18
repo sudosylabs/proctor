@@ -425,6 +425,7 @@ func (s *Service) authorizeActionDelegation(
 
 var roleStoreErrors = apperror.AdministrationStoreTable("role", "role.conflict", "role.invalid", map[string]apperror.Code{
 	"roles_built_in_protected": "role.built_in.protected",
+	"roles_bound":              "role.bound",
 })
 
 func validateKnownPermissions(permissions []string) error {

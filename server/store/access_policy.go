@@ -89,28 +89,14 @@ type AccessPolicyReplacementResult struct {
 	RevokedSessionCount int
 	// SuspendedAttemptCount counts Attempts suspended in the same replacement.
 	SuspendedAttemptCount int
-	// SessionDeadlineChanges name the live sessions a shorter session length
-	// pulled in, so cached authentication can be invalidated.
-	SessionDeadlineChanges []AccessPolicySessionDeadlineChange
 }
 
-// AccessPolicySessionDeadlineChange is what post-commit cache invalidation
-// needs for one user whose sessions now end sooner. It carries token hashes,
-// never raw credentials.
-type AccessPolicySessionDeadlineChange struct {
-	UserID            model.UserID
-	SessionIDs        []model.SessionID
-	AccessTokenHashes []string
-}
-
-// AccessPolicySessionRevocation is what post-commit cache invalidation needs
-// for one user whose sessions were revoked. It carries token hashes, never
-// raw credentials.
+// AccessPolicySessionRevocation is what post-commit realtime invalidation
+// needs for one user whose sessions were revoked.
 type AccessPolicySessionRevocation struct {
-	FencedAttempts    []model.SessionFencedAttempt
-	UserID            model.UserID
-	SessionIDs        []model.SessionID
-	AccessTokenHashes []string
+	FencedAttempts []model.SessionFencedAttempt
+	UserID         model.UserID
+	SessionIDs     []model.SessionID
 }
 
 type AccessPolicyStore interface {
@@ -118,9 +104,13 @@ type AccessPolicyStore interface {
 	Preflight(context.Context, *AccessPolicyPreflight) (*AccessPolicyPreflightResult, error)
 	Replace(context.Context, *AccessPolicyReplacement, *CommandIdempotency) (*AccessPolicyReplacementResult, error)
 	// HasRoleHolderMFARequirement reports whether the access policy requires
-	// two-step verification of role holders and the active user holds, at the
-	// instant, a current binding of an unarchived role whose scope is live.
-	HasRoleHolderMFARequirement(context.Context, model.UserID, time.Time) (bool, error)
+	// two-step verification of role holders and the active user holds a
+	// current binding of an unarchived role whose scope is live. Current means
+	// at the database's time, the clock role grants start and end by; the
+	// caller's clock plays no part. It takes no lock: an operation that must
+	// not race a grant decides the rule under its own locks instead, as
+	// session issuance and refresh do.
+	HasRoleHolderMFARequirement(context.Context, model.UserID) (bool, error)
 }
 
 type ErrAccessPolicyRevisionConflict struct{ CurrentRevision int64 }

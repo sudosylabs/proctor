@@ -56,6 +56,8 @@ type Options struct {
 	// disabled stores the principal's User as disabled, so every
 	// revalidation refuses the principal.
 	Disabled bool
+	// SessionUnreadable makes every read of the principal's Session fail.
+	SessionUnreadable bool
 	// withoutClassView withholds class.view, so a Class subscription is
 	// denied.
 	WithoutClassView bool
@@ -74,7 +76,7 @@ func New(t testing.TB, options Options) *World {
 		Principal: principal,
 		sessions: &admissionSessions{session: &model.Session{ID: principal.SessionID, UserID: principal.UserID,
 			DesktopRegistrationID: principal.DesktopRegistrationID, DPoPKeyThumbprint: principal.DPoPKeyThumbprint,
-			ExpiresAt: admissionFarFuture, IdleExpiresAt: admissionFarFuture}},
+			ExpiresAt: admissionFarFuture, IdleExpiresAt: admissionFarFuture}, failing: options.SessionUnreadable},
 		users:   &admissionUsers{user: &model.User{ID: principal.UserID}},
 		classes: &admissionClasses{unitID: unitID, periodID: model.NewAcademicPeriodID(), missing: map[model.ClassID]bool{}, failing: map[model.ClassID]bool{}},
 	}
@@ -137,8 +139,6 @@ func (w *World) newIdentityService(t testing.TB) *identity.Service {
 	cache := struct{ identity.AuthenticationCache }{}
 	attempts, err := identity.NewAttemptAccounting(identity.AttemptAccountingDependencies{Cache: cache})
 	require.NoError(t, err)
-	invalidator, err := identity.NewCacheInvalidator(identity.CacheInvalidatorDependencies{Cache: cache, Diagnostics: logger})
-	require.NoError(t, err)
 	// Revalidation hashes nothing; the hasher only has to be a valid one.
 	settings := config.Default().Authentication.Password
 	hasher, err := identity.NewPasswordHasher(identity.PasswordHasherDependencies{Settings: identity.PasswordPolicy{
@@ -154,7 +154,7 @@ func (w *World) newIdentityService(t testing.TB) *identity.Service {
 			institution: w.Access.Institution},
 		Cache: cache, Registry: admissionProviders{}, Authorizer: w.Access.Authorizer, Auditor: w.Access.Auditor,
 		Capabilities: &identity.DeploymentCapabilities{}, Publisher: &realtimetest.Publisher{}, Mail: &mail.Composer{},
-		Hasher: hasher, Attempts: attempts, Invalidator: invalidator, Invitations: struct{ identity.InvitationAcceptor }{},
+		Hasher: hasher, Attempts: attempts, Invitations: struct{ identity.InvitationAcceptor }{},
 		SkipDesktopCompatibility: true, NodeID: "node-a", PublicURL: "https://proctor.example",
 		Sessions: identity.SessionPolicy{AccessTTL: time.Minute, RefreshTTL: time.Hour, IdleTTL: time.Hour,
 			AbsoluteTTL: 24 * time.Hour, MaximumPerUser: 5},
@@ -188,6 +188,7 @@ var admissionFarFuture = time.Date(2100, time.January, 1, 0, 0, 0, 0, time.UTC)
 type admissionSessions struct {
 	store.SessionStore
 	session *model.Session
+	failing bool
 
 	mu    sync.Mutex
 	reads []SessionRead
@@ -202,6 +203,9 @@ func (s *admissionSessions) Get(_ context.Context, id model.SessionID) (*model.S
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reads = append(s.reads, SessionRead{ID: id, At: time.Now()})
+	if s.failing {
+		return nil, errors.New("session store unavailable")
+	}
 	if id != s.session.ID {
 		return nil, store.NewErrNotFound("session", id.String())
 	}
@@ -435,11 +439,8 @@ type admissionMemberships struct {
 	userID model.UserID
 }
 
-func (s admissionMemberships) ListActiveByUser(_ context.Context, userID model.UserID, _ time.Time) ([]*model.AcademicUnitMember, error) {
-	if userID != s.userID {
-		return nil, nil
-	}
-	return []*model.AcademicUnitMember{{AcademicUnitID: s.unitID, UserID: userID}}, nil
+func (s admissionMemberships) IsCurrentMember(_ context.Context, userID model.UserID, unitID model.AcademicUnitID) (bool, error) {
+	return userID == s.userID && unitID == s.unitID, nil
 }
 
 func (*admissionSessions) DatabaseNow(context.Context) (time.Time, error) { return model.NowUTC(), nil }

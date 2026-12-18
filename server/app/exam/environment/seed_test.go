@@ -14,6 +14,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -164,4 +165,33 @@ func TestOwnerStartsWithoutASeedWhenTheStarterHasNoFile(t *testing.T) {
 	require.Empty(t, r.environments.snapshot().Seed)
 	require.Empty(t, r.seeds())
 	require.Equal(t, "print(1)\n", r.guest("src/main.py"))
+}
+
+// What the attempt asks of its environment can change while a machine is
+// placed. The machine's seed must be recorded all the same: whoever reaches
+// the machine names it, and the host refuses another.
+func TestOwnerRecordsTheSeedWhenTheRowMovesDuringPlacement(t *testing.T) {
+	hosts := &hookedHosts{}
+	r := newPreparedRig(t, environment.OwnerTiming{}, func(r *rig) {
+		seedStarter(r)
+		hosts.placed.Store(new(func() { r.environments.requestSettle() }))
+	}, func(inner environment.Hosts) environment.Hosts {
+		hosts.Hosts = inner
+		return hosts
+	})
+	r.running()
+	placed := r.environments.snapshot()
+	require.NotEmpty(t, placed.Seed)
+
+	r.cancel()
+	require.NoError(t, <-r.done)
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		r.done <- r.newOwner(r.attemptID).Run(ctx, store.AttemptRuntimeLease{
+			AttemptID: r.attemptID, NodeID: "node-b", Fence: 8, ExpiresAt: time.Now().Add(time.Minute),
+		}, r.wake)
+	}()
+	defer func() { cancel(); require.NoError(t, <-r.done) }()
+	require.Eventually(t, func() bool { return r.environments.snapshot().ControlFence > placed.ControlFence }, eventually, tick)
+	require.Equal(t, placed.GrantID, r.environments.snapshot().GrantID, "the next owner keeps the machine")
 }

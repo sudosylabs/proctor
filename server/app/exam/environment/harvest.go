@@ -15,8 +15,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -129,6 +131,12 @@ type harvestNotes struct {
 	paths       []string
 }
 
+// clone copies the notes, so later ones do not change it.
+func (n harvestNotes) clone() harvestNotes {
+	n.lost, n.paths, n.codes = slices.Clone(n.lost), slices.Clone(n.paths), maps.Clone(n.codes)
+	return n
+}
+
 // harvester plans and commits one harvest against the workspace view.
 type harvester struct {
 	owner  *owner
@@ -146,7 +154,9 @@ type harvester struct {
 type batchOutcome uint8
 
 const (
-	batchCommitted batchOutcome = iota
+	// batchFailed means the batch did not commit; the harvest stops.
+	batchFailed batchOutcome = iota
+	batchCommitted
 	// batchDropped means one change was refused or its content went stale, and
 	// the rest are planned again without it.
 	batchDropped
@@ -173,7 +183,9 @@ func (o *owner) harvest(ctx context.Context) error {
 		h.ignoredBy = model.AttemptEnvironmentIgnoredByDefault
 	}
 	observations := coalesce(o.pending)
-	start, splitUntil := 0, 0
+	// done counts the observations already decided: stored, or noted as
+	// not stored in kept.
+	start, splitUntil, done, kept := 0, 0, 0, h.notes.clone()
 	for start < len(observations) {
 		if start >= splitUntil {
 			h.limit = MaxProjectionMutations
@@ -182,18 +194,22 @@ func (o *owner) harvest(ctx context.Context) error {
 		batch, consumed := h.planBatch(observations[start:])
 		if len(batch) == 0 {
 			start += consumed
+			done, kept = start, h.notes.clone()
 			continue
 		}
 		outcome, err := h.commit(ctx, batch)
+		if outcome == batchCommitted {
+			start += consumed
+			done, kept = start, h.notes.clone()
+		}
 		if err != nil {
+			o.keepHarvested(observations, done, kept)
 			return err
 		}
 		switch outcome {
-		case batchCommitted:
-			start += consumed
 		case batchSplit:
 			h.limit, splitUntil = 1, start+consumed
-		case batchDropped:
+		case batchFailed, batchCommitted, batchDropped:
 		}
 	}
 	h.notes.through = o.pending[len(o.pending)-1].HostSequence
@@ -201,6 +217,24 @@ func (o *owner) harvest(ctx context.Context) error {
 	o.harvestNotes = &h.notes
 	o.pending = nil
 	return o.recordHarvest(ctx)
+}
+
+// keepHarvested keeps what a harvest that failed part way decided: the
+// first done observations, whose changes are in the workspace or noted in
+// notes. Only the rest are planned again. Planned against the workspace
+// they produced, stored changes read as changes that lost to it: a stored
+// create whose file a stored write then changed is reported as
+// overwritten, and the stored edit of a moved file comes back at its old
+// path.
+func (o *owner) keepHarvested(observations []Observation, done int, notes harvestNotes) {
+	if done == 0 {
+		return
+	}
+	notes.through = observations[done-1].HostSequence
+	notes.observedAt = o.deps.Now()
+	o.harvestNotes = &notes
+	// The rest of a coalesced list coalesces to itself.
+	o.pending = slices.Clone(observations[done:])
 }
 
 // planBatch plans the next batch from observations and says how many it
@@ -515,7 +549,8 @@ func (h *harvester) commit(ctx context.Context, batch []plannedChange) (batchOut
 			continue
 		}
 		if err != nil {
-			return 0, o.machineError(err)
+			// The batch is stored; only its later confirmations are missing.
+			return batchCommitted, o.machineError(err)
 		}
 		o.echoes[change.Cursor] = echo{mutation: mutation, observation: planned.source.HostSequence,
 			nodeIdentity: planned.source.NodeIdentity, content: planned.content}
@@ -616,7 +651,7 @@ func (o *owner) recordHarvest(ctx context.Context) error {
 			return err
 		}
 	}
-	o.harvested = notes.through
+	o.harvested, o.harvestedEpoch = notes.through, o.row.Epoch
 	o.harvestNotes = nil
 	return nil
 }

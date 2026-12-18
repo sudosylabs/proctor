@@ -78,9 +78,7 @@ func (p *Publication) CheckExamDraft(
 		p.academicUnitMembers,
 		principal.UserID,
 		examAccess,
-		model.TimeUTC(p.now()),
 		model.ActionExamPublish,
-		model.ActionExamPublishOverride,
 	)
 	if err != nil {
 		return DraftCheck{}, apperror.New("exam.unavailable").Wrap(err)
@@ -90,15 +88,10 @@ func (p *Publication) CheckExamDraft(
 		return DraftCheck{}, err
 	}
 
-	assistantEnabled, assistantProviders := p.assistantAvailability()
 	result, err := p.revisions.CheckPublication(ctx, &store.ExamPublicationCheck{
-		InstitutionOrigin:  p.institutionOrigin,
-		ExecutionEnabled:   p.executionAvailable(),
-		AssistantEnabled:   assistantEnabled,
-		AssistantProviders: assistantProviders,
-		ExamID:             examID,
-		ActorUserID:        principal.UserID,
-		ManagerOverride:    action == model.ActionExamPublishOverride,
+		Installation: p.installation(),
+		ExamID:       examID,
+		Authority:    store.ExamAuthority{Principal: principal, Action: action},
 	})
 	if err != nil {
 		return DraftCheck{}, examStoreErrors.Translate(err)

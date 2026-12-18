@@ -95,16 +95,12 @@ func newSessionAdministrationTest(t *testing.T, events *[]string, sessions store
 }
 
 // sessionAdministrationPublisher returns a recording Publisher that also
-// places each call in the shared log: a revocation as "publish-revocation",
-// and an authentication-cache invalidation, which Session administration never
-// publishes on its own, as "invalidate-authentication-cache".
+// places each call in the shared log, a revocation as "publish-revocation".
 func sessionAdministrationPublisher(events *[]string) *realtimetest.Publisher {
 	return &realtimetest.Publisher{Observe: func(call realtimetest.Call) {
 		switch call.Method {
 		case realtimetest.SessionsRevoked:
 			*events = append(*events, "publish-revocation")
-		case realtimetest.AuthenticationCacheInvalidated:
-			*events = append(*events, "invalidate-authentication-cache")
 		default:
 			*events = append(*events, string(call.Method))
 		}
@@ -229,7 +225,7 @@ func TestAdminSessionRevokeCommitsBeforePublishing(t *testing.T) {
 		events:  &events,
 		session: session,
 		revokeResult: &store.SessionRevocationResult{
-			Session: &revoked, TokenHashes: []string{"hash"},
+			Session: &revoked,
 		},
 	}
 	test := newSessionAdministrationTest(t, &events, persistence, &sessionAdministrationUserStoreFake{events: &events, user: sessionAdministrationTestUser(userID)}, func() time.Time { return time.UnixMilli(500) })
@@ -281,7 +277,7 @@ func TestAdminSessionRevokeAllCommitsBeforePublishing(t *testing.T) {
 	persistence := &sessionAdministrationStoreFake{
 		events: &events,
 		revokeAllResult: &store.UserSessionsRevocationResult{
-			Sessions: []*model.Session{session}, TokenHashes: []string{"hash"},
+			Sessions: []*model.Session{session},
 		},
 	}
 	test := newSessionAdministrationTest(t, &events, persistence, &sessionAdministrationUserStoreFake{events: &events, user: sessionAdministrationTestUser(userID)}, func() time.Time { return time.UnixMilli(500) })
@@ -301,7 +297,7 @@ func TestAdminSessionIdempotentNoOpPreparesNoticeForAuthoritativeRace(t *testing
 	events := []string{}
 	userID := model.NewUserID().String()
 	persistence := &sessionAdministrationStoreFake{events: &events, list: []*model.Session{},
-		revokeAllResult: &store.UserSessionsRevocationResult{Sessions: []*model.Session{}, TokenHashes: []string{}}}
+		revokeAllResult: &store.UserSessionsRevocationResult{Sessions: []*model.Session{}}}
 	test := newSessionAdministrationTest(t, &events, persistence, &sessionAdministrationUserStoreFake{events: &events, user: sessionAdministrationTestUser(userID)}, time.Now)
 	service := test.service
 	inv := test.inv
@@ -317,7 +313,7 @@ func TestAdminSessionRetainedOutcomeBypassesMailAfterNewSession(t *testing.T) {
 	userID := model.NewUserID().String()
 	persistence := &sessionAdministrationStoreFake{events: &events,
 		list:            []*model.Session{{ID: model.NewSessionID(), UserID: model.UserID(userID)}},
-		revokeAllResult: &store.UserSessionsRevocationResult{Sessions: []*model.Session{}, TokenHashes: []string{}}}
+		revokeAllResult: &store.UserSessionsRevocationResult{Sessions: []*model.Session{}}}
 	test := newSessionAdministrationTest(t, &events, persistence, &sessionAdministrationUserStoreFake{events: &events, user: sessionAdministrationTestUser(userID)}, time.Now)
 	service := test.service
 	inv := test.inv
@@ -350,7 +346,7 @@ func TestAdminSessionRevocationOutcomesPreserveAuditAndBatchResult(t *testing.T)
 				revokeAllResult: &store.UserSessionsRevocationResult{Sessions: []*model.Session{
 					{ID: model.NewSessionID(), UserID: model.UserID(userID)},
 					{ID: model.NewSessionID(), UserID: model.UserID(userID)},
-				}, TokenHashes: []string{"first-hash", "second-hash"}}}
+				}}}
 			unchanged := false
 			effects := sessionAdministrationPublisher(&events)
 			test := newSessionAdministrationTest(t, &events, persistence, &sessionAdministrationUserStoreFake{events: &events, user: sessionAdministrationTestUser(userID)}, func() time.Time { return now })
@@ -405,11 +401,10 @@ func TestAdminSessionRevocationOutcomesPreserveAuditAndBatchResult(t *testing.T)
 			if outcome == "changed" {
 				want = append(want, "publish-revocation")
 				// Contract: one revocation, for the User, of exactly the Sessions
-				// and access-token hashes the Store revoked.
+				// the Store revoked.
 				require.Equal(t, []realtimetest.Call{{
 					Method: realtimetest.SessionsRevoked, UserID: model.UserID(userID),
-					SessionIDs:        sessionIDs(persistence.revokeAllResult.Sessions),
-					AccessTokenHashes: persistence.revokeAllResult.TokenHashes,
+					SessionIDs: sessionIDs(persistence.revokeAllResult.Sessions),
 				}}, effects.Calls())
 			}
 			if outcome == "commit unavailable" || outcome == "failure audit unavailable" {

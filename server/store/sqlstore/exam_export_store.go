@@ -314,29 +314,29 @@ func validExamExportAccess(a *store.ExamExportAccess) bool {
 		(a.Action == model.ActionExamRecordsExport || a.Action == model.ActionExamRecordsExportOverride)
 }
 
+// lockExamExportAuthority also requires what an export of these submissions
+// reveals: viewing them, the sitting when all of it is exported, and browser
+// activity when that is included. Nobody may export their own submission.
 func lockExamExportAuthority(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	a store.ExamExportAccess,
 	selected []store.ExamSubmissionAuthorization,
 ) (time.Time, error) {
-	scope, at, err := lockExamRecordsAuthority(ctx, tx, a.ExamRecordsMutation, 0)
+	scope, authority, at, err := lockExamRecordsAuthority(ctx, tx, a.ExamRecordsMutation, 0)
 	if err != nil {
 		return time.Time{}, err
 	}
 
-	ordinary := a.Action == model.ActionExamRecordsExport
-	if ordinary {
-		err = lockExamManagerWithUnitMembership(ctx, tx, a.Scope.ExamID, a.Principal.UserID, scope.AcademicUnitID, at)
-		if errors.Is(err, sql.ErrNoRows) {
-			return time.Time{}, store.NewErrConflict("authorization", "authority", nil)
-		}
-		if err != nil {
+	actions := []model.Action{model.ActionSubmissionViewOverride}
+	sittingView := model.ActionExamSittingViewOverride
+	if a.Action == model.ActionExamRecordsExport {
+		if err = authority.lockExamManagerWithUnitMembership(ctx, tx, a.Scope.ExamID, a.Principal.UserID, scope.AcademicUnitID, at); err != nil {
 			return time.Time{}, err
 		}
-	}
-
-	if !ordinary && model.ExamExportNeedsBrowserAccess(a.Categories) {
+		actions = []model.Action{model.ActionSubmissionView}
+		sittingView = model.ActionExamSittingView
+	} else if model.ExamExportNeedsBrowserAccess(a.Categories) {
 		err = lockExamManager(ctx, tx, a.Scope.ExamID, a.Principal.UserID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return time.Time{}, store.NewErrConflict("authorization", "authority", nil)
@@ -345,38 +345,14 @@ func lockExamExportAuthority(
 			return time.Time{}, err
 		}
 	}
-
-	at, err = databaseWallTime(ctx, tx)
-	if err != nil {
-		return time.Time{}, err
-	}
-
-	view := model.ActionSubmissionViewOverride
-	sittingView := model.ActionExamSittingViewOverride
-	if ordinary {
-		view = model.ActionSubmissionView
-		sittingView = model.ActionExamSittingView
-	}
-
-	actions := []model.Action{a.Action, view}
 	if a.Scope.SubmissionID.IsZero() {
 		actions = append(actions, sittingView)
 	}
 	if model.ExamExportNeedsBrowserAccess(a.Categories) {
 		actions = append(actions, model.ActionExamAttemptBrowserActivityView)
 	}
-
 	for _, action := range actions {
-		if err = requirePrincipalActionAtScope(
-			ctx,
-			tx,
-			a.Principal,
-			action,
-			model.RoleScopeAcademicUnit,
-			scope.AcademicUnitID.String(),
-			at,
-			false,
-		); err != nil {
+		if err = authority.lockAction(ctx, tx, a.Principal, action, model.RoleScopeAcademicUnit, scope.AcademicUnitID.String(), at, false); err != nil {
 			return time.Time{}, err
 		}
 	}
@@ -386,27 +362,7 @@ func lockExamExportAuthority(
 			return time.Time{}, store.NewErrNotFound("exam_export", a.ExportID.String())
 		}
 	}
-
-	if ordinary {
-		var current bool
-		if err = tx.Get(ctx, &current, `SELECT EXISTS(
-				SELECT 1
-				FROM academic_unit_members
-				WHERE user_id = ?
-					AND academic_unit_id = ?
-					AND archived_at IS NULL
-					AND start_at <= ?
-					AND (end_at IS NULL OR end_at > ?)
-			)`, a.Principal.UserID.String(), scope.AcademicUnitID.String(), at, at); err != nil {
-			return time.Time{}, err
-		}
-
-		if !current {
-			return time.Time{}, store.NewErrConflict("authorization", "authority", nil)
-		}
-	}
-
-	return model.TimeUTC(at), nil
+	return authority.requireNow(ctx, tx)
 }
 
 func (s *SQLExamExportStore) Create(
@@ -485,7 +441,7 @@ func createExamExport(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamE
 	if policy.ExportRetentionDays < 1 || policy.ExportRetentionDays > model.ExamExportMaximumDays {
 		return nil, store.NewErrConflict("exam_export", "policy_unconfigured", nil)
 	}
-	if _, _, err = lockExamRecordsAuthority(ctx, tx, input.ExamRecordsMutation, 0); err != nil {
+	if _, _, _, err = lockExamRecordsAuthority(ctx, tx, input.ExamRecordsMutation, 0); err != nil {
 		return nil, err
 	}
 

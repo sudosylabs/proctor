@@ -833,3 +833,20 @@ func suspensionProvenance(
 		return "", "", invalidPersistedState("attempt_suspension", "source", errors.New("inconsistent Attempt Suspension provenance"))
 	}
 }
+
+// persistSuspendedAttempt writes an attempt the model has just suspended, only
+// over the active row at priorRevision it was read from. Every suspension
+// (manager, focus loss, session fence, policy) writes through here.
+func persistSuspendedAttempt(ctx context.Context, tx *sqlxTxWrapper, attempt *model.ExamAttempt, priorRevision int64) error {
+	result, err := tx.Exec(ctx, `UPDATE exam_attempts
+		SET state = ?, updated_at = GREATEST(updated_at, ?), revision = ?
+		WHERE id = ? AND state = 'active' AND revision = ?`,
+		attempt.State, attempt.UpdatedAt, attempt.Revision, attempt.ID.String(), priorRevision)
+	if err != nil {
+		return fmt.Errorf("suspend Exam Attempt: %w", err)
+	}
+	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
+		return store.NewErrConflict("exam_attempt", "exam_attempt_revision", rowsErr)
+	}
+	return nil
+}

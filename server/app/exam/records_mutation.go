@@ -23,7 +23,7 @@ func (r *Records) authorizeScope(
 	ctx context.Context,
 	inv invocation.Invocation,
 	scope model.RetentionHoldScope,
-	ordinary, override model.Action,
+	action model.Action,
 	excludeSelf bool,
 ) (*store.ExamRecordsScope, model.Action, error) {
 	principal := inv.Principal()
@@ -33,7 +33,7 @@ func (r *Records) authorizeScope(
 
 	resolved, err := r.records.Resolve(ctx, scope)
 	if err != nil {
-		return nil, "", examRecordsStoreErrors.Translate(err)
+		return nil, "", examStoreErrors.Translate(err)
 	}
 
 	// The caller was authorized on scope but the mutation is built from the
@@ -43,17 +43,16 @@ func (r *Records) authorizeScope(
 	}
 
 	if excludeSelf && principal.UserID == resolved.CandidateUserID {
-		if err = r.authorizer.RecordDenial(ctx, inv, ordinary, scope.Resource(), resolved.AcademicUnitID); err != nil {
+		if err = r.authorizer.RecordDenial(ctx, inv, action, scope.Resource(), resolved.AcademicUnitID); err != nil {
 			return nil, "", err
 		}
 		return nil, "", apperror.New("exam.not_found")
 	}
 
-	action := ordinary
-	if override != "" {
+	if _, managers := model.ExamOverride(action); managers {
 		examAccess, accessErr := r.exams.Access(ctx, scope.ExamID, principal.UserID)
 		if accessErr != nil {
-			return nil, "", examRecordsStoreErrors.Translate(accessErr)
+			return nil, "", examStoreErrors.Translate(accessErr)
 		}
 
 		action, err = manageraccess.SelectAction(
@@ -61,9 +60,7 @@ func (r *Records) authorizeScope(
 			r.academicUnitMembers,
 			principal.UserID,
 			examAccess,
-			model.TimeUTC(r.now()),
-			ordinary,
-			override,
+			action,
 		)
 		if err != nil {
 			return nil, "", apperror.New("exam.unavailable").Wrap(err)
@@ -116,7 +113,7 @@ func (r *Records) beginMutation(
 }
 
 func (r *Records) failMutation(ctx context.Context, mutation store.ExamRecordsMutation, err error) error {
-	mapped := examRecordsStoreErrors.Translate(err)
+	mapped := examStoreErrors.Translate(err)
 	if auditErr := r.auditor.Fail(ctx, mutation.AuditEventID, apperror.CodeOf(mapped, "exam.unavailable")); auditErr != nil {
 		return errors.Join(mapped, auditErr)
 	}

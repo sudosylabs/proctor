@@ -357,7 +357,6 @@ func (s *Service) enforceSessionExpiry(
 		ctx,
 		result.Session.UserID,
 		[]model.SessionID{result.Session.ID},
-		result.TokenHashes,
 		result.FencedAttempts...,
 	)
 	return nil, access.InvalidTokenAppError()

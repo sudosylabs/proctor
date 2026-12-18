@@ -65,6 +65,7 @@ type openAPISchema struct {
 	Properties           map[string]json.RawMessage `json:"properties"`
 	AdditionalProperties any                        `json:"additionalProperties"`
 	Items                openAPIReference           `json:"items"`
+	Enum                 []any                      `json:"enum,omitempty"`
 }
 
 type openAPISchemaShape struct {
@@ -76,6 +77,7 @@ type openAPISchemaShape struct {
 	Items                *openAPISchemaShape        `json:"items"`
 	AdditionalProperties json.RawMessage            `json:"additionalProperties"`
 	OneOf                []openAPISchemaShape       `json:"oneOf"`
+	Enum                 []any                      `json:"enum"`
 }
 
 type openAPIResponse struct {

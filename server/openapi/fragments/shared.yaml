@@ -71,7 +71,8 @@ components:
       description: >-
         A unique key you choose for this request, such as a random UUID. If you retry with the same key and the
         same input within 24 hours, you get the first result back and the change is not made twice. Reusing a key
-        with different input fails with `idempotency.conflict`.
+        with different input fails with `idempotency.conflict`. A key can stay in use for longer than 24 hours,
+        so always choose a new one for a new request.
       schema:
         type: string
         minLength: 1
@@ -1473,7 +1474,6 @@ components:
         - exam.delivery.sequence_limit
         - exam.delivery.summary_rate_limited
         - exam.delivery.upload_expired
-        - exam.draft.no_changes
         - exam.draft.revision_conflict
         - exam.execution.disabled
         - exam.execution.profile_unusable
@@ -1508,7 +1508,6 @@ components:
         - exam.resource.content_invalid
         - exam.resource.invalid
         - exam.resource.limit
-        - exam.resource.no_changes
         - exam.resource.not_found
         - exam.resource.not_in_revision
         - exam.resource.order_invalid
@@ -1548,7 +1547,6 @@ components:
         - exam.sitting.deadline_reached
         - exam.sitting.extension_not_later
         - exam.sitting.invalid
-        - exam.sitting.no_changes
         - exam.sitting.not_found
         - exam.sitting.revision_conflict
         - exam.sitting.schedule_not_future
@@ -1562,7 +1560,6 @@ components:
         - exam.starter_workspace.entry_limit
         - exam.starter_workspace.invalid
         - exam.starter_workspace.move_conflict
-        - exam.starter_workspace.no_changes
         - exam.starter_workspace.not_found
         - exam.starter_workspace.not_in_revision
         - exam.starter_workspace.object_conflict
@@ -1638,6 +1635,7 @@ components:
         - retention_policy.invalid
         - retention_policy.revision_conflict
         - retention_policy.unavailable
+        - role.bound
         - role.built_in.protected
         - role.conflict
         - role.invalid

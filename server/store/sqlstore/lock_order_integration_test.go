@@ -120,7 +120,7 @@ func testLockOrderAgainstSessionRevocation(t *testing.T, candidateAccess func(
 	access := runLockOrderTx(candidate, func() error { return candidateAccess(ctx, db, candidate, input, proof) })
 	waitForLockOrderBlock(t, ctx, db, candidatePID, revocationPID, access)
 	revoked := runLockOrderTx(revocation, func() error {
-		_, fenced, revokeErr := revokeOneUserSessionAt(ctx, revocation, input.SessionID.String(), input.CandidateUserID.String(), model.NowUTC(), model.SessionRevocationUserSession)
+		fenced, revokeErr := revokeOneUserSessionAt(ctx, revocation, input.SessionID.String(), input.CandidateUserID.String(), model.NowUTC(), model.SessionRevocationUserSession)
 		if revokeErr == nil && (len(fenced) != 1 || fenced[0].AttemptID != connected.Attempt.ID) {
 			return fmt.Errorf("revocation fenced %v, want attempt %s", fenced, connected.Attempt.ID)
 		}

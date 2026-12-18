@@ -50,11 +50,11 @@ func TestExamAuthoringRowFailsClosed(t *testing.T) {
 func TestExamAccessRowFailsClosed(t *testing.T) {
 	t.Parallel()
 	at := time.Now().UTC()
-	row := examAccessRow{
+	row := examAccessRow{examRow: examRow{
 		ID: model.NewExamID().String(), AcademicUnitID: model.NewAcademicUnitID().String(),
 		CreatorUserID: model.NewUserID().String(), OwnerUserID: model.NewUserID().String(),
 		CreatedAt: at, UpdatedAt: at, Revision: 1,
-	}
+	}}
 	row.AcademicUnitID = "bad"
 	_, err := row.model()
 	var persisted *persistedStateError
@@ -63,7 +63,7 @@ func TestExamAccessRowFailsClosed(t *testing.T) {
 	require.Equal(t, "academic_unit_id", persisted.Field, "model error")
 }
 
-func TestPrepareExamAuthoringCreationRejectsBrokenAggregate(t *testing.T) {
+func TestExamCreationRejectsAManagerWhoIsNotItsOwner(t *testing.T) {
 	t.Parallel()
 	at := time.Now().UTC()
 	exam, err := model.NewExam(model.NewExamID(), model.NewAcademicUnitID(), model.NewUserID(), at)
@@ -72,8 +72,15 @@ func TestPrepareExamAuthoringCreationRejectsBrokenAggregate(t *testing.T) {
 	require.NoError(t, err)
 	manager, err := model.NewExamManager(exam.ID, model.NewUserID(), exam.CreatorUserID, at)
 	require.NoError(t, err)
-	_, _, err = prepareExamAuthoringCreation(&store.ExamAuthoringCreation{
-		Exam: exam, Draft: draft, Manager: manager, AuditEventID: model.NewAuditEventID(), AuditAt: model.NowUTC(),
+	creator := model.Principal{
+		UserID: exam.CreatorUserID, SessionID: model.NewSessionID(), CredentialID: model.PrincipalCredentialID(model.NewID()),
+		CredentialType: model.CredentialSessionAccess, AuthenticationMethod: "password",
+		AuthenticationStrength: model.AuthenticationSingleFactor, AuthenticatedAt: at, ClientType: model.SessionClientWeb,
+	}
+	err = validateExamAuthoringCreation(&store.ExamAuthoringCreation{
+		Exam: exam, Draft: draft, Manager: manager,
+		Authority:    store.ExamCreationAuthority{Principal: creator, Action: model.ActionExamCreate},
+		AuditEventID: model.NewAuditEventID(),
 	})
 	var invalid *store.ErrInvalidInput
 	require.ErrorAs(t, err, &invalid)
@@ -90,9 +97,9 @@ func validExamAuthoringRow(t *testing.T) examAuthoringRow {
 	return examAuthoringRow{
 		ID: model.NewID(), AcademicUnitID: model.NewID(), CreatorUserID: model.NewID(), OwnerUserID: model.NewID(),
 		DefaultRevisionID: sql.NullString{}, CreatedAt: at, UpdatedAt: at, ExamRevision: 1,
-		DraftTitle: "Test", Policy: jsonValue(policy), BrowserPolicy: jsonValue(browserPolicy),
-		BaseRevisionID: sql.NullString{}, DraftUpdatedAt: at, DraftUpdatedBy: model.NewUserID().String(),
-		DraftRevision: 1, ManagerCount: 1, ActorIsManager: true,
+		examDraftRow: examDraftRow{DraftTitle: "Test", Policy: jsonValue(policy), BrowserPolicy: jsonValue(browserPolicy),
+			DraftUpdatedAt: at, DraftUpdatedBy: model.NewUserID().String(), DraftRevision: 1},
+		ManagerCount: 1, ActorIsManager: true,
 		OwnerIsManager: true,
 	}
 }

@@ -70,55 +70,35 @@ func TestExamAuthoringIntegration(t *testing.T) {
 	require.Equal(t, created.Exam.ID, replayed.Exam.ID, "replay exam")
 	editedTitle := "Distributed Systems"
 	clearInstructions := ""
-	edited, appErr := helper.App.ExamAuthoring.EditExamDraftText(ctx, call, exam.EditDraftTextCommand{
-		ExamID: created.Exam.ID, ExpectedDraftRevision: created.Draft.Revision,
-		Title: &editedTitle, InstructionsMarkdown: &clearInstructions, IdempotencyKey: "exam-edit-once",
+	editText := exam.EditDraftCommand{ExamID: created.Exam.ID, ExpectedDraftRevision: created.Draft.Revision,
+		Change: model.ExamDraftText{Title: &editedTitle, InstructionsMarkdown: &clearInstructions}, IdempotencyKey: "exam-edit-once"}
+	edited, appErr := helper.App.ExamAuthoring.EditDraft(ctx, call, editText)
+	require.NoError(t, appErr)
+	require.Equal(t, created.Draft.Revision+1, edited.Revision)
+	editedReplay, appErr := helper.App.ExamAuthoring.EditDraft(ctx, call, editText)
+	require.NoError(t, appErr)
+	require.Equal(t, edited, editedReplay)
+	focus := model.FocusLossPolicy{MinimumDuration: 500 * time.Millisecond, IncidentCount: 1, Window: 10 * time.Second, Outcome: model.IntegrityOutcomeFlag}
+	focusEdit, appErr := helper.App.ExamAuthoring.EditDraft(ctx, call, exam.EditDraftCommand{
+		ExamID: created.Exam.ID, ExpectedDraftRevision: edited.Revision, Change: focus, IdempotencyKey: "exam-focus-loss-once",
 	})
 	require.NoError(t, appErr)
-	require.Equal(t, editedTitle, edited.Draft.Title)
-	require.Empty(t, edited.Draft.InstructionsMarkdown)
-	require.Equal(t, created.Draft.Revision+1, edited.Draft.Revision)
-	require.Equal(t, created.Exam.Revision, edited.Exam.Revision)
-	editedReplay, appErr := helper.App.ExamAuthoring.EditExamDraftText(ctx, call, exam.EditDraftTextCommand{
-		ExamID: created.Exam.ID, ExpectedDraftRevision: created.Draft.Revision,
-		Title: &editedTitle, InstructionsMarkdown: &clearInstructions, IdempotencyKey: "exam-edit-once",
-	})
-	require.NoError(t, appErr, "edit replay = %#v", editedReplay)
-	require.Equal(t, edited.Draft.Revision, editedReplay.Draft.Revision, "edit replay = %#v", editedReplay)
-	focusPolicy, appErr := helper.App.ExamAuthoring.ConfigureExamDraftFocusLoss(ctx, call, exam.ConfigureDraftFocusLossCommand{
-		ExamID: created.Exam.ID, ExpectedDraftRevision: edited.Draft.Revision,
-		Enabled: false, MinimumDuration: 500 * time.Millisecond, IncidentCount: 1,
-		Window: 10 * time.Second, Outcome: model.IntegrityOutcomeFlag, IdempotencyKey: "exam-focus-loss-once",
-	})
-	require.NoError(t, appErr)
-	require.Equal(t, edited.Draft.Revision+1, focusPolicy.Draft.Revision)
-	require.Equal(t, edited.Draft.Policy.ConnectionLoss, focusPolicy.Draft.Policy.ConnectionLoss)
-	require.False(t, focusPolicy.Draft.Policy.FocusLoss.Enabled)
-	require.Equal(t, 500*time.Millisecond, focusPolicy.Draft.Policy.FocusLoss.MinimumDuration)
-	require.Equal(t, 1, focusPolicy.Draft.Policy.FocusLoss.IncidentCount)
-	require.Equal(t, 10*time.Second, focusPolicy.Draft.Policy.FocusLoss.Window)
-	require.Equal(t, model.IntegrityOutcomeFlag, focusPolicy.Draft.Policy.FocusLoss.Outcome)
-	require.Equal(t, editedTitle, focusPolicy.Draft.Title)
-	require.Equal(t, edited.Exam.Revision, focusPolicy.Exam.Revision)
-	focusReplay, appErr := helper.App.ExamAuthoring.ConfigureExamDraftFocusLoss(ctx, call, exam.ConfigureDraftFocusLossCommand{
-		ExamID: created.Exam.ID, ExpectedDraftRevision: edited.Draft.Revision,
-		Enabled: false, MinimumDuration: 500 * time.Millisecond, IncidentCount: 1,
-		Window: 10 * time.Second, Outcome: model.IntegrityOutcomeFlag, IdempotencyKey: "exam-focus-loss-once",
-	})
-	require.NoError(t, appErr, "focus policy replay = %#v", focusReplay)
-	require.Equal(t, focusPolicy.Draft.Revision, focusReplay.Draft.Revision, "focus policy replay = %#v", focusReplay)
+	require.Equal(t, edited.Revision+1, focusEdit.Revision)
 	staleTitle := "Operating Systems"
-	_, appErr = helper.App.ExamAuthoring.EditExamDraftText(ctx, call, exam.EditDraftTextCommand{
+	_, appErr = helper.App.ExamAuthoring.EditDraft(ctx, call, exam.EditDraftCommand{
 		ExamID: created.Exam.ID, ExpectedDraftRevision: created.Draft.Revision,
-		Title: &staleTitle, IdempotencyKey: "exam-edit-stale",
+		Change: model.ExamDraftText{Title: &staleTitle}, IdempotencyKey: "exam-edit-stale",
 	})
 	require.True(t, apperror.Is(appErr, "exam.draft.revision_conflict"), "stale edit error = %v", appErr)
 	got, appErr := helper.App.ExamAuthoring.GetExam(ctx, call, created.Exam.ID)
 	require.NoError(t, appErr)
 	require.Equal(t, created.Exam.ID, got.Exam.ID)
+	require.Equal(t, created.Exam.Revision, got.Exam.Revision, "editing the draft does not revise the exam")
 	require.Equal(t, editedTitle, got.Draft.Title)
 	require.Empty(t, got.Draft.InstructionsMarkdown)
-	require.True(t, got.Draft.Policy.Equal(focusPolicy.Draft.Policy))
+	wantPolicy := model.DefaultExamPolicySet()
+	wantPolicy.FocusLoss = focus
+	require.True(t, got.Draft.Policy.Equal(wantPolicy))
 	require.Equal(t, 1, got.ManagerCount)
 	require.Equal(t, 0, got.ResourceCount)
 	require.False(t, got.HasStarterWorkspace)
@@ -199,9 +179,16 @@ func TestExamAuthoringIntegration(t *testing.T) {
 	require.True(t, remainsManager)
 	require.False(t, owner)
 	require.True(t, relationships[managerUser.ID])
-	removedCreator, appErr := helper.App.ExamAuthoring.RemoveExamManager(ctx, managerInvocation, exam.ManagerChangeCommand{
+	removeCreator := exam.ManagerChangeCommand{
 		ExamID: created.Exam.ID, UserID: teacher.ID, ExpectedExamRevision: 3, IdempotencyKey: "exam-manager-remove-creator",
-	})
+	}
+	_, appErr = helper.App.ExamAuthoring.RemoveExamManager(ctx, managerInvocation, removeCreator)
+	require.True(t, apperror.Is(appErr, "authentication.token_invalid"), "a session revoked with the account changes nothing: %v", appErr)
+	managerLogin = loginIntegrationUser(t, helper.Handler(), managerUser.Username, password, model.SessionClientCLI, "exam-manager-cli")
+	managerPrincipal, appErr = helper.App.Identity.AuthenticateAccess(ctx, managerLogin.Tokens.AccessToken)
+	require.NoError(t, appErr)
+	managerInvocation = invocation.New(*managerPrincipal, model.RequestMetadata{RequestID: "exam-manager-integration"})
+	removedCreator, appErr := helper.App.ExamAuthoring.RemoveExamManager(ctx, managerInvocation, removeCreator)
 	require.NoError(t, appErr, "creator relationship removal = %#v", removedCreator)
 	require.Equal(t, int64(4), removedCreator.Exam.Revision, "creator relationship removal = %#v", removedCreator)
 	require.Equal(t, teacher.ID, removedCreator.Manager.UserID, "creator relationship removal = %#v", removedCreator)
@@ -309,9 +296,9 @@ func TestExamAuthoringIntegration(t *testing.T) {
 	require.True(t, archivedView.Exam.IsArchived(), "archived exact Get = %#v", archivedView)
 	require.Equal(t, editedTitle, archivedView.Draft.Title, "archived exact Get = %#v", archivedView)
 	postArchiveTitle := "Cannot edit archived Exam"
-	_, appErr = helper.App.ExamAuthoring.EditExamDraftText(ctx, call, exam.EditDraftTextCommand{
-		ExamID: created.Exam.ID, ExpectedDraftRevision: focusPolicy.Draft.Revision,
-		Title: &postArchiveTitle, IdempotencyKey: "exam-edit-after-archive",
+	_, appErr = helper.App.ExamAuthoring.EditDraft(ctx, call, exam.EditDraftCommand{
+		ExamID: created.Exam.ID, ExpectedDraftRevision: focusEdit.Revision,
+		Change: model.ExamDraftText{Title: &postArchiveTitle}, IdempotencyKey: "exam-edit-after-archive",
 	})
 	require.True(t, apperror.Is(appErr, "exam.archived"), "post-archive edit error = %v", appErr)
 

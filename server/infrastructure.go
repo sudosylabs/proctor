@@ -43,16 +43,9 @@ import (
 	"github.com/sudosylabs/proctor/server/settings"
 	"github.com/sudosylabs/proctor/server/settings/runtime"
 	"github.com/sudosylabs/proctor/server/store"
-	"github.com/sudosylabs/proctor/server/store/localcachelayer"
-	"github.com/sudosylabs/proctor/server/store/retrylayer"
 	"github.com/sudosylabs/proctor/server/store/sqlstore"
 	"github.com/sudosylabs/proctor/server/store/timerlayer"
 	"github.com/sudosylabs/proctor/server/tracing"
-)
-
-const (
-	storeLocalCacheMaxEntries = 1_024
-	storeLocalCacheMaxBytes   = 64 << 20
 )
 
 // schemaPolicy selects how construction treats the database schema.
@@ -88,6 +81,38 @@ func prepareSchema(ctx context.Context, persistence *sqlstore.SQLStore, policy s
 	return &migration, nil
 }
 
+// notifyMigrating tells the host process, at once and then every
+// MigratingNotifyInterval, that startup is migrating, until the returned stop
+// is called. Stop returns once no call is running.
+func (i *ownedInfrastructure) notifyMigrating(ctx context.Context, schema schemaPolicy) (stop func()) {
+	if i.migrating == nil || schema != schemaMigrate {
+		return func() {}
+	}
+	done, finished := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(finished)
+		ticker := time.NewTicker(MigratingNotifyInterval)
+		defer ticker.Stop()
+		for {
+			if err := i.migrating(ctx); err != nil {
+				i.resources.Logger.Warn("Could not tell the supervisor that the schema is migrating",
+					logging.Err(err))
+			}
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	return func() {
+		close(done)
+		<-finished
+	}
+}
+
 // ownedInfrastructure is the sole owner of infrastructure until
 // acceptPlatform. resources moves to the platform as one unit; metrics and
 // tracing stay with the root, which closes them itself. Before the transfer,
@@ -102,8 +127,10 @@ type ownedInfrastructure struct {
 
 	resources platform.OwnedResources
 	migration *sqlstore.MigrationResult
-	// jobNotifications is the store's listener, kept before the retry,
-	// timer and cache layers wrap the store; nil when it has none.
+	// migrating is told while the startup migration runs.
+	migrating MigratingNotifier
+	// jobNotifications is the store's listener, kept before the timer layer
+	// wraps the store; nil when it has none.
 	jobNotifications job.Notifications
 	metrics          *metrics.Module
 	tracing          *tracing.Module
@@ -135,7 +162,7 @@ type constructionCapabilities struct {
 	nodeID                 string
 	migration              *sqlstore.MigrationResult
 	// jobNotifications is the raw SQL store's listener, kept before the
-	// retry, timer and cache layers wrap the store.
+	// timer layer wraps the store.
 	jobNotifications job.Notifications
 	metrics          *metrics.Module
 	tracing          *tracing.Module
@@ -150,6 +177,7 @@ func openRuntimeInfrastructure(
 	environment config.Environment,
 	overrides TestingOverrides,
 	schema schemaPolicy,
+	migrating MigratingNotifier,
 ) (result ownedInfrastructure, resultErr error) {
 	result = ownedInfrastructure{nodeID: model.NewID(), hostname: overrides.Hostname, resources: platform.OwnedResources{
 		Configuration: overrides.Configuration,
@@ -163,6 +191,7 @@ func openRuntimeInfrastructure(
 	if overrides.NodeID != "" {
 		result.nodeID = overrides.NodeID
 	}
+	result.migrating = migrating
 
 	defer func() {
 		if resultErr != nil {
@@ -184,16 +213,13 @@ func openRuntimeInfrastructure(
 	if err != nil {
 		return result, err
 	}
-	if err = result.decoratePersistenceWithRetryAndTiming(ctx, cfg, overrides, metricsModule, tracingModule); err != nil {
+	if err = result.decoratePersistenceWithTiming(ctx, cfg, overrides, metricsModule, tracingModule); err != nil {
 		return result, err
 	}
 	if err = result.acquireCacheMailerAndVFS(ctx, cfg, metricsModule); err != nil {
 		return result, err
 	}
 	if err = result.acquireCluster(ctx, cfg, environment.ClusterAdvertiseAddress, overrides.AllowLoopbackCluster, metricsModule); err != nil {
-		return result, err
-	}
-	if err = result.decoratePersistenceWithLocalCache(ctx, overrides, metricsModule); err != nil {
 		return result, err
 	}
 	// Plugins activate once metrics exist, so their first calls are
@@ -267,7 +293,9 @@ func (i *ownedInfrastructure) loadDatabaseConfiguration(
 		return fmt.Errorf("open configuration database: %w", err)
 	}
 	defer func() { resultErr = errors.Join(resultErr, bootstrap.Close()) }()
+	stopMigrating := i.notifyMigrating(ctx, schema)
 	i.migration, err = prepareSchema(ctx, bootstrap, schema)
+	stopMigrating()
 	if err != nil {
 		return err
 	}
@@ -330,6 +358,15 @@ func (i *ownedInfrastructure) constructTelemetry(cfg config.Config) (*metrics.Mo
 	if source, ok := i.resources.Persistence.(interface{ AssistantAttributionFailures() uint64 }); ok {
 		assistantAttributionFailures = source.AssistantAttributionFailures
 	}
+	var storeRetries func() metrics.StoreRetries
+	if source, ok := i.resources.Persistence.(interface {
+		TransactionRetries() sqlstore.TransactionRetryCounts
+	}); ok {
+		storeRetries = func() metrics.StoreRetries {
+			counts := source.TransactionRetries()
+			return metrics.StoreRetries{Retried: counts.Retried, Exhausted: counts.Exhausted}
+		}
+	}
 	currentBuild := app.CurrentBuildInfo()
 	metricsModule, err := metrics.New(cfg.Metrics, metrics.BuildInfo{
 		Version:   currentBuild.Version,
@@ -338,6 +375,7 @@ func (i *ownedInfrastructure) constructTelemetry(cfg config.Config) (*metrics.Mo
 	}, metrics.Sources{
 		Database:                     databaseStats,
 		AssistantAttributionFailures: assistantAttributionFailures,
+		StoreRetries:                 storeRetries,
 		ErrorLog:                     i.resources.Logger.StdLogger(slog.LevelError),
 		Logging: func() metrics.LogStats {
 			stats := i.resources.Logger.Stats()
@@ -365,33 +403,13 @@ func (i *ownedInfrastructure) constructTelemetry(cfg config.Config) (*metrics.Mo
 	return metricsModule, tracingModule, nil
 }
 
-func (i *ownedInfrastructure) decoratePersistenceWithRetryAndTiming(
+func (i *ownedInfrastructure) decoratePersistenceWithTiming(
 	ctx context.Context,
 	cfg config.Config,
 	overrides TestingOverrides,
 	metricsModule *metrics.Module,
 	tracingModule *tracing.Module,
 ) error {
-	storeRetry := retrylayer.DefaultPolicy(sqlstore.IsTransientError)
-	if overrides.StoreRetry != nil {
-		storeRetry = *overrides.StoreRetry
-	}
-
-	var storeRetryMetrics retrylayer.Recorder
-	if metricsModule != nil {
-		storeRetryMetrics = metricsModule
-	}
-
-	retriedPersistence, err := retrylayer.NewWithRecorder(i.resources.Persistence, storeRetry, storeRetryMetrics)
-	if err != nil {
-		return fmt.Errorf("construct store retry layer: %w", err)
-	}
-
-	i.resources.Persistence = retriedPersistence
-	if checkErr := checkAcquisitionContext(ctx, "decorate persistence with retry"); checkErr != nil {
-		return checkErr
-	}
-
 	storeMetrics := overrides.StoreMetrics
 	if storeMetrics == nil {
 		if metricsModule != nil {
@@ -500,65 +518,6 @@ func (i *ownedInfrastructure) acquireCluster(ctx context.Context, cfg config.Con
 	return checkAcquisitionContext(ctx, "acquire cluster transport")
 }
 
-func (i *ownedInfrastructure) decoratePersistenceWithLocalCache(
-	ctx context.Context,
-	overrides TestingOverrides,
-	metricsModule *metrics.Module,
-) error {
-	storeLocalCache := overrides.StoreLocalCache
-	if storeLocalCache == nil {
-		var err error
-		storeLocalCache, err = newStoreLocalMemoryCache(storeLocalCacheMaxEntries)
-		if err != nil {
-			return fmt.Errorf("construct local store cache: %w", err)
-		}
-	}
-
-	storeCachePolicy := localcachelayer.DefaultPolicy()
-	if overrides.StoreCachePolicy != nil {
-		storeCachePolicy = *overrides.StoreCachePolicy
-	}
-
-	storeCacheMetrics := overrides.StoreCacheMetrics
-	if storeCacheMetrics == nil {
-		if metricsModule != nil {
-			storeCacheMetrics = metricsModule.StoreCacheRecorder()
-		} else {
-			storeCacheMetrics = localcachelayer.NopRecorder{}
-		}
-	}
-
-	cacheInvalidation, err := localcachelayer.NewClusterInvalidation(i.resources.Cluster)
-	if err != nil {
-		return fmt.Errorf("construct local-cache invalidation adapter: %w", err)
-	}
-
-	cachedPersistence, err := localcachelayer.New(
-		i.resources.Persistence,
-		storeLocalCache,
-		storeCachePolicy,
-		storeCacheMetrics,
-		cacheInvalidation,
-	)
-	if err != nil {
-		return fmt.Errorf("construct local-cache store layer: %w", err)
-	}
-
-	i.resources.Persistence = cachedPersistence
-	return checkAcquisitionContext(ctx, "decorate persistence with local cache")
-}
-
-func newStoreLocalMemoryCache(maxEntries int) (localcachelayer.Cache, error) {
-	store, err := memory.New(cache.BytesCodec(), memory.Config{
-		MaxEntries: maxEntries,
-		MaxBytes:   storeLocalCacheMaxBytes,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return localcachelayer.NewCacheAdapter(store)
-}
-
 func checkAcquisitionContext(ctx context.Context, phase string) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("%s: %w", phase, err)
@@ -581,13 +540,6 @@ func logStartupInfrastructure(
 			logging.Int("schema_version", migration.SchemaVersion),
 		)
 	}
-	logger.Info(
-		"store cache ready",
-		logging.String("backend", "memory_lru"),
-		logging.Int("max_entries", storeLocalCacheMaxEntries),
-		logging.Int64("max_bytes", storeLocalCacheMaxBytes),
-		logging.String("invalidation_backend", snapshot.Cluster.Backend),
-	)
 	logger.Info(
 		"metrics configured",
 		logging.Bool("enabled", snapshot.Metrics.Enabled),

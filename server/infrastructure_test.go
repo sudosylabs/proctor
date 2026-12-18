@@ -11,7 +11,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,7 +27,6 @@ import (
 	"github.com/sudosylabs/proctor/server/pluginhost"
 	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/store/sqlstore"
-	"github.com/sudosylabs/proctor/server/store/timerlayer"
 )
 
 type releaseStore struct {
@@ -36,7 +34,7 @@ type releaseStore struct {
 	events *[]string
 }
 
-func TestStartupInfrastructureLogsMigrationAndStoreCache(t *testing.T) {
+func TestStartupInfrastructureLogsMigration(t *testing.T) {
 	t.Parallel()
 
 	logger, err := logging.New()
@@ -57,8 +55,6 @@ func TestStartupInfrastructureLogsMigrationAndStoreCache(t *testing.T) {
 		"database migrations complete",
 		`"applied":2`,
 		`"schema_version":7`,
-		"store cache ready",
-		`"backend":"memory_lru"`,
 	} {
 		require.Contains(t, output.String(), value, "startup infrastructure log is missing")
 	}
@@ -140,72 +136,6 @@ func TestOwnedInfrastructureReleasesInReverseDependencyOrder(t *testing.T) {
 	for index := range want {
 		require.Equal(t, want[index], events[index], "release order = %v, want %v", events, want)
 	}
-}
-
-type layerOrderStore struct {
-	store.Store
-	periods store.AcademicPeriodStore
-}
-
-func (s layerOrderStore) AcademicPeriod() store.AcademicPeriodStore           { return s.periods }
-func (layerOrderStore) ClusterDiscovery() store.ClusterDiscoveryStore         { return nil }
-func (layerOrderStore) PluginSettings() store.PluginSettingsStore             { return nil }
-func (layerOrderStore) EnvironmentProfile() store.EnvironmentProfileStore     { return nil }
-func (layerOrderStore) AttemptEnvironment() store.AttemptEnvironmentStore     { return nil }
-func (layerOrderStore) AttemptRuntimeLease() store.AttemptRuntimeLeaseStore   { return nil }
-func (layerOrderStore) ExamRevision() store.ExamRevisionStore                 { return nil }
-func (layerOrderStore) ExamAttemptWorkspace() store.ExamAttemptWorkspaceStore { return nil }
-func (layerOrderStore) Close() error                                          { return nil }
-
-type layerOrderPeriods struct {
-	store.AcademicPeriodStore
-	period *model.AcademicPeriod
-	reads  atomic.Int64
-}
-
-func (s *layerOrderPeriods) Get(context.Context, model.AcademicPeriodID) (*model.AcademicPeriod, error) {
-	s.reads.Add(1)
-	copy := *s.period
-	return &copy, nil
-}
-
-func TestRootComposesLocalCacheOutsideTiming(t *testing.T) {
-	t.Parallel()
-
-	configuration, err := config.NewStore(context.Background(), config.NewMemoryStore(nil))
-	require.NoError(t, err)
-	logger, err := logging.New()
-	require.NoError(t, err)
-	period := &model.AcademicPeriod{
-		ID: model.NewAcademicPeriodID(), Owner: model.NewInstitutionAcademicPeriodOwner(model.NewInstitutionID()),
-		Name: "2026", DisplayName: "2026", StartsAt: time.Now().UTC(),
-		EndsAt: time.Now().UTC().Add(time.Hour), CreatedAt: time.Now().UTC(),
-		UpdatedAt: time.Now().UTC(), Revision: 1,
-	}
-	periods := &layerOrderPeriods{period: period}
-	cache, err := newStoreLocalMemoryCache(8)
-	require.NoError(t, err)
-	var timedReads atomic.Int64
-	owner, err := openRuntimeInfrastructure(context.Background(), config.Environment{}, TestingOverrides{
-		Configuration: configuration,
-		Logger:        logger,
-		Persistence:   layerOrderStore{periods: periods},
-		Cache:         releaseCache{}, Mailer: releaseMailer{}, Filesystem: releaseVFS{}, Cluster: releaseCluster{},
-		StoreLocalCache: cache,
-		StoreMetrics: timerlayer.RecorderFunc(func(operation timerlayer.Operation, _ timerlayer.Outcome, _ time.Duration) {
-			if operation.String() == "academic_period.get" {
-				timedReads.Add(1)
-			}
-		}),
-	}, schemaMigrate)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = owner.release() })
-	for range 2 {
-		_, err := owner.resources.Persistence.AcademicPeriod().Get(context.Background(), period.ID)
-		require.NoError(t, err)
-	}
-	require.Equal(t, int64(1), periods.reads.Load(), "authoritative reads")
-	require.Equal(t, int64(1), timedReads.Load(), "timed reads")
 }
 
 func TestRootSelectsLocalDevelopmentInfrastructure(t *testing.T) {
@@ -350,10 +280,6 @@ func (s savedPluginSettings) List(context.Context) ([]*model.PluginSettings, err
 func (s savedPluginSettings) ChangeCount(context.Context) (int64, error) {
 	return int64(len(s.rows)), nil
 }
-
-func (layerOrderStore) AssistantProfile() store.AssistantProfileStore { return nil }
-
-func (layerOrderStore) AssistantTranscript() store.AssistantTranscriptStore { return nil }
 
 type listeningStore struct{ store.Store }
 

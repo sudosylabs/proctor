@@ -62,7 +62,6 @@ func (p *Publication) PublishExamRevision(
 		return store.ExamRevisionSummary{}, err
 	}
 
-	at := model.TimeUTC(p.now())
 	revisionID := p.newID()
 	if !revisionID.IsValid() {
 		return store.ExamRevisionSummary{}, apperror.Invalid("exam.invalid", "revision_id")
@@ -78,9 +77,7 @@ func (p *Publication) PublishExamRevision(
 		p.academicUnitMembers,
 		principal.UserID,
 		examAccess,
-		at,
 		model.ActionExamPublish,
-		model.ActionExamPublishOverride,
 	)
 	if err != nil {
 		return store.ExamRevisionSummary{}, apperror.New("exam.unavailable").Wrap(err)
@@ -107,23 +104,15 @@ func (p *Publication) PublishExamRevision(
 		return store.ExamRevisionSummary{}, err
 	}
 
-	assistantEnabled, assistantProviders := p.assistantAvailability()
 	result, err := p.revisions.Publish(
 		ctx,
 		&store.ExamRevisionPublication{
-			InstitutionOrigin:     p.institutionOrigin,
-			ExecutionEnabled:      p.executionAvailable(),
-			AssistantEnabled:      assistantEnabled,
-			AssistantProviders:    assistantProviders,
+			Installation:          p.installation(),
 			RevisionID:            revisionID,
 			ExamID:                command.ExamID,
-			ActorUserID:           principal.UserID,
-			ManagerOverride:       action == model.ActionExamPublishOverride,
+			Authority:             store.ExamAuthority{Principal: principal, Action: action},
 			ExpectedDraftRevision: command.ExpectedDraftRevision,
-			Kind:                  model.ExamRevisionPublicationStandard,
-			PublishedAt:           at,
 			AuditEventID:          auditID,
-			AuditAt:               at,
 		},
 		commandIdempotency,
 	)
@@ -147,6 +136,17 @@ func (p *Publication) PublishExamRevision(
 	}
 
 	return *result.Revision, nil
+}
+
+// installation is what publishing can offer an exam here now.
+func (p *Publication) installation() store.ExamPublicationInstallation {
+	assistantEnabled, assistantProviders := p.assistantAvailability()
+	return store.ExamPublicationInstallation{
+		InstitutionOrigin:  p.institutionOrigin,
+		ExecutionEnabled:   p.executionAvailable(),
+		AssistantEnabled:   assistantEnabled,
+		AssistantProviders: assistantProviders,
+	}
 }
 
 // GetExamRevision returns one revision's summary; the caller needs view
@@ -225,9 +225,7 @@ func (p *Publication) authorizeView(ctx context.Context, inv invocation.Invocati
 		p.academicUnitMembers,
 		principal.UserID,
 		examAccess,
-		model.TimeUTC(p.now()),
 		model.ActionExamView,
-		model.ActionExamViewOverride,
 	)
 	if err != nil {
 		return apperror.New("exam.unavailable").Wrap(err)

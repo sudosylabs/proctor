@@ -112,6 +112,24 @@ func seedTestAuthenticationPolicy(t *testing.T, sqlStore *SQLStore, providerAdmi
 	require.NoError(t, err)
 }
 
+// rehearseRetriesVariable, when set, runs every transaction body of a test
+// Store twice: the first attempt fails as a deadlock after its body (see
+// rehearsedDeadlock). A body that keeps state across attempts, or acts
+// outside its transaction, then fails the suite it belongs to:
+//
+//	PROCTOR_TEST_REHEARSE_RETRIES=1 go test -tags integration ./store/sqlstore/
+const rehearseRetriesVariable = "PROCTOR_TEST_REHEARSE_RETRIES"
+
+// runOnce stops rehearsing retries on a test Store, for a test that pins one
+// interleaving of concurrent transactions or counts attempts: a rehearsed
+// retry rolls the first attempt back, which lets the other transaction go
+// first, an order the test does not expect but the Store allows. The Store
+// then runs every transaction once, as test Stores do without rehearsal.
+func (ss *SQLStore) runOnce() *SQLStore {
+	ss.retrier.rehearse = false
+	return ss
+}
+
 func openTestStore(t *testing.T) *SQLStore {
 	t.Helper()
 	require.NotEmpty(t, os.Getenv(testdb.Variable), "%s is not set", testdb.Variable)
@@ -126,6 +144,7 @@ func openStore(t *testing.T, dataSource string, offset *TestClockOffset) *SQLSto
 	settings.ClockOffset = offset
 	sqlStore, err := New(context.Background(), settings)
 	require.NoError(t, err)
+	sqlStore.retrier.rehearse = os.Getenv(rehearseRetriesVariable) != ""
 	if _, err := sqlStore.ApplyPendingMigrations(context.Background()); err != nil {
 		_ = sqlStore.Close()
 		require.NoError(t, err)
@@ -180,7 +199,6 @@ func databaseSettings(dataSource string) Settings {
 		ConnectionMaxLifetime: time.Minute,
 		ConnectionMaxIdleTime: time.Minute,
 		QueryTimeout:          10 * time.Second,
-		MigrationTimeout:      time.Minute,
 	}
 }
 

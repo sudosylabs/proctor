@@ -32,7 +32,7 @@ import (
 
 // Migrator owns a store and a Morph engine for explicit migration commands and
 // tests. Close releases both; normal startup uses ApplyPendingMigrations on the
-// operational store instead.
+// bootstrap store instead.
 type Migrator struct {
 	store  *SQLStore
 	engine *migrationEngine
@@ -88,7 +88,7 @@ func (ss *SQLStore) ApplyPendingMigrations(ctx context.Context) (result Migratio
 	if ss == nil {
 		return result, errors.New("apply database migrations: SQL store is nil")
 	}
-	engine, err := newMigrationEngine(ctx, ss, ss.settings, io.Discard)
+	engine, err := newMigrationEngine(ctx, ss, io.Discard)
 	if err != nil {
 		return result, err
 	}
@@ -118,7 +118,7 @@ func NewMigrator(ctx context.Context, settings Settings) (*Migrator, error) {
 	if err != nil {
 		return nil, err
 	}
-	engine, err := newMigrationEngine(ctx, store, settings, io.Discard)
+	engine, err := newMigrationEngine(ctx, store, io.Discard)
 	if err != nil {
 		_ = store.Close()
 		return nil, err
@@ -126,7 +126,24 @@ func NewMigrator(ctx context.Context, settings Settings) (*Migrator, error) {
 	return &Migrator{store: store, engine: engine}, nil
 }
 
-func newMigrationEngine(ctx context.Context, store *SQLStore, settings Settings, output io.Writer) (*migrationEngine, error) {
+// Migrations run before a node can read the installation's settings, which
+// live in this database, so their limits are fixed here rather than
+// configured.
+const (
+	// migrationLockWait bounds how long a starting node waits while another
+	// node migrates. A peer's migration may run for minutes; a node that gives
+	// up exits, and its supervisor starts it again.
+	migrationLockWait = 5 * time.Minute
+	// migrationStatementTimeoutSeconds of zero gives a migration statement no
+	// deadline. An index build on a large table takes as long as it takes, and
+	// a migration cut off rolls back and would be cut off again at every start.
+	// Morph runs statements without the caller's context, so a graceful stop
+	// signal does not interrupt one: the supervisor's forced kill does, which
+	// closes the connection and rolls the migration's transaction back.
+	migrationStatementTimeoutSeconds = 0
+)
+
+func newMigrationEngine(ctx context.Context, store *SQLStore, output io.Writer) (*migrationEngine, error) {
 	names, err := migrationNames()
 	if err != nil {
 		return nil, fmt.Errorf("list embedded migrations: %w", err)
@@ -150,22 +167,14 @@ func newMigrationEngine(ctx context.Context, store *SQLStore, settings Settings,
 		output = io.Discard
 	}
 
-	timeoutSeconds := int(settings.MigrationTimeout.Seconds())
-	if timeoutSeconds < 1 {
-		timeoutSeconds = 1
-	}
-
-	lockCtx, finishAcquisition, cancelLockContext := newMigrationLockContext(
-		ctx,
-		settings.MigrationTimeout,
-	)
+	lockCtx, finishAcquisition, cancelLockContext := newMigrationLockContext(ctx, migrationLockWait)
 	engine, err := morph.New(
 		lockCtx,
 		driver,
 		source,
 		morph.WithLogger(log.New(output, "", 0)),
 		morph.WithLock("proctor-schema-migrations"),
-		morph.SetStatementTimeoutInSeconds(timeoutSeconds),
+		morph.SetStatementTimeoutInSeconds(migrationStatementTimeoutSeconds),
 	)
 	acquisitionErr := finishAcquisition()
 	if err != nil {
@@ -193,8 +202,8 @@ func newMigrationEngine(ctx context.Context, store *SQLStore, settings Settings,
 // newMigrationLockContext bounds only lock acquisition. Once acquisition has
 // completed, it deliberately detaches from the caller so Morph can refresh the
 // database mutex until migrationEngine.Close stops the refresh goroutine and
-// releases the lock. Migration statements retain Morph's separate per-
-// statement timeout.
+// releases the lock. Migration statements have no deadline; see
+// migrationStatementTimeoutSeconds.
 func newMigrationLockContext(
 	parent context.Context,
 	timeout time.Duration,

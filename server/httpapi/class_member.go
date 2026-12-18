@@ -45,8 +45,8 @@ type classMemberTransferResponse struct {
 
 type enrollClassMemberRequest struct {
 	UserID  string `json:"user_id"`
-	StartAt string `json:"start_at"`
-	EndAt   string `json:"end_at"`
+	StartAt string `json:"start_at,omitempty"`
+	EndAt   string `json:"end_at,omitempty"`
 }
 
 type classEnrollmentResponse struct {

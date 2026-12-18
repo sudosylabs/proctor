@@ -36,9 +36,17 @@ type LogStats struct {
 	InternalErrors uint64
 }
 
+// StoreRetries counts the authoritative store's transactions that ran again
+// after a transient rollback, and those still failing on their last attempt.
+type StoreRetries struct {
+	Retried   uint64
+	Exhausted uint64
+}
+
 type Sources struct {
 	Database                     func() []DatabasePool
 	AssistantAttributionFailures func() uint64
+	StoreRetries                 func() StoreRetries
 	Logging                      func() LogStats
 	ErrorLog                     *log.Logger
 }
@@ -69,8 +77,6 @@ type Module struct {
 	httpRequestBytes       *prometheus.HistogramVec
 	httpResponseBytes      *prometheus.HistogramVec
 	storeDuration          *prometheus.HistogramVec
-	storeCache             *prometheus.CounterVec
-	storeRetries           *prometheus.CounterVec
 	websocketConnections   prometheus.Gauge
 	websocketTransitions   *prometheus.CounterVec
 	websocketBackpressure  prometheus.Counter
@@ -172,6 +178,10 @@ func New(settings config.Metrics, build BuildInfo, sources Sources) (*Module, er
 		}, func() float64 { return float64(sources.AssistantAttributionFailures()) }))
 	}
 
+	if sources.StoreRetries != nil {
+		registerStoreRetryCollectors(registry, sources.StoreRetries)
+	}
+
 	if sources.Logging != nil {
 		registry.MustRegister(
 			prometheus.NewCounterFunc(prometheus.CounterOpts{
@@ -226,8 +236,6 @@ func (m *Module) registerCollectors(registry *prometheus.Registry, build BuildIn
 		m.httpRequestBytes,
 		m.httpResponseBytes,
 		m.storeDuration,
-		m.storeCache,
-		m.storeRetries,
 		m.websocketConnections,
 		m.websocketTransitions,
 		m.websocketBackpressure,
@@ -407,4 +415,22 @@ func outcome(err error) string {
 		return "error"
 	}
 	return "success"
+}
+
+// registerStoreRetryCollectors keeps proctor_store_retries_total's outcome
+// label: "retry" for a transaction run again, "exhausted" for one that still
+// failed transiently on its last attempt.
+func registerStoreRetryCollectors(registry *prometheus.Registry, source func() StoreRetries) {
+	for outcome, value := range map[string]func(StoreRetries) uint64{
+		"retry":     func(counts StoreRetries) uint64 { return counts.Retried },
+		"exhausted": func(counts StoreRetries) uint64 { return counts.Exhausted },
+	} {
+		registry.MustRegister(prometheus.NewCounterFunc(prometheus.CounterOpts{
+			Namespace:   "proctor",
+			Subsystem:   "store",
+			Name:        "retries_total",
+			Help:        "Authoritative-store transactions run again after a transient rollback, by outcome.",
+			ConstLabels: prometheus.Labels{"outcome": outcome},
+		}, func() float64 { return float64(value(source())) }))
+	}
 }

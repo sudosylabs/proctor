@@ -66,7 +66,7 @@ type authenticationMethodPasswordStoreFake struct {
 func (s *authenticationMethodPasswordStoreFake) Change(_ context.Context, input *store.PasswordCredentialChange) (*store.AuthenticationMethodMutationResult, error) {
 	s.change = input
 	s.revoked = &model.Session{ID: model.NewSessionID(), UserID: input.UserID}
-	return &store.AuthenticationMethodMutationResult{RevokedSessions: []*model.Session{s.revoked}, RevokedTokenHashes: []string{"revoked-hash"}}, nil
+	return &store.AuthenticationMethodMutationResult{RevokedSessions: []*model.Session{s.revoked}}, nil
 }
 
 func TestPasswordChangeKeepsTheCallingSessionAndPublishesOtherRevocations(t *testing.T) {
@@ -101,7 +101,7 @@ func TestPasswordChangeKeepsTheCallingSessionAndPublishesOtherRevocations(t *tes
 	// access token.
 	require.Equal(t, []realtimetest.Call{{
 		Method: realtimetest.SessionsRevoked, UserID: user.ID,
-		SessionIDs: []model.SessionID{passwords.revoked.ID}, AccessTokenHashes: []string{"revoked-hash"},
+		SessionIDs: []model.SessionID{passwords.revoked.ID},
 	}}, effects.Calls())
 }
 

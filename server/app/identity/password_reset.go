@@ -263,7 +263,6 @@ func (s *Service) CompletePasswordReset(
 		ctx,
 		result.User.ID,
 		sessionIDs(result.RevokedSessions),
-		result.RevokedAccessHashes,
 		result.FencedAttempts...,
 	)
 	return result.User, nil

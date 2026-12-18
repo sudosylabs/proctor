@@ -18,8 +18,10 @@ import (
 )
 
 // The owner queues a retirement only with a fenced transition to a fresh
-// incarnation. The original placement may have reported a lost grant before
-// any epoch was assigned. In that case the grant ID must be deterministic.
+// incarnation, or with ending the environment while its host has not
+// confirmed the revoke. The original placement may have reported a lost
+// grant before any epoch was assigned. In that case the grant ID must be
+// deterministic.
 func retireExecutionGrant(ctx context.Context, tx *sqlxTxWrapper, current, next *model.AttemptEnvironment, grant *store.RetiredExecutionGrant) error {
 	invalid := func() error { return store.NewErrInvalidInput("attempt_environment", "retiring_grant", nil) }
 	if next.Incarnation < current.Incarnation {
@@ -33,7 +35,13 @@ func retireExecutionGrant(ctx context.Context, tx *sqlxTxWrapper, current, next 
 		}
 		return nil
 	}
-	if next.State != model.AttemptEnvironmentLost || next.GrantID != "" || next.Incarnation != current.Incarnation+1 ||
+	successor := current.Incarnation + 1
+	if next.State == model.AttemptEnvironmentEnded {
+		successor = current.Incarnation
+	} else if next.State != model.AttemptEnvironmentLost {
+		return invalid()
+	}
+	if next.GrantID != "" || next.Incarnation != successor ||
 		grant.AttemptID != current.AttemptID || grant.Incarnation != current.Incarnation || grant.Host == "" || grant.HostRevision < 0 {
 		return invalid()
 	}

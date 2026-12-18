@@ -120,6 +120,8 @@ type jobAttemptStores struct {
 	sitting             *model.ExamSitting
 	targets             []store.ExamSubmissionAutomaticSealTarget
 	seals               []*store.ExamSubmissionAutomaticSeal
+	// sealErrs fails the seal of the named Attempts.
+	sealErrs map[model.ExamAttemptID]error
 }
 
 func (s *jobAttemptStores) ListExpiredParticipations(_ context.Context, limit int) ([]store.ExamAttemptParticipationExpiryDue, error) {
@@ -180,6 +182,9 @@ func (sealingSubmissionStore) PrepareAutomaticSeal(context.Context, store.ExamSu
 func (s sealingSubmissionStore) SealForSittingClose(_ context.Context, seal *store.ExamSubmissionAutomaticSeal) (*store.ExamSubmissionAutomaticSealResult, error) {
 	s.stores.mu.Lock()
 	defer s.stores.mu.Unlock()
+	if err := s.stores.sealErrs[seal.Target.AttemptID]; err != nil {
+		return nil, err
+	}
 	s.stores.seals = append(s.stores.seals, seal)
 	target := seal.Target
 	return &store.ExamSubmissionAutomaticSealResult{ExamSubmissionSealResult: store.ExamSubmissionSealResult{

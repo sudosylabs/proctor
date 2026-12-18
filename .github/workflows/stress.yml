@@ -6,7 +6,12 @@ name: Nightly test stress
 # Runs the hermetic server suite repeatedly, in shuffled order, under the race
 # detector and at two CPU counts, so flakes that a single CI run rarely hits
 # show up in the flake report before they reach a pull request. It reports
-# through the same test reports as CI.
+# through the same test reports as CI. It also runs the sqlstore suite with
+# every transaction body run twice, which shows a body that cannot be retried
+# safely; that run doubles the suite's time, so pull requests skip it. Its
+# reports are kept apart from the flake report, which would count a failure
+# that only rehearsal causes as an ordinary flake: a failure there shows as a
+# failed nightly run.
 on:
   schedule:
     - cron: '13 2 * * *'
@@ -27,8 +32,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
-      # The same memory cap and skip as the CI race job.
-      GO_TEST_RACE_FLAGS: -p 2 -count=3 -cpu=1,4 -skip '^TestRouteErrorTablesMatchReachableCodes$$'
+      # The same memory cap and skip as the CI race job. Go's default
+      # ten-minute limit covers all six runs of a package's binary together;
+      # one race run of httpapi alone takes about 95 seconds at 4 CPUs and
+      # several minutes at 1, so every night timed out before a real flake
+      # could show. The job's own limit still bounds the whole run.
+      GO_TEST_RACE_FLAGS: -p 2 -count=3 -cpu=1,4 -timeout 90m -skip '^TestRouteErrorTablesMatchReachableCodes$$'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,6 +53,29 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hermetic-test-reports
+          path: .build/ci/
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: warn
+
+  rehearse:
+    name: Store suite with every transaction retried once
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          token: ${{ github.token }}
+      - name: Run the sqlstore suite with retry rehearsal
+        run: make -C server integration-rehearse
+      - name: Retain test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rehearsal-test-reports
           path: .build/ci/
           include-hidden-files: true
           retention-days: 14

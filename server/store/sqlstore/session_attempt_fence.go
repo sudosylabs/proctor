@@ -17,7 +17,6 @@ import (
 	"github.com/lib/pq"
 
 	"github.com/sudosylabs/proctor/server/model"
-	"github.com/sudosylabs/proctor/server/store"
 )
 
 type revokedSession struct {
@@ -140,7 +139,7 @@ func fenceSessionBoundAttempt(ctx context.Context, tx *sqlxTxWrapper, bound sess
 	if err := endParticipation(ctx, tx, participation, model.DeliveryClosedSuspension, at); err != nil {
 		return nil, err
 	}
-	if err := persistPolicySuspendedAttempt(ctx, tx, attempt, bound.Revision); err != nil {
+	if err := persistSuspendedAttempt(ctx, tx, attempt, bound.Revision); err != nil {
 		return nil, err
 	}
 	return recordSessionFence(ctx, tx, attempt, participation, connection, at)
@@ -158,20 +157,6 @@ func closeParticipationConnection(ctx context.Context, tx *sqlxTxWrapper, partic
 		return "", nil
 	}
 	return id, err
-}
-
-func persistPolicySuspendedAttempt(ctx context.Context, tx *sqlxTxWrapper, attempt *model.ExamAttempt, priorRevision int64) error {
-	result, err := tx.Exec(ctx, `UPDATE exam_attempts
-		SET state = ?, updated_at = GREATEST(updated_at, ?), revision = ?
-		WHERE id = ? AND state = 'active' AND revision = ?`,
-		attempt.State, attempt.UpdatedAt, attempt.Revision, attempt.ID.String(), priorRevision)
-	if err != nil {
-		return fmt.Errorf("suspend Exam Attempt: %w", err)
-	}
-	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
-		return store.NewErrConflict("exam_attempt", "exam_attempt_revision", rowsErr)
-	}
-	return nil
 }
 
 func recordSessionFence(ctx context.Context, tx *sqlxTxWrapper, attempt *model.ExamAttempt,

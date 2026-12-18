@@ -27,7 +27,8 @@ const (
 )
 
 // ExamSittingSealingCheckpoint is the resumable checkpoint of the sealing
-// job.
+// job. AfterAttemptID is the position in the current pass over the
+// Sitting's unsealed Attempts; Processed and Sealed count across passes.
 type ExamSittingSealingCheckpoint struct {
 	AfterAttemptID model.ExamAttemptID `json:"after_attempt_id,omitempty"`
 	Processed      int64               `json:"processed"`
@@ -90,6 +91,10 @@ func (h examSittingSealingHandler) Run(ctx context.Context, execution job.Execut
 		}
 	}
 
+	// An Attempt whose seal fails is passed over, so it cannot hold back the
+	// rest of the Sitting; the pass then ends in failure and the retry starts
+	// a new pass, where it is listed again.
+	var sealFailure error
 	remaining := examSittingSealingMaximumWork - execution.Job.WorkReserved
 	for remaining > 0 {
 		limit := min(remaining, examSittingSealingPageSize)
@@ -107,7 +112,7 @@ func (h examSittingSealingHandler) Run(ctx context.Context, execution job.Execut
 			return job.PermanentFailure("job.invariant_failed", errors.New("Exam Sitting sealing returned an oversized page"))
 		}
 		if len(page) == 0 {
-			return h.finishPass(ctx, execution, command, checkpoint, false)
+			return h.finishPass(ctx, execution, command, checkpoint, false, sealFailure)
 		}
 
 		for _, target := range page {
@@ -122,7 +127,7 @@ func (h examSittingSealingHandler) Run(ctx context.Context, execution job.Execut
 				return job.RetryableFailure("dependency.unavailable", reserveErr)
 			}
 			if !reserved {
-				return h.finishPass(ctx, execution, command, checkpoint, true)
+				return h.finishPass(ctx, execution, command, checkpoint, true, sealFailure)
 			}
 
 			sealed, sealErr := h.attempts.SealForSittingClose(
@@ -130,13 +135,13 @@ func (h examSittingSealingHandler) Run(ctx context.Context, execution job.Execut
 				invocation.Job(execution.Job.ID, execution.Attempt.ID),
 				target,
 			)
-			if sealErr != nil {
-				return examSittingSealingFailure(sealErr)
+			if sealErr != nil && sealFailure == nil {
+				sealFailure = sealErr
 			}
 
 			checkpoint.AfterAttemptID = target.AttemptID
 			checkpoint.Processed++
-			if !sealed.Replayed {
+			if sealErr == nil && !sealed.Replayed {
 				checkpoint.Sealed++
 			}
 			if checkpointErr := checkpointExamSittingSealing(ctx, execution, checkpoint); checkpointErr != nil {
@@ -150,20 +155,29 @@ func (h examSittingSealingHandler) Run(ctx context.Context, execution job.Execut
 		}
 
 		if len(page) < limit {
-			return h.finishPass(ctx, execution, command, checkpoint, false)
+			return h.finishPass(ctx, execution, command, checkpoint, false, sealFailure)
 		}
 	}
 
-	return h.finishPass(ctx, execution, command, checkpoint, true)
+	return h.finishPass(ctx, execution, command, checkpoint, true, sealFailure)
 }
 
+// finishPass closes the Sitting when nothing is left to seal. A pass that
+// reached the end of the list with the Sitting still closing, because an
+// Attempt failed to seal or was not yet sealable, starts over on the retry.
+// sealFailure is the first seal that failed in this run.
 func (h examSittingSealingHandler) finishPass(
 	ctx context.Context,
 	execution job.Execution,
 	command model.ExamSittingLifecycleCommand,
 	checkpoint ExamSittingSealingCheckpoint,
 	continueIfClosing bool,
+	sealFailure error,
 ) job.Outcome {
+	if sealFailure != nil && continueIfClosing {
+		// The continuation is a new Job, which starts a new pass.
+		return h.restartPass(ctx, execution, checkpoint, examSittingSealingFailure(sealFailure))
+	}
 	finished := h.finish(ctx, execution, command.ExamSittingID, checkpoint)
 	if finished.Kind != job.OutcomeSucceeded || len(finished.Result) == 0 {
 		return finished
@@ -181,11 +195,29 @@ func (h examSittingSealingHandler) finishPass(
 	}
 
 	if !continueIfClosing {
-		return job.RetryableFailure("dependency.unavailable",
+		failure := job.RetryableFailure("dependency.unavailable",
 			errors.New("Exam Sitting sealing has unfinished state without a sealable Attempt"))
+		if sealFailure != nil {
+			failure = examSittingSealingFailure(sealFailure)
+		}
+		return h.restartPass(ctx, execution, checkpoint, failure)
 	}
 
 	return h.continuePass(ctx, execution, command, result)
+}
+
+// restartPass checkpoints the start of a new pass and returns failure.
+func (h examSittingSealingHandler) restartPass(
+	ctx context.Context,
+	execution job.Execution,
+	checkpoint ExamSittingSealingCheckpoint,
+	failure job.Outcome,
+) job.Outcome {
+	checkpoint.AfterAttemptID = ""
+	if err := checkpointExamSittingSealing(ctx, execution, checkpoint); err != nil {
+		return job.RetryableFailure("dependency.unavailable", err)
+	}
+	return failure
 }
 
 func decodeExamSittingSealingCheckpoint(document json.RawMessage) (ExamSittingSealingCheckpoint, error) {
@@ -201,7 +233,6 @@ func decodeExamSittingSealingCheckpoint(document json.RawMessage) (ExamSittingSe
 		value.Processed < 0 ||
 		value.Sealed < 0 ||
 		value.Sealed > value.Processed ||
-		(value.AfterAttemptID.IsZero() && value.Sealed != 0) ||
 		(!value.AfterAttemptID.IsZero() && value.Processed == 0) {
 		return value, errors.New("Exam Sitting sealing checkpoint is invalid")
 	}

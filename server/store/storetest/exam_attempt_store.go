@@ -161,7 +161,6 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	require.True(t, connected.RuntimeCapabilities.ConsistentWithLiveCorrections(connected.LiveCorrections), "Connect returned a result inconsistent with its request")
 	require.False(t, connected.Replayed)
 	require.Contains(t, connected.RevokedSessionIDs, alternateSession.ID)
-	require.NotEmpty(t, connected.RevokedAccessTokenDigests)
 	require.Empty(t, connected.RevokedFencedAttempts)
 	require.True(t, connected.FirstAdmission)
 	require.True(t, connected.ConnectionOpened)
@@ -201,7 +200,6 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	require.True(t, replayed.Replayed)
 	require.False(t, replayed.ConnectionOpened)
 	require.Empty(t, replayed.RevokedSessionIDs)
-	require.Empty(t, replayed.RevokedAccessTokenDigests)
 	require.Empty(t, replayed.RevokedFencedAttempts)
 	require.Equal(t, connected.Attempt.ID, replayed.Attempt.ID)
 	require.Equal(t, connected.Connection.ID, replayed.Connection.ID)
@@ -250,7 +248,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	require.False(t, content.AttemptObjectID.IsZero())
 	require.Equal(t, page.Items[1].ContentVersion, content.ContentVersion)
 	paused, err := ss.ExamSitting().Pause(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
-		SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: fixture.sitting.Revision,
+		SittingID: fixture.sitting.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: fixture.sitting.Revision,
 		PrivateReason: "verify established candidate read access while paused", ChangedAt: DatabaseNow(t, ss),
 		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.manager.ID, "exam.sitting.pause", "attempt-pause", "attempt-pause"))
@@ -287,7 +285,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	require.ErrorAs(t, err, &pausedConflict)
 	require.Equal(t, "exam_sitting_state", pausedConflict.Constraint)
 	resumed, err := ss.ExamSitting().Resume(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
-		SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: paused.Value.Sitting.Revision,
+		SittingID: fixture.sitting.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: paused.Value.Sitting.Revision,
 		PrivateReason: "continue Attempt persistence conformance", ChangedAt: DatabaseNow(t, ss),
 		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.manager.ID, "exam.sitting.resume", "attempt-resume", "attempt-resume"))
@@ -512,7 +510,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	require.True(t, currentSitting.ConsistentAndValidWith(fixture.sitting.ID, fixture.examID), "Get returned a result inconsistent with its request")
 	closeAt := DatabaseNow(t, ss)
 	closing, err := ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
-		SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: currentSitting.Sitting.Revision,
+		SittingID: fixture.sitting.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: currentSitting.Sitting.Revision,
 		FinalizeJob:   newExamSittingFinalizeJob(t, fixture.sitting.ID, currentSitting.Sitting.Revision+1, closeAt),
 		PrivateReason: "finish Attempt persistence conformance", ChangedAt: closeAt,
 		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
@@ -685,7 +683,7 @@ func testSessionRevocationAttemptFence(t *testing.T, ss store.Store,
 	reallowAudit := saveExamAttemptReallowAudit(t, ctx, ss, fixture)
 	reallowed, err := ss.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{
 		ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID,
-		SuspensionID: statuses.Items[0].Suspension.ID, ActorUserID: fixture.manager.ID,
+		SuspensionID: statuses.Items[0].Suspension.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage),
 		ExpectedRevision: statuses.Items[0].Attempt.Revision,
 		PrivateReason:    "verified Session revocation recovery",
 		AuditEventID:     reallowAudit.ID, AuditAt: DatabaseNow(t, ss),
@@ -746,7 +744,7 @@ func TestParticipationLeasesCutShortBySitting(t *testing.T, ss store.Store,
 	audit := saveExamAttemptReallowAudit(t, ctx, ss, fixture)
 	suspended, err := ss.ExamAttemptSupervision().SuspendAttempt(ctx, &store.ExamAttemptManualSuspension{
 		ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID,
-		SuspensionID: model.NewAttemptSuspensionID(), ActorUserID: fixture.manager.ID,
+		SuspensionID: model.NewAttemptSuspensionID(), Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage),
 		ExpectedRevision: connected.Attempt.Revision, PrivateReason: "check candidate setup",
 		AuditEventID: audit.ID, AuditAt: audit.CreatedAt,
 	}, examCommand(fixture.manager.ID, store.ExamAttemptSuspendOperation, "short-lease-suspend", "short-lease-suspend"))
@@ -754,7 +752,7 @@ func TestParticipationLeasesCutShortBySitting(t *testing.T, ss store.Store,
 	audit = saveExamAttemptReallowAudit(t, ctx, ss, fixture)
 	_, err = ss.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{
 		ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID,
-		SuspensionID: suspended.Suspension.ID, ActorUserID: fixture.manager.ID,
+		SuspensionID: suspended.Suspension.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage),
 		ExpectedRevision: suspended.Attempt.Revision, PrivateReason: "candidate setup checked",
 		AuditEventID: audit.ID, AuditAt: audit.CreatedAt,
 	}, examCommand(fixture.manager.ID, store.ExamAttemptReallowOperation, "short-lease-reallow", "short-lease-reallow"))
@@ -1100,12 +1098,11 @@ func testExamAttemptParticipationExpiry(t *testing.T, ctx context.Context, ss st
 
 	reallowAudit := saveExamAttemptReallowAudit(t, ctx, ss, fixture)
 	reallowInput := &store.ExamAttemptReallow{ExamID: fixture.examID, SittingID: fixture.sitting.ID,
-		AttemptID: expired.Attempt.ID, SuspensionID: expired.Suspension.ID, ActorUserID: fixture.manager.ID,
+		AttemptID: expired.Attempt.ID, SuspensionID: expired.Suspension.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage),
 		ExpectedRevision: expired.Attempt.Revision, PrivateReason: "verified connectivity recovery",
 		AuditEventID: reallowAudit.ID, AuditAt: DatabaseNow(t, ss)}
 	selfReallow := *reallowInput
-	selfReallow.ActorUserID = expired.CandidateUserID
-	selfReallow.ManagerOverride = true
+	selfReallow.Authority = examAuthority(t, ctx, ss, fixture.examID, expired.CandidateUserID, model.ActionExamSittingManageOverride)
 	selfResult, selfErr := ss.ExamAttemptSupervision().ReallowAttempt(ctx, &selfReallow,
 		examCommand(expired.CandidateUserID, store.ExamAttemptReallowOperation, "attempt-reallow-self", "attempt-reallow-self"))
 	require.Nil(t, selfResult, "ReallowAttempt(self)")
@@ -1314,16 +1311,18 @@ func testExamAttemptParticipationRenewal(t *testing.T, ctx context.Context, ss s
 }
 
 type examAttemptFixture struct {
-	candidate     *model.User
-	manager       *model.User
-	session       *model.Session
-	sitting       *model.ExamSitting
-	class         *model.Class
-	examID        model.ExamID
-	revisionID    model.ExamRevisionID
-	unitID        model.AcademicUnitID
-	institutionID model.InstitutionID
-	membership    *model.ClassMember
+	candidate *model.User
+	manager   *model.User
+	session   *model.Session
+	// accessTokenHash finds the credential of session.
+	accessTokenHash string
+	sitting         *model.ExamSitting
+	class           *model.Class
+	examID          model.ExamID
+	revisionID      model.ExamRevisionID
+	unitID          model.AcademicUnitID
+	institutionID   model.InstitutionID
+	membership      *model.ClassMember
 	// resourceID is the published exam resource of a fixture built with one.
 	resourceID model.ExamResourceID
 }
@@ -1340,6 +1339,19 @@ func newExamAttemptFixtureWithBrowserPolicy(t *testing.T, ctx context.Context, s
 	browser *model.BrowserPolicy,
 ) examAttemptFixture {
 	return newExamAttemptFixtureWithPolicies(t, ctx, ss, nil, browser)
+}
+
+// supervisingCandidate lets the fixture's candidate supervise any sitting in
+// the exam's unit, from the session they sit the exam with. Managing exams would
+// keep them from being admitted, but this alone does not, so the Store itself
+// must keep them from their own attempt.
+func supervisingCandidate(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture) store.ExamAuthority {
+	t.Helper()
+	currentUnitMember(t, ctx, ss, fixture.candidate.ID, fixture.unitID)
+	grantInUnit(t, ctx, ss, fixture.candidate.ID, fixture.unitID, model.ActionExamSittingManageOverride)
+	credential, session, err := ss.SessionCredential().GetSessionByTokenHash(ctx, fixture.accessTokenHash, model.SessionCredentialAccess)
+	require.NoError(t, err)
+	return store.ExamAuthority{Principal: sessionPrincipal(session, credential), Action: model.ActionExamSittingManageOverride}
 }
 
 func newExamAttemptFixtureWithPolicies(t *testing.T, ctx context.Context, ss store.Store, focus *model.FocusLossPolicy,
@@ -1424,64 +1436,36 @@ func newExamAttemptFixtureWithAssistantOptions(t *testing.T, ctx context.Context
 	manager := saveUser(t, ctx, ss)
 	created := createCatalogExam(t, ctx, ss, programme.AcademicUnitID, manager.ID, now, "attempt-exam")
 	draftRevision := int64(1)
+	configure := func(change model.ExamDraftChange, key string) {
+		t.Helper()
+		edited, editErr := editExamDraft(t, ctx, ss, created.Value.Exam.ID, manager.ID, draftRevision, change, key)
+		require.NoError(t, editErr)
+		draftRevision = edited.Revision
+	}
 	if focus != nil {
-		updated, updateErr := ss.ExamAuthoring().UpdateDraftFocusLoss(ctx,
-			newExamDraftFocusLossUpdate(t, ctx, ss, created.Value.Exam.ID, manager.ID, draftRevision, *focus, now.Add(time.Millisecond)),
-			examCommand(manager.ID, "exam.draft.focus_loss.configure", "attempt-focus-policy", "attempt-focus-policy"))
-		require.NoError(t, updateErr)
-		draftRevision = updated.Value.Draft.Revision
+		configure(*focus, "attempt-focus-policy")
 	}
 	if browser != nil {
-		audit, auditErr := ss.Audit().Save(ctx, &model.AuditEvent{ActorID: manager.ID, Action: string(model.ActionExamManage),
-			Resource:  model.Resource{Type: model.ResourceExam, ID: created.Value.Exam.ID.String()},
-			ScopeType: model.RoleScopeAcademicUnit, ScopeID: programme.AcademicUnitID.String(),
-			Status: model.AuditStatusAttempt, NodeID: "test-node"})
-		require.NoError(t, auditErr)
-		updated, updateErr := ss.ExamAuthoring().UpdateDraftBrowserPolicy(ctx, &store.ExamDraftBrowserPolicyUpdate{
-			ExamID: created.Value.Exam.ID, ActorUserID: manager.ID, ExpectedRevision: draftRevision,
-			Policy: browser.Clone(), UpdatedAt: now.Add(time.Millisecond),
-			AuditEventID: audit.ID, AuditAt: DatabaseNow(t, ss),
-		}, examCommand(manager.ID, "exam.draft.browser_policy.configure", "attempt-browser-policy", "attempt-browser-policy"))
-		require.NoError(t, updateErr)
-		draftRevision = updated.Value.Draft.Revision
+		configure(*browser, "attempt-browser-policy")
 	}
 	if len(natives) > 0 {
 		native := model.DefaultNativeSecurityPolicy()
 		for _, change := range natives {
 			change(&native)
 		}
-		updated, updateErr := ss.ExamAuthoring().UpdateDraftNativePolicy(ctx,
-			newExamDraftNativePolicyUpdate(t, ctx, ss, created.Value.Exam.ID, manager.ID, draftRevision, native, now.Add(time.Millisecond)),
-			examCommand(manager.ID, "exam.draft.native_policy.configure", "attempt-native-policy", "attempt-native-policy"))
-		require.NoError(t, updateErr)
-		draftRevision = updated.Value.Draft.Revision
+		configure(native, "attempt-native-policy")
 	}
 	if execution != nil {
 		if execution.Profile == "" {
 			execution.Profile = saveFixtureEnvironmentProfile(t, ctx, ss, unit.InstitutionID, manager.ID)
 		}
-		focusAudit := newExamDraftFocusLossUpdate(t, ctx, ss, created.Value.Exam.ID, manager.ID, draftRevision, model.FocusLossPolicy{}, now)
-		updated, updateErr := ss.ExamAuthoring().UpdateDraftExecution(ctx, &store.ExamDraftExecutionUpdate{
-			ExamID: created.Value.Exam.ID, ActorUserID: manager.ID, ExpectedRevision: draftRevision, Execution: *execution,
-			UpdatedAt: now.Add(time.Millisecond), AuditEventID: focusAudit.AuditEventID, AuditAt: focusAudit.AuditAt,
-		}, examCommand(manager.ID, "exam.draft.execution.configure", "attempt-execution", "attempt-execution"))
-		require.NoError(t, updateErr)
-		draftRevision = updated.Value.Draft.Revision
+		configure(*execution, "attempt-execution")
 	}
 	if assistant != nil {
-		audit := saveExamSittingAudit(t, ctx, ss, manager.ID, created.Value.Exam.ID, unit.ID)
-		updated, updateErr := ss.ExamAuthoring().UpdateDraftAssistant(ctx, &store.ExamDraftAssistantUpdate{
-			ExamID: created.Value.Exam.ID, ActorUserID: manager.ID, ExpectedRevision: draftRevision, Assistant: *assistant, UpdatedAt: now.Add(time.Millisecond), AuditEventID: audit.ID, AuditAt: audit.CreatedAt,
-		}, examCommand(manager.ID, "exam.draft.assistant.configure", "attempt-assistant", "attempt-assistant"))
-		require.NoError(t, updateErr)
-		draftRevision = updated.Value.Draft.Revision
+		configure(*assistant, "attempt-assistant")
 	}
 	if help != nil {
-		updated, updateErr := ss.ExamAuthoring().UpdateDraftHelp(ctx,
-			newExamDraftHelpUpdate(t, ctx, ss, created.Value.Exam.ID, manager.ID, draftRevision, *help, now.Add(time.Millisecond)),
-			examCommand(manager.ID, "exam.draft.help.configure", "attempt-help", "attempt-help"))
-		require.NoError(t, updateErr)
-		draftRevision = updated.Value.Draft.Revision
+		configure(*help, "attempt-help")
 	}
 	var resourceID model.ExamResourceID
 	if withResource {
@@ -1491,10 +1475,10 @@ func newExamAttemptFixtureWithAssistantOptions(t *testing.T, ctx context.Context
 		finalized, finalizeErr := ss.ExamResource().FinalizeUpload(ctx, reserved.finalization,
 			examCommand(manager.ID, "exam.resource.add", "attempt-resource", "attempt-resource"))
 		require.NoError(t, finalizeErr)
-		draftRevision = finalized.Value.DraftRevision
+		draftRevision = finalized.DraftRevision
 	}
 	directory := starterWorkspaceMutation(t, ctx, ss, created.Value.Exam.ID, manager.ID, programme.AcademicUnitID, draftRevision,
-		model.NewStarterWorkspaceEntryID(), "cmd", now.Add(time.Millisecond))
+		model.NewStarterWorkspaceEntryID(), "cmd")
 	_, err := ss.ExamStarterWorkspace().CreateDirectory(ctx, directory,
 		examCommand(manager.ID, "exam.starter_workspace.directory.create", "attempt-dir", "attempt-dir"))
 	require.NoError(t, err)
@@ -1505,11 +1489,11 @@ func newExamAttemptFixtureWithAssistantOptions(t *testing.T, ctx context.Context
 		examCommand(manager.ID, "exam.starter_workspace.file.create", "attempt-file", "attempt-file"))
 	require.NoError(t, err)
 	draftRevision++
-	publication := examRevisionPublication(t, ctx, ss, created.Value.Exam.ID, manager.ID, programme.AcademicUnitID, draftRevision, now.Add(3*time.Millisecond))
-	publication.ExecutionEnabled = execution != nil
+	publication := examRevisionPublication(t, ctx, ss, created.Value.Exam.ID, manager.ID, programme.AcademicUnitID, draftRevision)
+	publication.Installation.ExecutionEnabled = execution != nil
 	if assistant != nil {
-		publication.AssistantEnabled = true
-		publication.AssistantProviders = []string{"campus"}
+		publication.Installation.AssistantEnabled = true
+		publication.Installation.AssistantProviders = []string{"campus"}
 	}
 	published, err := ss.ExamRevision().Publish(ctx, publication, examCommand(manager.ID, "exam.revision.publish", "attempt-revision", "attempt-revision"))
 	require.NoError(t, err)
@@ -1518,7 +1502,8 @@ func newExamAttemptFixtureWithAssistantOptions(t *testing.T, ctx context.Context
 	sitting, err := model.NewExamSitting(model.NewExamSittingID(), created.Value.Exam.ID, published.Revision.ID, class.ID, start, end, model.ExamSittingJoinWindow{}, now)
 	require.NoError(t, err)
 	openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, start, end)
-	_, err = ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob, DeadlineJob: deadlineJob, ActorUserID: manager.ID,
+	_, err = ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob, DeadlineJob: deadlineJob,
+		Authority:    examAuthority(t, ctx, ss, created.Value.Exam.ID, manager.ID, model.ActionExamSittingCreate),
 		AuditEventID: saveExamSittingAudit(t, ctx, ss, manager.ID, created.Value.Exam.ID, programme.AcademicUnitID).ID, AuditAt: DatabaseNow(t, ss),
 		Mail: newExamSittingMailFanout(t, manager.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)},
 		examCommand(manager.ID, "exam.sitting.schedule", "attempt-sitting", "attempt-sitting"))
@@ -1532,8 +1517,9 @@ func newExamAttemptFixtureWithAssistantOptions(t *testing.T, ctx context.Context
 	require.NoError(t, err)
 	enrollment, err := seeder(ss).SeedClassEnrollment(ctx, &model.ClassMember{ClassID: class.ID, UserID: candidate.ID, StartsAt: now.Add(-time.Minute)})
 	require.NoError(t, err)
-	session := saveRegisteredDesktopSession(t, ctx, ss, candidate.ID, unit.InstitutionID)
-	return examAttemptFixture{candidate: candidate, manager: manager, session: session, sitting: opened.Value.Sitting, class: class,
+	publicJWK, _ := storetestDesktopAuthorizationKey()
+	session, accessTokenHash := signInDesktop(t, ctx, ss, candidate.ID, unit.InstitutionID, publicJWK)
+	return examAttemptFixture{candidate: candidate, manager: manager, session: session, accessTokenHash: accessTokenHash, sitting: opened.Value.Sitting, class: class,
 		examID: created.Value.Exam.ID, revisionID: published.Revision.ID, unitID: programme.AcademicUnitID,
 		institutionID: unit.InstitutionID, membership: enrollment.Membership, resourceID: resourceID}
 }
@@ -1547,6 +1533,25 @@ func saveRegisteredDesktopSession(t *testing.T, ctx context.Context, ss store.St
 func saveDesktopSessionWithKey(t *testing.T, ctx context.Context, ss store.Store, userID model.UserID,
 	institutionID model.InstitutionID, publicJWK model.DesktopPublicJWK,
 ) *model.Session {
+	t.Helper()
+	session, _ := signInDesktop(t, ctx, ss, userID, institutionID, publicJWK)
+	return session
+}
+
+// signInDesktop also returns the hash of the session's access token.
+func signInDesktop(t *testing.T, ctx context.Context, ss store.Store, userID model.UserID,
+	institutionID model.InstitutionID, publicJWK model.DesktopPublicJWK,
+) (*model.Session, string) {
+	t.Helper()
+	session, accessTokenHash, _ := signInDesktopTokens(t, ctx, ss, userID, institutionID, publicJWK)
+	return session, accessTokenHash
+}
+
+// signInDesktopTokens returns the session with the hashes of its access and
+// refresh tokens.
+func signInDesktopTokens(t *testing.T, ctx context.Context, ss store.Store, userID model.UserID,
+	institutionID model.InstitutionID, publicJWK model.DesktopPublicJWK,
+) (*model.Session, string, string) {
 	t.Helper()
 	now := DatabaseNow(t, ss)
 	transaction, handle, proof, state, verifier := newDesktopAuthorizationTransaction(institutionID)
@@ -1574,7 +1579,7 @@ func saveDesktopSessionWithKey(t *testing.T, ctx context.Context, ss store.Store
 	require.NotNil(t, result.Registration)
 	require.Equal(t, result.Registration.ID, result.Session.DesktopRegistrationID)
 	require.NotEmpty(t, result.Session.DPoPKeyThumbprint)
-	return result.Session
+	return result.Session, exchange.AccessTokenHash, exchange.RefreshTokenHash
 }
 
 func testConcurrentExamAttemptAdmission(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture) {
@@ -1807,7 +1812,6 @@ func testAdmissionAfterRotation(t *testing.T, ss store.Store, rotations int) {
 	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input, command)
 	require.NoError(t, err)
 	require.Equal(t, []model.SessionID{web.ID}, connected.RevokedSessionIDs)
-	require.Equal(t, []string{accessHash}, connected.RevokedAccessTokenDigests)
 	revoked, err := ss.Session().Get(ctx, web.ID)
 	require.NoError(t, err)
 	require.True(t, revoked.RevokedAt.Valid)
@@ -1828,5 +1832,4 @@ func testAdmissionAfterRotation(t *testing.T, ss store.Store, rotations int) {
 	require.True(t, replayed.Replayed)
 	require.Equal(t, connected.Attempt.ID, replayed.Attempt.ID)
 	require.Empty(t, replayed.RevokedSessionIDs)
-	require.Empty(t, replayed.RevokedAccessTokenDigests)
 }

@@ -47,8 +47,13 @@ of its lifecycle:
 
 | Event | Notification |
 | --- | --- |
+| Every 20 seconds while startup migrates the schema or waits for another node's migration | `EXTEND_TIMEOUT_USEC=60000000` |
 | Shutdown begins, after readiness is withdrawn | `STOPPING=1` |
 | Every half `WatchdogSec` while the node is live | `WATCHDOG=1` |
+
+`TimeoutStartSec=120s` bounds every part of startup except a migration.
+While Proctor migrates, each notice gives it another minute, so a long index
+build finishes instead of being killed and restarted at every attempt.
 
 The unit in the repository sets `WatchdogSec=60s`. Proctor samples its
 liveness several times per keep-alive interval and sends `WATCHDOG=1` when

@@ -14,39 +14,35 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-type ExamRevisionPublication struct {
-	// InstitutionOrigin comes from installation configuration, never from the
-	// request.
+// ExamPublicationInstallation is what this installation offers the exams it
+// publishes. It comes from configuration, never from a request.
+type ExamPublicationInstallation struct {
 	InstitutionOrigin string
-	// ExecutionEnabled comes from installation configuration. When false, a
-	// draft with execution enabled conflicts with execution_disabled; an
-	// enabled policy must also name a usable profile
-	// (environment_profile_unusable).
-	ExecutionEnabled      bool
-	AssistantEnabled      bool
-	AssistantProviders    []string
-	RevisionID            model.ExamRevisionID
-	ExamID                model.ExamID
-	ActorUserID           model.UserID
-	ManagerOverride       bool
-	ExpectedDraftRevision int64
-	Kind                  model.ExamRevisionPublicationKind
-	PublishedAt           time.Time
-	AuditEventID          model.AuditEventID
-	AuditAt               time.Time
-}
-
-// ExamPublicationCheck asks which of publication's checks the exam's current
-// draft fails, without publishing. The installation fields come from
-// configuration exactly as for ExamRevisionPublication.
-type ExamPublicationCheck struct {
-	InstitutionOrigin  string
+	// ExecutionEnabled and AssistantEnabled say whether a draft may use each
+	// feature here. A draft that does must also name a usable profile, and an
+	// assistant's profile must be for one of AssistantProviders.
 	ExecutionEnabled   bool
 	AssistantEnabled   bool
 	AssistantProviders []string
-	ExamID             model.ExamID
-	ActorUserID        model.UserID
-	ManagerOverride    bool
+}
+
+// ExamRevisionPublication publishes the draft, if it is still at
+// ExpectedDraftRevision, as the revision RevisionID.
+type ExamRevisionPublication struct {
+	Installation          ExamPublicationInstallation
+	RevisionID            model.ExamRevisionID
+	ExamID                model.ExamID
+	Authority             ExamAuthority
+	ExpectedDraftRevision int64
+	AuditEventID          model.AuditEventID
+}
+
+// ExamPublicationCheck asks which of publication's checks the exam's current
+// draft fails, without publishing.
+type ExamPublicationCheck struct {
+	Installation ExamPublicationInstallation
+	ExamID       model.ExamID
+	Authority    ExamAuthority
 }
 
 // ExamPublicationProblemReason names one publication check a draft fails.

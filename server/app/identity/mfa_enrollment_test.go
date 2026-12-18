@@ -67,7 +67,8 @@ func TestMFASecurityTransitionsPrepareOneOrdinaryNoticeWithoutSecrets(t *testing
 	persistence := &mfaApplicationStoreFake{
 		session: &model.Session{ID: principal.SessionID, UserID: principal.UserID},
 	}
-	service := newTestMFAApplicationService(t, persistence, newSecurityAuditLog(t, nil), &realtimetest.Publisher{}, now)
+	effects := &realtimetest.Publisher{}
+	service := newTestMFAApplicationService(t, persistence, newSecurityAuditLog(t, nil), effects, now)
 	composer, renders := newTestMail(t, true)
 	service.mail = composer
 	application := service
@@ -89,6 +90,19 @@ func TestMFASecurityTransitionsPrepareOneOrdinaryNoticeWithoutSecrets(t *testing
 	_, err = application.RegenerateMFARecoveryCodes(context.Background(), inv)
 	require.NoError(t, err)
 	require.NoError(t, application.DisableMFA(context.Background(), inv))
+	// Activation raises the acting Session's assurance and disablement lowers
+	// every Session's; the Sessions live on, so nothing is revoked.
+	var security []realtimetest.Call
+	for _, call := range effects.Calls() {
+		switch call.Method {
+		case realtimetest.SessionsRevoked, realtimetest.InvalidateAuthorization, realtimetest.InvalidateSessionAuthorization:
+			security = append(security, call)
+		}
+	}
+	require.Equal(t, []realtimetest.Call{
+		{Method: realtimetest.InvalidateSessionAuthorization, UserID: principal.UserID, SessionIDs: []model.SessionID{principal.SessionID}},
+		{Method: realtimetest.InvalidateAuthorization, UserID: principal.UserID},
+	}, security)
 	// The real Composer rendered exactly one notice per transition, and each
 	// transition's write carries that notice for the acting User.
 	require.Equal(t, 3, renders.Count(), "mail preparations")
@@ -207,7 +221,6 @@ type mfaApplicationStoreFake struct {
 	credential     *model.MFACredential
 	savedPending   *model.MFACredential
 	session        *model.Session
-	hashes         []string
 	consumed       bool
 	upgradeCalls   int
 	upgradedAt     time.Time
@@ -269,18 +282,17 @@ func (s *mfaApplicationStoreFake) ConsumeSecondFactor(ctx context.Context, input
 }
 
 // upgrade records the session upgrade a challenge makes.
-func (s *mfaApplicationStoreFake) upgrade(at time.Time) ([]string, error) {
+func (s *mfaApplicationStoreFake) upgrade(at time.Time) {
 	s.upgradeCalls++
 	s.upgradedAt = at
 	s.appendEvent("upgrade")
-	return append([]string(nil), s.hashes...), nil
 }
 
 func (s *mfaApplicationStoreFake) Activate(_ context.Context, input *store.MFAActivationMutation) (*store.MFAActivationResult, error) {
 	s.activation = input
 	active := *s.credential
 	active.State = model.MFAStateActive
-	return &store.MFAActivationResult{Credential: &active, Session: s.session, AccessTokenHashes: append([]string(nil), s.hashes...)}, nil
+	return &store.MFAActivationResult{Credential: &active, Session: s.session}, nil
 }
 
 func (s *mfaApplicationStoreFake) ReplaceRecoveryCodes(_ context.Context, input *store.MFARecoveryCodesRegeneration) error {
@@ -295,9 +307,9 @@ func (s *mfaApplicationStoreFake) SummarizeRecoveryCodes(context.Context, model.
 	return s.recoveryCodes, nil
 }
 
-func (s *mfaApplicationStoreFake) Disable(_ context.Context, input *store.MFADisablement) (*store.MFADisableResult, error) {
+func (s *mfaApplicationStoreFake) Disable(_ context.Context, input *store.MFADisablement) error {
 	s.disablement = input
-	return &store.MFADisableResult{AccessTokenHashes: append([]string(nil), s.hashes...)}, nil
+	return nil
 }
 
 type mfaApplicationUserStoreFake struct{ store.UserStore }
@@ -358,15 +370,12 @@ func (s *mfaApplicationStoreFake) SavePending(ctx context.Context, input *store.
 }
 
 func (s *mfaApplicationStoreFake) Challenge(ctx context.Context, input *store.MFAChallenge) (*store.SessionReauthenticationResult, error) {
-	if err := s.ConsumeSecondFactor(ctx, &store.MFASecondFactorConsumption{UserID: input.Principal.UserID, TimeStep: input.TimeStep, RecoveryCodeHash: input.RecoveryCodeHash, Now: input.VerifiedAt}); err != nil {
+	if err := s.ConsumeSecondFactor(ctx, &store.MFASecondFactorConsumption{UserID: input.Principal.UserID, CredentialID: input.CredentialID, TimeStep: input.TimeStep, RecoveryCodeHash: input.RecoveryCodeHash, VerifiedAt: input.VerifiedAt}); err != nil {
 		return nil, err
 	}
-	hashes, err := s.upgrade(input.VerifiedAt)
-	if err != nil {
-		return nil, err
-	}
+	s.upgrade(input.VerifiedAt)
 	s.appendEvent("audit_success")
-	return &store.SessionReauthenticationResult{Session: s.session, AccessTokenHashes: hashes}, nil
+	return &store.SessionReauthenticationResult{Session: s.session}, nil
 }
 
 // mfaPasswordCredentialsFake reports an account without a password credential

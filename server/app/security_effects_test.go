@@ -18,9 +18,9 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// accessCredentialCachePrefix is the namespace the identity area's cache
-// invalidator deletes access-credential entries from.
-const accessCredentialCachePrefix = "authentication/access/"
+// sessionActivityCachePrefix is the namespace the identity area's cache
+// invalidator deletes debounced session activity from.
+const sessionActivityCachePrefix = "authentication/activity/"
 
 type securityInstitutionStore struct{ store.InstitutionStore }
 

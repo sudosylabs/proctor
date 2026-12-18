@@ -74,8 +74,8 @@ type examCopyHTTPStore struct {
 	command     *store.CommandIdempotency
 }
 
-func (s *examCopyHTTPStore) FindCopy(context.Context, *store.CommandIdempotency) (*store.ExamAuthoringSnapshot, error) {
-	return nil, store.NewErrNotFound("command_outcome", "idempotency_key")
+func (s *examCopyHTTPStore) FindCopy(context.Context, *store.CommandIdempotency) (model.ExamID, error) {
+	return "", store.NewErrNotFound("command_outcome", "idempotency_key")
 }
 
 func (s *examCopyHTTPStore) ReserveCopy(_ context.Context, reservation *store.ExamCopyReservation) error {
@@ -83,10 +83,10 @@ func (s *examCopyHTTPStore) ReserveCopy(_ context.Context, reservation *store.Ex
 	return nil
 }
 
-func (s *examCopyHTTPStore) CommitCopy(_ context.Context, _ *store.ExamCopyCommit, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
+func (s *examCopyHTTPStore) CommitCopy(_ context.Context, _ *store.ExamCopyCommit, command *store.CommandIdempotency) (*store.ExamCreationResult, error) {
 	s.command = command
 	copy := s.reservation
-	return &store.ExamAuthoringCommandResult{Value: &store.ExamAuthoringSnapshot{
+	return &store.ExamCreationResult{Value: &store.ExamAuthoringSnapshot{
 		Exam: copy.Exam, Draft: copy.Draft, OwnerUserID: copy.Exam.OwnerUserID, ManagerCount: 1, ActorIsManager: true,
 	}}, nil
 }

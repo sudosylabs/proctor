@@ -37,6 +37,7 @@ func roleHolderMFALoginFixture(t *testing.T, covered bool) (*Service, *authentic
 	policy := allowAllAccessPolicyTerms()
 	policy.roleHolderMFA = map[model.UserID]bool{user.ID: covered}
 	service.accessPolicy = policy.reader(t)
+	persistence.roleHolderMFA = map[model.UserID]bool{user.ID: covered}
 	return service, persistence, user
 }
 
@@ -52,11 +53,12 @@ func TestLoginRestrictsSingleFactorWebSessionOfRoleHolderToMFAEnrollment(t *test
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			service, _, user := roleHolderMFALoginFixture(t, test.covered)
+			service, persistence, user := roleHolderMFALoginFixture(t, test.covered)
 			result, err := service.Login(context.Background(), invocation.Invocation{}, LoginCommand{
 				LoginID: user.Email, Password: roleHolderMFATestPassword, ClientType: model.SessionClientWeb, Source: "192.0.2.10",
 			})
 			require.NoError(t, err)
+			require.True(t, persistence.saveInput.MFAEnforceable, "the Store decides the rule only if told MFA is enforceable")
 			require.Equal(t, test.restricted, result.Session.MFAEnrollmentRequired)
 			principal, err := service.authenticateAccess(context.Background(), result.Tokens.AccessToken)
 			require.NoError(t, err)
@@ -85,14 +87,15 @@ func TestRefreshEnforcesRoleHolderMFARequirementBySessionKind(t *testing.T) {
 		clientType   model.SessionClientType
 		strength     model.AuthenticationStrength
 		covered      bool
+		mfaDisabled  bool
 		wantCode     string
 		wantRestrict bool
-		wantRotation bool
 	}{
-		{name: "web single factor of a role holder becomes restricted", clientType: model.SessionClientWeb, strength: model.AuthenticationSingleFactor, covered: true, wantRestrict: true, wantRotation: true},
-		{name: "web multi factor of a role holder is unchanged", clientType: model.SessionClientWeb, strength: model.AuthenticationMultiFactor, covered: true, wantRotation: true},
-		{name: "web single factor of a non role holder is unchanged", clientType: model.SessionClientWeb, strength: model.AuthenticationSingleFactor, wantRotation: true},
+		{name: "web single factor of a role holder becomes restricted", clientType: model.SessionClientWeb, strength: model.AuthenticationSingleFactor, covered: true, wantRestrict: true},
+		{name: "web multi factor of a role holder is unchanged", clientType: model.SessionClientWeb, strength: model.AuthenticationMultiFactor, covered: true},
+		{name: "web single factor of a non role holder is unchanged", clientType: model.SessionClientWeb, strength: model.AuthenticationSingleFactor},
 		{name: "cli single factor of a role holder is refused", clientType: model.SessionClientCLI, strength: model.AuthenticationSingleFactor, covered: true, wantCode: "authentication.mfa.enrollment_required"},
+		{name: "web single factor while MFA is disabled is unchanged", clientType: model.SessionClientWeb, strength: model.AuthenticationSingleFactor, covered: true, mfaDisabled: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -101,19 +104,23 @@ func TestRefreshEnforcesRoleHolderMFARequirementBySessionKind(t *testing.T) {
 			persistence := newAuthenticationStoreFake()
 			persistence.users[user.ID.String()] = user
 			persistence.rotation = &store.SessionRotation{Session: session}
+			persistence.roleHolderMFA = map[model.UserID]bool{user.ID: test.covered}
 			service := newTestAuthenticationServiceWithEffects(t, persistence, newAuthenticationCacheFake(), &realtimetest.Publisher{},
 				&mfaApplicationStoreFake{}, discardPersonalAccessTokenStore{}, model.NewCredentialToken, func() time.Time { return at })
-			service.accessPolicy = accessPolicyTerms{local: true, roleHolderMFA: map[model.UserID]bool{user.ID: test.covered}}.reader(t)
-			_, _, err := service.RefreshSession(context.Background(), invocation.Invocation{}, RefreshSessionCommand{RefreshToken: model.NewCredentialToken()})
+			terms := accessPolicyTerms{local: true, roleHolderMFA: map[model.UserID]bool{user.ID: test.covered}}
+			service.accessPolicy = terms.reader(t)
+			if test.mfaDisabled {
+				service.accessPolicy.deps.MFAEnabled = false
+			}
+			refreshed, _, err := service.RefreshSession(context.Background(), invocation.Invocation{}, RefreshSessionCommand{RefreshToken: model.NewCredentialToken()})
+			require.NotNil(t, persistence.rotationInput, "the store decides the rule as it rotates")
+			require.Equal(t, !test.mfaDisabled, persistence.rotationInput.MFAEnforceable, "the store applies the rule only while MFA is enabled")
 			if test.wantCode != "" {
 				require.True(t, apperror.Is(err, test.wantCode), "err=%v", err)
-			} else {
-				require.NoError(t, err)
+				return
 			}
-			require.Equal(t, test.wantRotation, persistence.rotationInput != nil)
-			if persistence.rotationInput != nil {
-				require.Equal(t, test.wantRestrict, persistence.rotationInput.MFARequiredByPolicy)
-			}
+			require.NoError(t, err)
+			require.Equal(t, test.wantRestrict, refreshed.MFAEnrollmentRequired)
 		})
 	}
 }
@@ -149,7 +156,7 @@ func TestDesktopAuthorizationRefusesSingleFactorProofOfRoleHolder(t *testing.T) 
 
 }
 
-func TestDesktopExchangeCarriesRoleHolderMFARequirementToTheStore(t *testing.T) {
+func TestDesktopExchangeLetsTheStoreDecideRoleHolderMFA(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 11, 9, 9, 0, 0, 0, time.UTC)
 	userID := model.NewUserID()
@@ -160,7 +167,7 @@ func TestDesktopExchangeCarriesRoleHolderMFARequirementToTheStore(t *testing.T) 
 	_, err := service.ExchangeDesktopAuthorization(context.Background(), invocation.Invocation{}, command)
 	require.True(t, apperror.Is(err, "authentication.mfa.enrollment_required"), "err=%v", err)
 	require.NotNil(t, persistence.exchanged)
-	require.True(t, persistence.exchanged.MFARequiredByPolicy)
+	require.True(t, persistence.exchanged.MFAEnforceable, "the Store decides the rule only if told MFA is enforceable")
 }
 
 func TestMFAChallengeAdmitsEnrollmentRestrictionButNotRecovery(t *testing.T) {

@@ -75,20 +75,15 @@ func (s *Service) CreateExamStarterWorkspaceDirectory(
 		return Result{}, err
 	}
 
-	at := model.TimeUTC(s.now())
 	entryID := s.newEntryID()
 	if !entryID.IsValid() {
 		return Result{}, apperror.Invalid("exam.starter_workspace.invalid", "entry_id")
 	}
 
 	mutation := &store.ExamStarterWorkspaceMutation{
-		ExamID:                command.ExamID,
-		ActorUserID:           inv.Principal().UserID,
-		ManagerOverride:       authorization.override,
-		ExpectedDraftRevision: command.ExpectedDraftRevision,
-		ChangedAt:             at,
-		EntryID:               entryID,
-		Path:                  path,
+		ExamDraftContentChange: contentChange(inv, authorization, command.ExamID, command.ExpectedDraftRevision),
+		EntryID:                entryID,
+		Path:                   path,
 	}
 	return s.runMutation(
 		ctx,
@@ -137,15 +132,10 @@ func (s *Service) MoveExamStarterWorkspaceEntry(
 		return Result{}, err
 	}
 
-	at := model.TimeUTC(s.now())
 	mutation := &store.ExamStarterWorkspaceMutation{
-		ExamID:                command.ExamID,
-		ActorUserID:           inv.Principal().UserID,
-		ManagerOverride:       authorization.override,
-		ExpectedDraftRevision: command.ExpectedDraftRevision,
-		ChangedAt:             at,
-		EntryID:               command.EntryID,
-		Path:                  path,
+		ExamDraftContentChange: contentChange(inv, authorization, command.ExamID, command.ExpectedDraftRevision),
+		EntryID:                command.EntryID,
+		Path:                   path,
 	}
 	return s.runMutation(ctx, inv, authorization, "entry_move", ChangeEntryMoved, mutation, commandIdempotency, s.workspaces.MoveEntry)
 }
@@ -177,15 +167,10 @@ func (s *Service) RemoveExamStarterWorkspaceEntry(
 		return Result{}, err
 	}
 
-	at := model.TimeUTC(s.now())
 	mutation := &store.ExamStarterWorkspaceMutation{
-		ExamID:                command.ExamID,
-		ActorUserID:           inv.Principal().UserID,
-		ManagerOverride:       authorization.override,
-		ExpectedDraftRevision: command.ExpectedDraftRevision,
-		ChangedAt:             at,
-		EntryID:               command.EntryID,
-		Recursive:             command.Recursive,
+		ExamDraftContentChange: contentChange(inv, authorization, command.ExamID, command.ExpectedDraftRevision),
+		EntryID:                command.EntryID,
+		Recursive:              command.Recursive,
 	}
 	return s.runMutation(
 		ctx,

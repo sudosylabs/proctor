@@ -21,7 +21,6 @@ type Database struct {
 	// keeps this node serving.
 	ControlConnections int      `json:"ControlConnections"`
 	QueryTimeout       Duration `json:"QueryTimeout" help:"-"`
-	MigrationTimeout   Duration `json:"MigrationTimeout"`
 	// SlowOperationThreshold logs store operations at least this slow, by name
 	// and duration only. Zero disables the log.
 	SlowOperationThreshold Duration `json:"SlowOperationThreshold"`
@@ -49,7 +48,6 @@ func validateDatabase(database Database, add func(string, message)) {
 		{"database.connection_max_lifetime", database.ConnectionMaxLifetime.Duration},
 		{"database.connection_max_idle_time", database.ConnectionMaxIdleTime.Duration},
 		{"database.query_timeout", database.QueryTimeout.Duration},
-		{"database.migration_timeout", database.MigrationTimeout.Duration},
 	} {
 		if item.value <= 0 {
 			add(item.field, problem("positive"))

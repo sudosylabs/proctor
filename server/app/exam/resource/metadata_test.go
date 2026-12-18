@@ -40,23 +40,20 @@ func TestMetadataPatchPreservesOmittedFieldsAndAllowsExplicitEmptyDescription(t 
 		name        string
 		displayName *string
 		description *string
-		wantName    string
-		wantDesc    string
 	}{
-		{name: "name only", displayName: examResourceString("Renamed"), wantName: "Renamed", wantDesc: "Existing"},
-		{name: "clear description", description: examResourceString(""), wantName: "Reference", wantDesc: ""},
+		{name: "name only", displayName: examResourceString("Renamed")},
+		{name: "clear description", description: examResourceString("")},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := newFixture(t)
 			record := testRecord(f.examID, model.NewExamResourceID(), model.NewFileEntryID(), model.NewFileRevisionID(), 1)
 			record.Resource.DescriptionMarkdown = "Existing"
-			f.persistence.items = []store.ExamResourceRecord{record}
-			f.persistence.updateResult = &store.ExamResourceCommandResult{Value: &record}
+			f.persistence.updateResult = &store.ExamResourceReceipt{ResourceID: record.Resource.ID, DraftRevision: 1}
 			_, err := f.service.EditExamResourceMetadata(context.Background(), f.inv, EditMetadataCommand{ExamID: f.examID, ResourceID: record.Resource.ID, ExpectedDraftRevision: 1, DisplayName: test.displayName, DescriptionMarkdown: test.description, IdempotencyKey: "test-key"})
 			require.NoError(t, err)
 			require.NotNil(t, f.persistence.metadataUpdate)
-			require.Equal(t, test.wantName, f.persistence.metadataUpdate.DisplayName)
-			require.Equal(t, test.wantDesc, f.persistence.metadataUpdate.DescriptionMarkdown)
+			require.Equal(t, test.displayName, f.persistence.metadataUpdate.DisplayName, "an omitted field is left to the Store")
+			require.Equal(t, test.description, f.persistence.metadataUpdate.DescriptionMarkdown)
 			want, prepareErr := prepareMetadataIdempotency(f.inv, EditMetadataCommand{ExamID: f.examID,
 				ResourceID: record.Resource.ID, ExpectedDraftRevision: 1, DisplayName: test.displayName,
 				DescriptionMarkdown: test.description, IdempotencyKey: "test-key"})
@@ -81,7 +78,7 @@ func TestRestoreContentAuditsAndAsksTheStoreForTheRevisionsFile(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	record := testRecord(f.examID, model.NewExamResourceID(), model.NewFileEntryID(), model.NewFileRevisionID(), 1)
-	f.persistence.updateResult = &store.ExamResourceCommandResult{Value: &record}
+	f.persistence.updateResult = &store.ExamResourceReceipt{ResourceID: record.Resource.ID, DraftRevision: 1}
 	revisionID := model.NewExamRevisionID()
 	_, err := f.service.RestoreExamResourceContent(context.Background(), f.inv, RestoreContentCommand{ExamID: f.examID,
 		ResourceID: record.Resource.ID, FromRevisionID: revisionID, ExpectedDraftRevision: 2, IdempotencyKey: "restore-key"})

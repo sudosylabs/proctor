@@ -9,7 +9,6 @@ package resource
 
 import (
 	"context"
-	"time"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/manageraccess"
@@ -18,7 +17,7 @@ import (
 )
 
 type authorizationDecision struct {
-	override       bool
+	action         model.Action
 	academicUnitID model.AcademicUnitID
 }
 
@@ -38,17 +37,12 @@ func (s *Service) authorizeExam(
 		return authorizationDecision{}, storeErrors.Translate(err)
 	}
 
-	var at time.Time
-	if examAccess.ActorIsManager {
-		at = s.now()
-	}
-
-	ordinaryAction, overrideAction := model.ActionExamView, model.ActionExamViewOverride
+	managerAction := model.ActionExamView
 	if manage {
-		ordinaryAction, overrideAction = model.ActionExamManage, model.ActionExamManageOverride
+		managerAction = model.ActionExamManage
 	}
 
-	action, err := manageraccess.SelectAction(ctx, s.academicUnitMembers, principal.UserID, examAccess, at, ordinaryAction, overrideAction)
+	action, err := manageraccess.SelectAction(ctx, s.academicUnitMembers, principal.UserID, examAccess, managerAction)
 	if err != nil {
 		return authorizationDecision{}, apperror.New("exam.resource.unavailable").Wrap(err)
 	}
@@ -56,24 +50,5 @@ func (s *Service) authorizeExam(
 		return authorizationDecision{}, err
 	}
 
-	return authorizationDecision{override: action == overrideAction, academicUnitID: examAccess.Exam.AcademicUnitID}, nil
-}
-
-// currentActiveDraft lets a no-op skip the audited store command only when a
-// fresh read confirms the active draft at expectedRevision. Against archived
-// or stale state the command must still run so the store's locked guards
-// decide.
-func (s *Service) currentActiveDraft(
-	ctx context.Context,
-	inv invocation.Invocation,
-	examID model.ExamID,
-	expectedRevision int64,
-) bool {
-	snapshot, err := s.exams.Get(ctx, examID, inv.Principal().UserID)
-	return err == nil &&
-		snapshot != nil &&
-		snapshot.Exam != nil &&
-		snapshot.Draft != nil &&
-		!snapshot.Exam.IsArchived() &&
-		snapshot.Draft.Revision == expectedRevision
+	return authorizationDecision{action: action, academicUnitID: examAccess.Exam.AcademicUnitID}, nil
 }

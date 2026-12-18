@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 )
@@ -51,14 +52,23 @@ const (
 	AttemptEvidenceRefused AttemptEvidenceKind = "execution.refused"
 )
 
+var attemptEvidenceKinds = []AttemptEvidenceKind{
+	AttemptEvidenceProcess, AttemptEvidenceInput, AttemptEvidenceGap, AttemptEvidenceOverwritten, AttemptEvidenceRefused,
+}
+
 func (k AttemptEvidenceKind) IsValid() bool {
-	switch k {
-	case AttemptEvidenceProcess, AttemptEvidenceInput, AttemptEvidenceGap,
-		AttemptEvidenceOverwritten, AttemptEvidenceRefused:
-		return true
-	default:
-		return false
+	return slices.Contains(attemptEvidenceKinds, k)
+}
+
+// EnumValues lists every kind. The API contract publishes them as an enum,
+// and its agreement test holds the two equal; the database's check
+// constraint on attempt_evidence.kind lists them too.
+func (AttemptEvidenceKind) EnumValues() []string {
+	values := make([]string, 0, len(attemptEvidenceKinds))
+	for _, kind := range attemptEvidenceKinds {
+		values = append(values, string(kind))
 	}
+	return values
 }
 
 // AttemptEvidence is one append-only record of an attempt's evidence. It never

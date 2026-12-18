@@ -13,15 +13,20 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-// SessionInvalidator closes revoked sessions and clears committed credential changes.
+// SessionInvalidator closes the connections of revoked sessions. No session
+// IDs closes nothing.
 type SessionInvalidator interface {
-	SessionsRevoked(context.Context, model.UserID, []model.SessionID, []string, ...model.SessionFencedAttempt)
-	AuthenticationCacheInvalidated(context.Context, model.UserID, []string)
+	SessionsRevoked(context.Context, model.UserID, []model.SessionID, ...model.SessionFencedAttempt)
 }
 
 // AuthorizationInvalidator invalidates established authorization after commit.
+// InvalidateAuthorization reconnects every connection of the user, and every
+// connection subscribed to the user's view; an empty user ID reconnects all.
+// InvalidateSessionAuthorization reconnects only one live Session's
+// connections, for a change such as a step-up that no other Session sees.
 type AuthorizationInvalidator interface {
 	InvalidateAuthorization(context.Context, model.UserID)
+	InvalidateSessionAuthorization(context.Context, model.UserID, model.SessionID)
 }
 
 // SecurityInvalidator is the application access port for immediate invalidation.

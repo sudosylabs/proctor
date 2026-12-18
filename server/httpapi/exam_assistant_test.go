@@ -53,9 +53,9 @@ func TestExamAssistantHTTPStrictBoundary(t *testing.T) {
 				want = http.StatusOK
 			}
 			require.Equal(t, want, response.Code, response.Body.String())
-			require.Equal(t, name == "valid", len(f.exams.assistantUpdates) == 1)
+			require.Equal(t, name == "valid", len(f.exams.draftEdits) == 1)
 			if name == "valid" {
-				require.Equal(t, policy, f.exams.assistantUpdates[0].Assistant)
+				require.Equal(t, policy, f.exams.draftEdits[0].Change)
 			}
 		})
 	}

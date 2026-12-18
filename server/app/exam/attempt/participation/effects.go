@@ -39,12 +39,12 @@ func (s Effects) operationalInvalidations(ctx context.Context, examID model.Exam
 	return effects.PublishOperationalInvalidations(ctx, s.publisher, examID, sittingID, candidateID)
 }
 
-// ConnectionOpened closes the sessions and drops the cached access
-// tokens that admission revoked before it announces the opened connection.
+// ConnectionOpened closes the sessions that admission revoked before it
+// announces the opened connection.
 func (s Effects) ConnectionOpened(ctx context.Context, result ConnectionResult) error {
-	if len(result.RevokedSessionIDs) > 0 || len(result.RevokedAccessTokenDigests) > 0 {
+	if len(result.RevokedSessionIDs) > 0 {
 		s.security.SessionsRevoked(ctx, result.Attempt.CandidateUserID,
-			result.RevokedSessionIDs, result.RevokedAccessTokenDigests, result.RevokedFencedAttempts...)
+			result.RevokedSessionIDs, result.RevokedFencedAttempts...)
 	}
 
 	event, err := realtime.NewExamAttemptConnectionOpenedEvent(

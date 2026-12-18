@@ -164,13 +164,13 @@ type retentionPreviewRequest struct {
 }
 
 type retentionProposedPolicyRequest struct {
-	SubmissionRetentionDays          route.Optional[int]  `json:"submission_retention_days"`
-	IntegrityRetentionDays           route.Optional[int]  `json:"integrity_retention_days"`
-	BrowserActivityRetentionDays     route.Optional[int]  `json:"browser_activity_retention_days"`
-	SecurityOperationalRetentionDays route.Optional[int]  `json:"security_operational_retention_days"`
-	AuditRetentionDays               route.Optional[int]  `json:"audit_retention_days"`
-	ExportRetentionDays              route.Optional[int]  `json:"export_retention_days"`
-	DeletionGraceDays                route.Optional[int]  `json:"deletion_grace_days"`
+	SubmissionRetentionDays          int                  `json:"submission_retention_days"`
+	IntegrityRetentionDays           int                  `json:"integrity_retention_days"`
+	BrowserActivityRetentionDays     int                  `json:"browser_activity_retention_days"`
+	SecurityOperationalRetentionDays int                  `json:"security_operational_retention_days"`
+	AuditRetentionDays               int                  `json:"audit_retention_days"`
+	ExportRetentionDays              int                  `json:"export_retention_days"`
+	DeletionGraceDays                int                  `json:"deletion_grace_days"`
 	CandidateNotices                 route.Optional[bool] `json:"candidate_notices"`
 }
 type retentionControlRequest struct {

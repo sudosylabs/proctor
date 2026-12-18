@@ -37,7 +37,7 @@ func testCorrectionCapabilityGates(t *testing.T, ss store.Store) {
 			command := &store.ExamCorrectionApplication{
 				RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID, SittingID: fixture.sitting.ID,
 				CurrentRevisionID: fixture.revisionID, ExpectedSittingRevision: fixture.sitting.Revision,
-				ActorUserID: fixture.manager.ID, Resources: []store.ExamCorrectionResourceManifestItem{},
+				Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), Resources: []store.ExamCorrectionResourceManifestItem{},
 				CandidateSummary: "The current examination reference changed.", AcknowledgementRequired: test.required,
 				AffectedCapabilities: test.selected, PrivateReason: "Exercise independent correction gates",
 				AppliedAt: model.NowUTC(), AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC(),
@@ -134,7 +134,7 @@ func testCorrectionPublicationWorkspaceRace(t *testing.T, ss store.Store) {
 	instructions := "Updated instructions require acknowledgement."
 	correction := &store.ExamCorrectionApplication{RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID,
 		SittingID: fixture.sitting.ID, CurrentRevisionID: fixture.revisionID, ExpectedSittingRevision: fixture.sitting.Revision,
-		ActorUserID: fixture.manager.ID, InstructionsMarkdown: &instructions, Resources: []store.ExamCorrectionResourceManifestItem{},
+		Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), InstructionsMarkdown: &instructions, Resources: []store.ExamCorrectionResourceManifestItem{},
 		CandidateSummary: "Instructions changed.", AcknowledgementRequired: true,
 		AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilitySubmission, model.CandidateCapabilityWorkspace},
 		PrivateReason:        "Verify correction and Workspace serialization", AppliedAt: model.NowUTC(),
@@ -167,10 +167,23 @@ func testCorrectionPublicationWorkspaceRace(t *testing.T, ss store.Store) {
 	} else {
 		requireConflictConstraint(t, outcome.err, "exam_correction_acknowledgement_required")
 	}
-	// Once publication returns, both a new write and an exact previously
-	// accepted replay must see the current workspace gate.
+	// Once publication returns, a new write must see the current workspace
+	// gate. An exact replay answers as the first attempt did: a batch that
+	// committed returns its retained result, so a client that lost the reply
+	// learns its write landed, and a refused batch is refused again.
 	write.AuditEventID = saveExamAttemptAudit(t, ctx, ss, fixture).ID
-	_, err := ss.ExamAttemptWorkspace().ApplyBatch(ctx, write, writeKey)
+	replayed, err := ss.ExamAttemptWorkspace().ApplyBatch(ctx, write, writeKey)
+	if outcome.err == nil {
+		require.NoError(t, err, "replay of a committed batch")
+		require.True(t, replayed.Replayed, "replay of a committed batch")
+		require.Equal(t, outcome.value.Changes[0].Cursor, replayed.Changes[0].Cursor, "replay of a committed batch")
+	} else {
+		requireConflictConstraint(t, err, "exam_correction_acknowledgement_required")
+	}
+	fresh := newAttemptWorkspaceBatch(t, ctx, ss, fixture, write.Access,
+		store.ExamAttemptWorkspaceMutation{Operation: model.AttemptWorkspaceMutationCreateDirectory,
+			EntryID: model.NewAttemptWorkspaceEntryID(), DestinationPath: "after-correction"})
+	_, err = ss.ExamAttemptWorkspace().ApplyBatch(ctx, fresh, attemptWorkspaceBatchCommand(fixture.candidate.ID, "write-after"))
 	requireConflictConstraint(t, err, "exam_correction_acknowledgement_required")
 	presentation, err := ss.ExamAttemptView().GetCandidatePresentation(ctx, access)
 	require.NoError(t, err)

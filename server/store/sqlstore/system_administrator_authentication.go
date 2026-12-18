@@ -46,6 +46,20 @@ func lockSystemAdministratorAuthenticationPaths(ctx context.Context, tx *sqlxTxW
 	return nil
 }
 
+// lockSystemAdministratorAuthenticationPathsShared takes the same lock shared,
+// for a Desktop sign-in that relies on the guarded state (the access policy,
+// the user's credentials, disablement and MFA recovery) but changes none of
+// it. It still waits for, and holds off, every change that takes the lock
+// exclusively, while sign-ins of different users no longer queue behind one
+// another. A transaction holding it shared must never take it exclusively:
+// two such transactions would deadlock.
+func lockSystemAdministratorAuthenticationPathsShared(ctx context.Context, tx *sqlxTxWrapper) error {
+	if err := lockAdvisoryShared(ctx, tx, systemAdministratorAuthenticationPathLock); err != nil {
+		return fmt.Errorf("lock system administrator authentication paths shared: %w", err)
+	}
+	return nil
+}
+
 func hasUsableSystemAdministratorAuthenticationPath(
 	ctx context.Context,
 	executor sqlxExecutor,

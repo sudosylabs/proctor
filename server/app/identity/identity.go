@@ -8,8 +8,7 @@
 // Package identity owns who a caller is and how they prove it: sign-in,
 // sessions, two-step verification, tokens, desktop authorization, account
 // recovery and installation bootstrap. The parent app package builds the
-// PasswordHasher, AttemptAccounting and CacheInvalidator once and shares them
-// with onboarding.
+// PasswordHasher and AttemptAccounting once and shares them with onboarding.
 package identity
 
 import (
@@ -60,11 +59,10 @@ type Dependencies struct {
 	SystemActivity       store.SystemActivityStore
 	Capabilities         *DeploymentCapabilities
 	Publisher            realtime.Publisher
-	Security             access.SessionInvalidator
+	Security             access.SecurityInvalidator
 	Mail                 *mail.Composer
 	Hasher               *PasswordHasher
 	Attempts             *AttemptAccounting
-	Invalidator          *CacheInvalidator
 	Invitations          InvitationAcceptor
 	Operational          operational.Recorder
 	// MFASecretSealer is nil until the MFA key ring is configured.
@@ -127,8 +125,7 @@ type Service struct {
 	securityAudit *access.Auditor
 	mail          *mail.Composer
 	publisher     realtime.Publisher
-	security      access.SessionInvalidator
-	invalidator   realtime.AuthenticationInvalidator
+	security      access.SecurityInvalidator
 	mfa           *mfaMechanics
 	operational   operational.Recorder
 	diagnostics   *logging.Logger
@@ -236,7 +233,6 @@ func (s *Service) constructSessionAuthentication(deps Dependencies, mfa *mfaMech
 		Policies:   deps.Store.AccessPolicy(),
 		MFAEnabled: deps.MFA.Enabled, live: deps.LiveAuthentication,
 		Diagnostics: deps.AuthenticationDiagnostics,
-		Now:         time.Now,
 	})
 	if err != nil {
 		return err
@@ -300,7 +296,6 @@ func (s *Service) constructExternalAuthentication(deps Dependencies) error {
 	}
 	s.externalProviders, s.invitations, s.externalAuthenticationPolicy = deps.Registry, deps.Invitations, externalPolicy
 	s.externalLoginStates, s.externalIdentities = deps.Store.ExternalLoginState(), deps.Store.ExternalIdentity()
-	s.invalidator = deps.Invalidator
 	if err := s.requireExternalAuthentication(); err != nil {
 		return err
 	}

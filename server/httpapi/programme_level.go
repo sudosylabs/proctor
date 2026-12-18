@@ -36,7 +36,7 @@ type programmeLevelResponse struct {
 type createProgrammeLevelRequest struct {
 	Name        string `json:"name"`
 	DisplayName string `json:"display_name"`
-	Description string `json:"description"`
+	Description string `json:"description,omitempty"`
 }
 
 type updateProgrammeLevelRequest struct {

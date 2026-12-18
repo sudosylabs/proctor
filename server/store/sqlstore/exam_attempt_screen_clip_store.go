@@ -191,6 +191,8 @@ func (s *SQLExamAttemptScreenClipStore) RequestScreenClip(
 	if input == nil || input.Clip == nil || input.Clip.Validate() != nil ||
 		input.Clip.Source != model.ScreenClipSourceManager || input.Clip.State != model.ScreenClipRequested ||
 		!input.ExamID.IsValid() || !input.SittingID.IsValid() ||
+		!input.Authority.IsFor(model.ActionExamSittingManage) || !input.Authority.NeedsManager() ||
+		input.Clip.RequestedByUserID != input.Authority.UserID() ||
 		!input.AuditEventID.IsValid() || input.AuditAt.IsZero() || command == nil {
 		return nil, store.NewErrInvalidInput("screen_clip", "request", nil)
 	}
@@ -199,7 +201,10 @@ func (s *SQLExamAttemptScreenClipStore) RequestScreenClip(
 		command:      command,
 		auditEventID: input.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (*store.ExamAttemptScreenClipResult, error) {
-			return requestScreenClip(ctx, tx, input)
+			return changeExam(ctx, tx, input.ExamID, input.Authority, lockExamToKeep,
+				func(*lockedExam) (*store.ExamAttemptScreenClipResult, error) {
+					return requestScreenClip(ctx, tx, input)
+				})
 		},
 		encode: func(value *store.ExamAttemptScreenClipResult) ([]byte, error) {
 			record := screenClipOutcomeRecord{

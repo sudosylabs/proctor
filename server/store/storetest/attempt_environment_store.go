@@ -67,6 +67,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 
 	preview := model.PreviewPolicy{Enabled: true, Ports: []model.PortRange{{From: 3000, To: 3999}, {From: 5173, To: 5173}}}
 	fixture := newExamAttemptFixtureWithExecution(t, ctx, ss, model.ExecutionPolicy{Enabled: true, RecordInput: true, Terminals: 2, Preview: preview})
+	supervising := supervisingCandidate(t, ctx, ss, fixture)
 	connected, _ := connectEnvironmentFixture(t, ctx, ss, fixture, "attempt-environment-connect")
 	attemptID, sittingID := connected.Attempt.ID, fixture.sitting.ID
 	fact := func(kind model.AttemptEnvironmentFactKind, generation int64, reason model.AttemptParticipationEndReason) model.AttemptEnvironmentFact {
@@ -127,7 +128,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	replace := func(t *testing.T, expected int64, key string) (*store.AttemptEnvironmentReplacementResult, error) {
 		t.Helper()
 		return environments.Replace(ctx, &store.AttemptEnvironmentReplacement{ExamID: fixture.examID, SittingID: sittingID,
-			AttemptID: attemptID, ActorUserID: fixture.manager.ID, ExpectedIncarnation: expected,
+			AttemptID: attemptID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedIncarnation: expected,
 			AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)},
 			examCommand(fixture.manager.ID, store.AttemptEnvironmentReplaceOperation, key, key))
 	}
@@ -144,15 +145,15 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	_, err = replace(t, 1, "replace-newer")
 	requireConflictConstraint(t, err, "attempt_environment_incarnation")
 	_, err = environments.Replace(ctx, &store.AttemptEnvironmentReplacement{ExamID: fixture.examID, SittingID: sittingID,
-		AttemptID: attemptID, ActorUserID: fixture.candidate.ID, ExpectedIncarnation: 0,
+		AttemptID: attemptID, Authority: supervising, ExpectedIncarnation: 0,
 		AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.candidate.ID, store.AttemptEnvironmentReplaceOperation, "replace-self", "replace-self"))
-	require.True(t, store.IsNotFound(err), "the candidate is no manager: %v", err)
+	require.True(t, store.IsNotFound(err), "a candidate replaced their own environment: %v", err)
 
 	// A sitting fact reaches every environment in the sitting.
 	transition := func() *store.ExamSittingManagerTransition {
 		return &store.ExamSittingManagerTransition{ExamID: fixture.examID, SittingID: sittingID,
-			ActorUserID: fixture.manager.ID, ExpectedRevision: fixture.sitting.Revision,
+			Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: fixture.sitting.Revision,
 			PrivateReason: "environment lifecycle", ChangedAt: DatabaseNow(t, ss),
 			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID,
 			AuditAt:      DatabaseNow(t, ss)}
@@ -217,7 +218,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 		{Path: "big.bin", Status: model.AttemptEnvironmentPathRefused, Reason: "exam.attempt.workspace.size_limit"},
 	}
 	saved, err := environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *renewed,
-		ExpectedRevision: environment.Revision, Environment: owned})
+		ExpectedRevision: environment.Revision, Progress: owned.AttemptEnvironmentProgress})
 	require.NoError(t, err)
 	require.Equal(t, environment.Revision+1, saved.Revision)
 	require.Equal(t, owned.GrantID, saved.GrantID)
@@ -238,18 +239,18 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	invalid := owned
 	invalid.SyncPaths = []model.AttemptEnvironmentSyncPath{{Path: "x", Status: "synced", Reason: "default"}}
 	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *renewed,
-		ExpectedRevision: saved.Revision, Environment: invalid})
+		ExpectedRevision: saved.Revision, Progress: invalid.AttemptEnvironmentProgress})
 	requireInvalidInput(t, err, "SaveOwner(an unknown sync status)")
 	require.Equal(t, int64(2), reread.EvidenceSequence)
 	require.Equal(t, model.AttemptEnvironmentDesiredRunning, saved.Desired, "the owner does not set what is desired")
 	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *renewed,
-		ExpectedRevision: environment.Revision, Environment: owned})
+		ExpectedRevision: environment.Revision, Progress: owned.AttemptEnvironmentProgress})
 	requireConflictConstraint(t, err, "attempt_environment_revision")
 
 	// A released lease fences its old owner out, and the next claim moves on.
 	require.NoError(t, leases.Release(ctx, &store.AttemptRuntimeLeaseRelease{Lease: *renewed}))
 	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *renewed,
-		ExpectedRevision: saved.Revision, Environment: owned})
+		ExpectedRevision: saved.Revision, Progress: owned.AttemptEnvironmentProgress})
 	require.ErrorIs(t, err, store.ErrAttemptRuntimeLeaseLost, "a released lease still writes")
 	_, err = leases.Renew(ctx, &store.AttemptRuntimeLeaseRenewal{Lease: *renewed, Lifetime: time.Minute})
 	require.ErrorIs(t, err, store.ErrAttemptRuntimeLeaseLost, "a released lease renews")
@@ -270,11 +271,11 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	settled := *pending
 	settled.SettleCompleted = 2
 	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *next,
-		ExpectedRevision: pending.Revision, Environment: settled})
+		ExpectedRevision: pending.Revision, Progress: settled.AttemptEnvironmentProgress})
 	requireInvalidInput(t, err, "SaveOwner(a settle nobody asked)")
 	settled.SettleCompleted = 1
 	completed, err := environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *next,
-		ExpectedRevision: pending.Revision, Environment: settled})
+		ExpectedRevision: pending.Revision, Progress: settled.AttemptEnvironmentProgress})
 	require.NoError(t, err)
 	require.False(t, completed.SettlePending())
 	closeSitting := transition()
@@ -328,7 +329,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 
 	AdvanceClockPast(t, ss, next.ExpiresAt)
 	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *next,
-		ExpectedRevision: environment.Revision, Environment: *environment})
+		ExpectedRevision: environment.Revision, Progress: environment.AttemptEnvironmentProgress})
 	require.ErrorIs(t, err, store.ErrAttemptRuntimeLeaseLost, "an expired lease still writes")
 	next, err = leases.Claim(ctx, &store.AttemptRuntimeLeaseClaim{AttemptID: attemptID, NodeID: "node-b", Lifetime: time.Minute})
 	require.NoError(t, err)
@@ -338,7 +339,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	finished.State = model.AttemptEnvironmentEnded
 	finished.Host, finished.HostRevision, finished.GrantID, finished.Epoch, finished.Seed = "", 0, "", "", ""
 	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *next,
-		ExpectedRevision: environment.Revision, Environment: finished})
+		ExpectedRevision: environment.Revision, Progress: finished.AttemptEnvironmentProgress})
 	require.NoError(t, err)
 	require.NoError(t, leases.Release(ctx, &store.AttemptRuntimeLeaseRelease{Lease: *next}))
 	t.Run("inventory discovers a copy after teardown", func(t *testing.T) {
@@ -364,7 +365,7 @@ func closeEnvironmentSitting(t *testing.T, ctx context.Context, ss store.Store, 
 	t.Helper()
 	at := DatabaseNow(t, ss)
 	_, err := ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
-		SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: fixture.sitting.Revision,
+		SittingID: fixture.sitting.ID, Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: fixture.sitting.Revision,
 		FinalizeJob:   newExamSittingFinalizeJob(t, fixture.sitting.ID, fixture.sitting.Revision+1, at),
 		PrivateReason: "test final submission", ChangedAt: at,
 		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID,
@@ -385,7 +386,7 @@ func SealBeforeClosingFact(t *testing.T, ss store.Store) model.ExamAttemptID {
 	require.NoError(t, err)
 	env.State, env.Host, env.HostRevision, env.GrantID, env.Epoch = model.AttemptEnvironmentRunning, "lab", 17, "guest", "epoch"
 	_, err = ss.AttemptEnvironment().SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{
-		Lease: owner.lease, ExpectedRevision: env.Revision, Environment: *env,
+		Lease: owner.lease, ExpectedRevision: env.Revision, Progress: env.AttemptEnvironmentProgress,
 	})
 	require.NoError(t, err)
 	closeEnvironmentSitting(t, ctx, ss, fixture)
@@ -448,7 +449,7 @@ func testEnvironmentFactsAgainstCommittedLifecycle(t *testing.T, ctx context.Con
 
 	_, err = ss.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{
 		ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: first.Attempt.ID, SuspensionID: expired.Suspension.ID,
-		ActorUserID: fixture.manager.ID, ExpectedRevision: expired.Attempt.Revision, PrivateReason: "connection restored",
+		Authority: examAuthority(t, ctx, ss, fixture.examID, fixture.manager.ID, model.ActionExamSittingManage), ExpectedRevision: expired.Attempt.Revision, PrivateReason: "connection restored",
 		AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss),
 	}, examCommand(fixture.manager.ID, store.ExamAttemptReallowOperation, "environment-reallow", "environment-reallow"))
 	require.NoError(t, err)

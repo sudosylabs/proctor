@@ -93,7 +93,7 @@ func TestAddManagerChecksEligibilityBeforeAuditedAtomicMutation(t *testing.T) {
 	require.Equal(t, target, fixture.persistence.managerMutation.Notices[0].Delivery.TargetUserID)
 	assertStoreIdempotency(t, fixture.persistence.idempotency, fixture.userID, idempotencyOperationAddManager, "test-key",
 		fmt.Sprintf(`{"exam_id":%q,"user_id":%q,"expected_exam_revision":1}`, fixture.examID, target))
-	managerChanged, eventErr := realtime.NewExamManagerChangedEvent(fixture.examID, target, true, result.Exam.Revision, fixture.persistence.managerMutation.ChangedAt)
+	managerChanged, eventErr := realtime.NewExamManagerChangedEvent(fixture.examID, target, true, result.Exam.Revision, result.Exam.UpdatedAt)
 	require.NoError(t, eventErr)
 	// Contract: the new manager's cached authorization is dropped before the
 	// Exam's viewers learn of the change.
@@ -103,11 +103,10 @@ func TestAddManagerChecksEligibilityBeforeAuditedAtomicMutation(t *testing.T) {
 	}, fixture.publisher.Calls())
 }
 
-func TestAddManagerUsesNativeMembershipDecisionAndMutationTime(t *testing.T) {
+func TestAddManagerUsesCurrentMembershipAndKeepsTheNoticeTime(t *testing.T) {
 	fixture := newAuthoringFixture(t)
-	decisionAt := time.Date(2026, 9, 5, 12, 0, 0, 123700789, time.FixedZone("offset", 3600))
-	boundary := model.TimeUTC(decisionAt)
-	fixture.service.now = func() time.Time { return decisionAt }
+	noticeAt := time.Date(2026, 9, 5, 12, 0, 0, 123700789, time.FixedZone("offset", 3600))
+	fixture.service.now = func() time.Time { return noticeAt }
 	fixture.persistence.actorIsManager = true
 	target := model.NewUserID()
 	fixture.users.user = activeTestUser(target)
@@ -115,20 +114,10 @@ func TestAddManagerUsesNativeMembershipDecisionAndMutationTime(t *testing.T) {
 		fixture.userID.String(): activeTestUser(fixture.userID),
 		target.String():         fixture.users.user,
 	}
-	memberships := map[string]*model.AcademicUnitMember{
-		fixture.userID.String(): {
-			AcademicUnitID: fixture.unitID, UserID: fixture.userID,
-			StartsAt: boundary.Add(-time.Hour), EndsAt: model.OptionalTimeFrom(boundary),
-		},
-		target.String(): {AcademicUnitID: fixture.unitID, UserID: target, StartsAt: boundary},
-	}
-	checked := make(map[string]time.Time)
-	fixture.memberships.lookup = func(userID string, at time.Time) ([]*model.AcademicUnitMember, error) {
-		checked[userID] = at
-		if membership := memberships[userID]; membership != nil && membership.IsActiveAt(at) {
-			return []*model.AcademicUnitMember{membership}, nil
-		}
-		return nil, nil
+	// The actor's membership has ended and the target's is current.
+	fixture.memberships.itemsByUser = map[string][]*model.AcademicUnitMember{
+		fixture.userID.String(): {},
+		target.String():         {{AcademicUnitID: fixture.unitID, UserID: target}},
 	}
 
 	_, err := fixture.service.AddExamManager(context.Background(), fixture.inv, ManagerChangeCommand{
@@ -138,16 +127,11 @@ func TestAddManagerUsesNativeMembershipDecisionAndMutationTime(t *testing.T) {
 	value := fixture.attemptValue(t)
 	require.Equal(t, []string{decided(model.ActionExamManageOverride, fixture.examResource(), model.AuditStatusSuccess)}, fixture.decisions(), "expired actor/new target authorization = %#v", value)
 	require.Equal(t, true, value["target_eligible"], "expired actor/new target authorization = %#v", value)
-	require.Len(t, checked, 2, "membership decision times")
-	require.Equal(t, boundary, checked[fixture.userID.String()], "membership decision times")
-	require.Equal(t, boundary, checked[target.String()], "membership decision times")
 	mutation := fixture.persistence.managerMutation
 	require.NotNil(t, mutation, "mutation times")
-	require.True(t, mutation.ManagerOverride, "mutation times")
-	require.Equal(t, boundary, mutation.ChangedAt, "mutation times")
-	require.Equal(t, boundary, mutation.AuditAt, "mutation times")
+	require.Equal(t, model.ActionExamManageOverride, mutation.Authority.Action)
 	require.Len(t, fixture.mail.requests, 1)
-	require.Equal(t, boundary, fixture.mail.requests[0].ActionAt)
+	require.Equal(t, model.TimeUTC(noticeAt), fixture.mail.requests[0].ActionAt)
 }
 
 func TestAddManagerRejectsInactiveOrUnrelatedTargetBeforeAudit(t *testing.T) {
@@ -244,7 +228,7 @@ func TestRemoveAndTransferPreserveStoreInvariantFailures(t *testing.T) {
 	require.Equal(t, ManagerMailRelationshipOwner, fixture.mail.requests[1].Relationship)
 	assertStoreIdempotency(t, fixture.persistence.idempotency, fixture.userID, idempotencyOperationTransferOwner, "test-key",
 		fmt.Sprintf(`{"exam_id":%q,"user_id":%q,"expected_exam_revision":1}`, fixture.examID, target))
-	ownerTransferred, eventErr := realtime.NewExamOwnerTransferredEvent(fixture.examID, target, transferred.Exam.Revision, fixture.persistence.managerMutation.ChangedAt)
+	ownerTransferred, eventErr := realtime.NewExamOwnerTransferredEvent(fixture.examID, target, transferred.Exam.Revision, transferred.Exam.UpdatedAt)
 	require.NoError(t, eventErr)
 	// Contract: an ownership transfer publishes exactly the new owner; no
 	// authorization cache is dropped.

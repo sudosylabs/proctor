@@ -53,7 +53,7 @@ func TestManagerEndSealsWithPrivateReasonOutsideCandidateReceipt(t *testing.T) {
 	require.Equal(t, submittedCalls(t, sealedSubmission(f.submissions.managerResult.ExamSubmissionSealResult, model.ExamSubmissionManagerEndedAttempt), false), f.publisher.Calls(), "result=%#v input=%#v mail=%#v effects", result, f.submissions.managerInput, f.mail.receipt())
 	require.NotNil(t, f.submissions.managerInput, "result=%#v input=%#v mail=%#v effects", result, f.submissions.managerInput, f.mail.receipt())
 	require.Equal(t, privateReason, f.submissions.managerInput.Request.PrivateReason, "result=%#v input=%#v mail=%#v effects", result, f.submissions.managerInput, f.mail.receipt())
-	require.Equal(t, managerID, f.submissions.managerInput.Request.ActorUserID, "result=%#v input=%#v mail=%#v effects", result, f.submissions.managerInput, f.mail.receipt())
+	require.Equal(t, managerID, f.submissions.managerInput.Request.Authority.UserID(), "result=%#v input=%#v mail=%#v effects", result, f.submissions.managerInput, f.mail.receipt())
 	require.True(t, f.submissions.managerInput.DomainEventID.IsValid(), "the proposed domain event reaches the manager seal")
 	require.True(t, f.submissions.managerInput.DomainEventJobID.IsValid(), "the proposed dispatch Job reaches the manager seal")
 	require.Equal(t, model.ExamSubmissionManagerEndedAttempt, f.mail.receipt().Provenance, "result=%#v input=%#v mail=%#v effects", result, f.submissions.managerInput, f.mail.receipt())

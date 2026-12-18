@@ -9,7 +9,6 @@ package model
 
 import (
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -33,10 +32,4 @@ func TestExamPolicySetCarriesTheHelpPolicy(t *testing.T) {
 	decoded, err := DecodeExamPolicySet(encoded)
 	require.NoError(t, err)
 	require.Equal(t, policy.Help, decoded.Help)
-
-	draft := ExamDraft{Policy: DefaultExamPolicySet(), Revision: 1, UpdatedAt: time.Unix(10, 0).UTC()}
-	changed, err := draft.ApplyHelpPolicy(HelpPolicy{}, time.Unix(20, 0))
-	require.NoError(t, err)
-	require.False(t, changed)
-	require.Equal(t, int64(1), draft.Revision)
 }

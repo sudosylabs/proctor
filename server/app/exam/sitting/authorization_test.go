@@ -96,19 +96,19 @@ func TestBrowserActivityRechecksMembershipBetweenPagesAndFailsClosedOnAudit(t *t
 	require.ErrorIs(t, err, auditErr)
 }
 
-func TestAuthorizeManageReportsOrdinaryAndOverrideDecision(t *testing.T) {
+func TestAuthorizeManageReturnsTheGrantedAuthority(t *testing.T) {
 	t.Parallel()
 	fixture := newFixture(t)
 	fixture.persistence.snapshot = &store.ExamSittingSnapshot{Sitting: fixture.sitting(t)}
-	override, err := fixture.service.AuthorizeSittingManage(context.Background(), fixture.inv, fixture.sittingID)
+	authority, err := fixture.service.AuthorizeSittingManage(context.Background(), fixture.inv, fixture.sittingID)
 	require.NoError(t, err, "ordinary manage override")
-	require.False(t, override.Override, "ordinary manage override")
+	require.True(t, authority.NeedsManager(), "ordinary manage override")
 	sittingResource := model.Resource{Type: model.ResourceExamSitting, ID: fixture.sittingID.String()}
 	fixture.requireDecision(t, model.ActionExamSittingManage, sittingResource, model.AuditStatusSuccess)
 	fixture.memberships.items = nil
-	override, err = fixture.service.AuthorizeSittingManage(context.Background(), fixture.inv, fixture.sittingID)
+	authority, err = fixture.service.AuthorizeSittingManage(context.Background(), fixture.inv, fixture.sittingID)
 	require.NoError(t, err, "override manage override")
-	require.True(t, override.Override, "override manage override")
+	require.False(t, authority.NeedsManager(), "override manage override")
 	fixture.requireDecision(t, model.ActionExamSittingManageOverride, sittingResource, model.AuditStatusSuccess)
 }
 
@@ -146,22 +146,22 @@ func TestAuthorizeSubmissionReviewAndReleaseUseDistinctCurrentPermissions(t *tes
 	submissionID := model.NewSubmissionID()
 	submission := model.Resource{Type: model.ResourceSubmission, ID: submissionID.String()}
 
-	override, err := fixture.service.AuthorizeSubmissionReview(context.Background(), fixture.inv, fixture.examID, submissionID)
+	authority, err := fixture.service.AuthorizeSubmissionReview(context.Background(), fixture.inv, fixture.examID, submissionID)
 	require.NoError(t, err, "ordinary Review authorization override")
-	require.False(t, override.Override, "ordinary Review authorization override")
+	require.True(t, authority.NeedsManager(), "ordinary Review authorization override")
 	fixture.requireDecision(t, model.ActionSubmissionReview, submission, model.AuditStatusSuccess)
-	override, err = fixture.service.AuthorizeSubmissionRelease(context.Background(), fixture.inv, fixture.examID, submissionID)
+	authority, err = fixture.service.AuthorizeSubmissionRelease(context.Background(), fixture.inv, fixture.examID, submissionID)
 	require.NoError(t, err, "ordinary release authorization override")
-	require.False(t, override.Override, "ordinary release authorization override")
+	require.True(t, authority.NeedsManager(), "ordinary release authorization override")
 	fixture.requireDecision(t, model.ActionSubmissionRelease, submission, model.AuditStatusSuccess)
 
 	fixture.memberships.items = nil
-	override, err = fixture.service.AuthorizeSubmissionReview(context.Background(), fixture.inv, fixture.examID, submissionID)
+	authority, err = fixture.service.AuthorizeSubmissionReview(context.Background(), fixture.inv, fixture.examID, submissionID)
 	require.NoError(t, err, "Review override authorization override")
-	require.True(t, override.Override, "Review override authorization override")
+	require.False(t, authority.NeedsManager(), "Review override authorization override")
 	fixture.requireDecision(t, model.ActionSubmissionReviewOverride, submission, model.AuditStatusSuccess)
-	override, err = fixture.service.AuthorizeSubmissionRelease(context.Background(), fixture.inv, fixture.examID, submissionID)
+	authority, err = fixture.service.AuthorizeSubmissionRelease(context.Background(), fixture.inv, fixture.examID, submissionID)
 	require.NoError(t, err, "release override authorization override")
-	require.True(t, override.Override, "release override authorization override")
+	require.False(t, authority.NeedsManager(), "release override authorization override")
 	fixture.requireDecision(t, model.ActionSubmissionReleaseOverride, submission, model.AuditStatusSuccess)
 }

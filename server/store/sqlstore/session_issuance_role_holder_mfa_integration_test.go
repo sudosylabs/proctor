@@ -12,6 +12,7 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -234,4 +235,71 @@ func TestRefreshDecidesRoleHolderMFAAfterTheUserLock(t *testing.T) {
 			require.Equal(t, test.restricted, stored.MFAEnrollmentRequired, "the decision is the stored one")
 		})
 	}
+}
+
+// TestDesktopExchangeDecidesRoleHolderMFAAtTheSessionInstant holds the
+// Desktop's registration, which the exchange locks after the user's row, while
+// a role scheduled to start falls due. The exchange decides the rule at the
+// instant it issues the session, read after that wait, so it refuses.
+func TestDesktopExchangeDecidesRoleHolderMFAAtTheSessionInstant(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	persistence, institution, user, password, binding := roleHolderMFAIssuanceFixture(t, ctx, time.Hour)
+	transaction, handle, browserProof, state, verifier := desktopAuthorizationTransactionForSQLTest(institution.ID)
+	_, err := persistence.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
+	require.NoError(t, err)
+	browserBinding, err := bindDesktopAuthorizationForSQLTest(ctx, persistence, handle, browserProof, state)
+	require.NoError(t, err)
+	_, err = persistence.BrowserAuthentication().AuthenticateDesktopAuthorization(ctx, &store.DesktopAuthorizationAuthentication{
+		BindingHash: model.HashToken(browserBinding), UserID: user.ID, AuthenticationMethod: "password",
+		AuthenticationStrength: model.AuthenticationSingleFactor, AuthenticatedAt: model.NowUTC(),
+		PasswordProof: store.PasswordCredentialProof{ID: password.ID, Revision: password.Revision},
+		Capabilities:  store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}},
+	})
+	require.NoError(t, err)
+	code := model.NewCredentialToken()
+	issueAudit := saveDesktopAuthorizationAuditForSQLTest(t, ctx, persistence, institution.ID, user.ID, "issue")
+	_, err = persistence.BrowserAuthentication().IssueCode(ctx, &store.DesktopAuthorizationCodeIssue{
+		BindingHash: model.HashToken(browserBinding), StateHash: model.HashToken(state), CodeHash: model.HashToken(code), ExpectedUserID: user.ID,
+		CodeLifetime: time.Minute, Capabilities: store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}},
+		AuditEventID: issueAudit.ID, AuditAt: model.NowUTC(),
+	})
+	require.NoError(t, err)
+
+	// This Desktop registered before, so the exchange locks its row.
+	jwk, err := json.Marshal(transaction.ProposedPublicJWK)
+	require.NoError(t, err)
+	_, err = persistence.GetMaster().Exec(ctx, `INSERT INTO desktop_registrations (
+		id, created_at, updated_at, user_id, institution_id, public_jwk, key_thumbprint, display_name,
+		desktop_release, desktop_build_id, platform, architecture, realtime_protocol, last_used_at)
+		VALUES (?, now(), now(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())`,
+		model.NewDesktopRegistrationID().String(), user.ID.String(), institution.ID.String(), string(jwk),
+		transaction.ProposedKeyThumbprint, transaction.DeviceName, transaction.DesktopRelease, transaction.DesktopBuildID,
+		transaction.DesktopPlatform, transaction.DesktopArchitecture, transaction.DesktopRealtimeProtocol)
+	require.NoError(t, err)
+	holder, err := persistence.GetMaster().DB().BeginTx(ctx, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = holder.Rollback() })
+	var holderPID int
+	require.NoError(t, holder.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&holderPID))
+	_, err = holder.ExecContext(ctx, `SELECT 1 FROM desktop_registrations WHERE user_id = $1 FOR UPDATE`, user.ID.String())
+	require.NoError(t, err)
+
+	exchange := desktopAuthorizationExchangeForSQLTest(code, state, verifier,
+		saveDesktopAuthorizationAuditForSQLTest(t, ctx, persistence, institution.ID, user.ID, "exchange"))
+	exchange.MFAEnforceable = true
+	done := make(chan error, 1)
+	go func() {
+		_, exchangeErr := persistence.BrowserAuthentication().Exchange(ctx, exchange)
+		done <- exchangeErr
+	}()
+
+	waitForBlockedQuery(t, ctx, persistence, holderPID, "desktop_registrations")
+	// The scheduled start falls due while the exchange waits. Its key is
+	// unchanged, so this needs no lock on the user's row.
+	_, err = holder.ExecContext(ctx, roleStartsNow, binding.ID.String())
+	require.NoError(t, err)
+	require.NoError(t, holder.Commit())
+	require.ErrorIs(t, <-done, store.ErrMFAEnrollmentRequired)
 }

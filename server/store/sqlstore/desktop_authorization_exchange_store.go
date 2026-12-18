@@ -124,6 +124,21 @@ func exchangeDesktopAuthorizationCode(
 		return nil, store.NewErrNotFound("browser_authentication_transaction", "")
 	}
 
+	// A desktop session cannot carry the MFA enrollment restriction, so a
+	// user the access policy requires to use two-step verification must
+	// have proved a second factor in the browser. The rule is read under the
+	// policy row lock and the user's row lock, at the session's own instant,
+	// for the reasons applyRoleHolderMFA gives.
+	if input.MFAEnforceable && transaction.AuthenticationStrength != model.AuthenticationMultiFactor {
+		var required bool
+		if required, err = roleHolderMFARequired(ctx, tx, transaction.UserID, now); err != nil {
+			return nil, err
+		}
+		if required {
+			return nil, store.ErrMFAEnrollmentRequired
+		}
+	}
+
 	candidate, credentials, err := prepareDesktopExchangeSession(input, transaction, registration, recovery.Generation, now)
 	if err != nil {
 		return nil, err
@@ -199,8 +214,9 @@ func lockIssuedDesktopAuthorization(
 }
 
 // requireDesktopExchangeAuthentication rechecks the policy, authentication
-// path, MFA recovery and proof behind the code, locks the active user and
-// then decides the role holder MFA rule.
+// path, MFA recovery and proof behind the code, and last locks the active
+// user, whose row every role binding change locks first. The caller decides
+// the role holder MFA rule at the session's instant, read after this.
 func requireDesktopExchangeAuthentication(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -267,25 +283,6 @@ func requireDesktopExchangeAuthentication(
 			AND disabled_at IS NULL
 		FOR UPDATE`, transaction.UserID.String()); err != nil {
 		return nil, translateError("user", transaction.UserID.String(), err)
-	}
-
-	// A desktop session cannot carry the MFA enrollment restriction, so a
-	// user the access policy requires to use two-step verification must
-	// have proved a second factor in the browser. The rule is read under the
-	// policy row lock and after the user's row, at a time read then, for the
-	// reasons applyRoleHolderMFA gives.
-	if input.MFAEnforceable && transaction.AuthenticationStrength != model.AuthenticationMultiFactor {
-		at, err := databaseWallTime(ctx, tx)
-		if err != nil {
-			return nil, err
-		}
-		required, err := roleHolderMFARequired(ctx, tx, transaction.UserID, at)
-		if err != nil {
-			return nil, err
-		}
-		if required {
-			return nil, store.ErrMFAEnrollmentRequired
-		}
 	}
 
 	return recovery, nil

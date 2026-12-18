@@ -31,7 +31,8 @@ type roleChangeHoldingUser struct {
 }
 
 // holdUserForRoleChange locks the user's row FOR SHARE, as a grant does, and
-// applies change to the binding inside the same open transaction.
+// optionally changes the binding in the same transaction. Scheduled
+// transitions leave the row untouched.
 func holdUserForRoleChange(t *testing.T, ctx context.Context, persistence *SQLStore, userID model.UserID, change string, bindingID model.RoleBindingID) *roleChangeHoldingUser {
 	t.Helper()
 	tx, err := persistence.GetMaster().DB().BeginTx(ctx, nil)
@@ -41,6 +42,9 @@ func holdUserForRoleChange(t *testing.T, ctx context.Context, persistence *SQLSt
 	require.NoError(t, tx.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&holder.pid))
 	_, err = tx.ExecContext(ctx, `SELECT 1 FROM users WHERE id = $1 FOR SHARE`, userID.String())
 	require.NoError(t, err)
+	if change == "" {
+		return holder
+	}
 	result, err := tx.ExecContext(ctx, change, bindingID.String())
 	require.NoError(t, err)
 	affected, err := result.RowsAffected()
@@ -56,7 +60,7 @@ const (
 
 // roleHolderMFAIssuanceFixture is a user with a password and a binding, under a
 // policy that requires two-step verification of role holders.
-func roleHolderMFAIssuanceFixture(t *testing.T, ctx context.Context, startsIn time.Duration) (*SQLStore, *model.Institution, *model.User, *model.PasswordCredential, *model.RoleBinding) {
+func roleHolderMFAIssuanceFixture(t *testing.T, ctx context.Context, startsIn, endsIn time.Duration) (*SQLStore, *model.Institution, *model.User, *model.PasswordCredential, *model.RoleBinding) {
 	t.Helper()
 	persistence, institution, user, password := passwordProofFixture(t, ctx)
 	_, err := persistence.GetMaster().Exec(ctx, `UPDATE access_policies SET role_holder_mfa_required = TRUE WHERE singleton = 1`)
@@ -64,11 +68,51 @@ func roleHolderMFAIssuanceFixture(t *testing.T, ctx context.Context, startsIn ti
 	role, err := storetest.SaveRole(ctx, persistence, &model.Role{Name: "mfa-holder", DisplayName: "Holder",
 		Permissions: []string{string(model.ActionClassView)}})
 	require.NoError(t, err)
+	now := storetest.DatabaseNow(t, persistence)
+	var end model.OptionalTime
+	if endsIn != 0 {
+		end = model.OptionalTimeFrom(now.Add(endsIn))
+	}
 	binding, err := storetest.SaveRoleBinding(ctx, persistence, &model.RoleBinding{UserID: user.ID, RoleID: role.ID,
 		ScopeType: model.RoleScopeInstitution, ScopeID: institution.ID.String(),
-		StartsAt: storetest.DatabaseNow(t, persistence).Add(startsIn)})
+		StartsAt: now.Add(startsIn), EndsAt: end})
 	require.NoError(t, err)
 	return persistence, institution, user, password, binding
+}
+
+// A role can change while the session waits because a writer commits, or
+// simply because the clock crosses an already stored start or end.
+type roleHolderWait struct {
+	name                string
+	startsIn, endsIn    time.Duration
+	change              string
+	client              model.SessionClientType
+	restricted, refused bool
+}
+
+func roleHolderWaits() []roleHolderWait {
+	return []roleHolderWait{
+		{name: "role starts during the wait, web", startsIn: time.Hour, change: roleStartsNow, client: model.SessionClientWeb, restricted: true},
+		{name: "role starts during the wait, CLI", startsIn: time.Hour, change: roleStartsNow, client: model.SessionClientCLI, refused: true},
+		{name: "role ends during the wait, web", startsIn: -time.Hour, change: roleEndsNow, client: model.SessionClientWeb},
+		{name: "scheduled start, web", startsIn: time.Minute, client: model.SessionClientWeb, restricted: true},
+		{name: "scheduled start, CLI", startsIn: time.Minute, client: model.SessionClientCLI, refused: true},
+		{name: "scheduled end, web", startsIn: -time.Hour, endsIn: time.Minute, client: model.SessionClientWeb},
+	}
+}
+
+func (w roleHolderWait) release(t *testing.T, ctx context.Context, persistence *SQLStore, holder *roleChangeHoldingUser, binding *model.RoleBinding) {
+	t.Helper()
+	waitForBlockedQuery(t, ctx, persistence, holder.pid, "users")
+	if w.change == "" {
+		boundary := binding.StartsAt
+		if binding.EndsAt.Valid {
+			boundary = binding.EndsAt.Time
+		}
+		require.True(t, storetest.DatabaseNow(t, persistence).Before(boundary), "the wait must begin before the boundary")
+		storetest.AdvanceClockPast(t, persistence, boundary)
+	}
+	require.NoError(t, holder.tx.Commit())
 }
 
 // TestSessionIssuanceDecidesRoleHolderMFAAfterTheUserLock issues a
@@ -78,22 +122,11 @@ func roleHolderMFAIssuanceFixture(t *testing.T, ctx context.Context, startsIn ti
 // session, and one that ended does not.
 func TestSessionIssuanceDecidesRoleHolderMFAAfterTheUserLock(t *testing.T) {
 	t.Parallel()
-	for _, test := range []struct {
-		name       string
-		startsIn   time.Duration
-		change     string
-		client     model.SessionClientType
-		restricted bool
-		refused    bool
-	}{
-		{name: "role starts during the wait, web", startsIn: time.Hour, change: roleStartsNow, client: model.SessionClientWeb, restricted: true},
-		{name: "role starts during the wait, CLI", startsIn: time.Hour, change: roleStartsNow, client: model.SessionClientCLI, refused: true},
-		{name: "role ends during the wait, web", startsIn: -time.Hour, change: roleEndsNow, client: model.SessionClientWeb},
-	} {
+	for _, test := range roleHolderWaits() {
 		t.Run(test.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
-			persistence, _, user, _, binding := roleHolderMFAIssuanceFixture(t, ctx, test.startsIn)
+			persistence, _, user, _, binding := roleHolderMFAIssuanceFixture(t, ctx, test.startsIn, test.endsIn)
 			holder := holdUserForRoleChange(t, ctx, persistence, user.ID, test.change, binding.ID)
 
 			session, credentials := authenticationPolicyTestSession(user.ID, "password", "", "")
@@ -110,8 +143,7 @@ func TestSessionIssuanceDecidesRoleHolderMFAAfterTheUserLock(t *testing.T) {
 				done <- outcome{saved, err}
 			}()
 
-			waitForBlockedQuery(t, ctx, persistence, holder.pid, "users")
-			require.NoError(t, holder.tx.Commit())
+			test.release(t, ctx, persistence, holder, binding)
 			result := <-done
 			if test.refused {
 				require.ErrorIs(t, result.err, store.ErrMFAEnrollmentRequired)
@@ -131,7 +163,7 @@ func TestDesktopExchangeDecidesRoleHolderMFAAfterTheUserLock(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	persistence, institution, user, password, binding := roleHolderMFAIssuanceFixture(t, ctx, time.Hour)
+	persistence, institution, user, password, binding := roleHolderMFAIssuanceFixture(t, ctx, time.Hour, 0)
 	transaction, handle, browserProof, state, verifier := desktopAuthorizationTransactionForSQLTest(institution.ID)
 	_, err := persistence.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 	require.NoError(t, err)
@@ -175,22 +207,11 @@ func TestDesktopExchangeDecidesRoleHolderMFAAfterTheUserLock(t *testing.T) {
 // CLI one, and a role that ended leaves the session as it was.
 func TestRefreshDecidesRoleHolderMFAAfterTheUserLock(t *testing.T) {
 	t.Parallel()
-	for _, test := range []struct {
-		name       string
-		startsIn   time.Duration
-		change     string
-		client     model.SessionClientType
-		restricted bool
-		refused    bool
-	}{
-		{name: "role starts during the wait, web", startsIn: time.Hour, change: roleStartsNow, client: model.SessionClientWeb, restricted: true},
-		{name: "role starts during the wait, CLI", startsIn: time.Hour, change: roleStartsNow, client: model.SessionClientCLI, refused: true},
-		{name: "role ends during the wait, web", startsIn: -time.Hour, change: roleEndsNow, client: model.SessionClientWeb},
-	} {
+	for _, test := range roleHolderWaits() {
 		t.Run(test.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
-			persistence, _, user, _, binding := roleHolderMFAIssuanceFixture(t, ctx, test.startsIn)
+			persistence, _, user, _, binding := roleHolderMFAIssuanceFixture(t, ctx, test.startsIn, test.endsIn)
 			// Issued while MFA is not enforced, so the session starts
 			// unrestricted whatever the role's state.
 			session, credentials := authenticationPolicyTestSession(user.ID, "password", "", "")
@@ -221,8 +242,7 @@ func TestRefreshDecidesRoleHolderMFAAfterTheUserLock(t *testing.T) {
 				done <- outcome{rotation, rotateErr}
 			}()
 
-			waitForBlockedQuery(t, ctx, persistence, holder.pid, "users")
-			require.NoError(t, holder.tx.Commit())
+			test.release(t, ctx, persistence, holder, binding)
 			result := <-done
 			if test.refused {
 				require.ErrorIs(t, result.err, store.ErrMFAEnrollmentRequired)
@@ -245,7 +265,7 @@ func TestDesktopExchangeDecidesRoleHolderMFAAtTheSessionInstant(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	persistence, institution, user, password, binding := roleHolderMFAIssuanceFixture(t, ctx, time.Hour)
+	persistence, institution, user, password, binding := roleHolderMFAIssuanceFixture(t, ctx, 20*time.Second, 0)
 	transaction, handle, browserProof, state, verifier := desktopAuthorizationTransactionForSQLTest(institution.ID)
 	_, err := persistence.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 	require.NoError(t, err)
@@ -296,10 +316,8 @@ func TestDesktopExchangeDecidesRoleHolderMFAAtTheSessionInstant(t *testing.T) {
 	}()
 
 	waitForBlockedQuery(t, ctx, persistence, holderPID, "desktop_registrations")
-	// The scheduled start falls due while the exchange waits. Its key is
-	// unchanged, so this needs no lock on the user's row.
-	_, err = holder.ExecContext(ctx, roleStartsNow, binding.ID.String())
-	require.NoError(t, err)
+	require.True(t, storetest.DatabaseNow(t, persistence).Before(binding.StartsAt), "registration must block before the role starts")
+	storetest.AdvanceClockPast(t, persistence, binding.StartsAt)
 	require.NoError(t, holder.Commit())
 	require.ErrorIs(t, <-done, store.ErrMFAEnrollmentRequired)
 }

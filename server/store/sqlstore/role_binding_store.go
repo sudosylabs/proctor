@@ -165,6 +165,14 @@ func (s SQLRoleBindingStore) Save(
 				return nil, err
 			}
 			candidate.StartsAt = startsAt
+			// An explicit end judged against the provisional start may now
+			// fall at or before the real one.
+			if candidate.CanceledBeforeStart() {
+				return nil, store.NewErrInvalidInput("role_binding", "end_at", nil)
+			}
+			if err = candidate.Validate(); err != nil {
+				return nil, store.NewErrInvalidInput("role_binding", "value", nil).Wrap(err)
+			}
 		}
 
 		existing, err := findExactRoleBinding(ctx, tx, &candidate)

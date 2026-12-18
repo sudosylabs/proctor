@@ -708,6 +708,30 @@ func testImmediateGrantStartsAtDatabaseTime(t *testing.T, ss store.Store) {
 		return saved
 	}
 
+	t.Run("end before the database's start", func(t *testing.T) {
+		// The node is 2s behind and asks for a grant that ends 1s after its
+		// own clock: valid against the provisional start, already over by
+		// the database's.
+		user := saveUser(t, ctx, ss)
+		requestedAt := DatabaseNow(t, ss).Add(-2 * time.Second)
+		auditID, _, auditErr := beginFixtureAudit(ctx, ss)
+		require.NoError(t, auditErr)
+		_, saveErr := ss.RoleBinding().Save(ctx, &store.RoleBindingCreation{
+			Binding: &model.RoleBinding{UserID: user.ID, RoleID: role.ID, ScopeType: model.RoleScopeInstitution,
+				ScopeID: inst.ID.String(), GrantedByUserID: user.ID, GrantedVia: model.RoleBindingGrantedManually,
+				EndsAt: model.OptionalTimeFrom(requestedAt.Add(time.Second))},
+			Immediate:             true,
+			ExpectedRoleUpdatedAt: role.UpdatedAt, ExpectedRolePermissions: role.Permissions,
+			AuditEventID: auditID, AuditAt: requestedAt,
+		})
+		var invalid *store.ErrInvalidInput
+		require.ErrorAs(t, saveErr, &invalid, "an interval over before it starts is invalid input: %v", saveErr)
+		require.False(t, store.IsConstraintViolation(saveErr), "the store refuses it, not the database's check")
+		current, listErr := ss.RoleBinding().ListCurrentGrants(ctx, user.ID, query)
+		require.NoError(t, listErr)
+		require.Empty(t, current)
+	})
+
 	for name, skew := range map[string]time.Duration{"node ahead": 2 * time.Second, "node behind": -2 * time.Second} {
 		t.Run(name, func(t *testing.T) {
 			user := saveUser(t, ctx, ss)

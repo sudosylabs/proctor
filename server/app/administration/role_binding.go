@@ -298,6 +298,7 @@ func (s *Service) CreateRoleBinding(
 		func(ctx context.Context, reference access.MutationReference) (*model.RoleBinding, error) {
 			input := &store.RoleBindingCreation{
 				Binding:                 candidate,
+				Immediate:               command.StartAt == 0,
 				ExpectedRoleUpdatedAt:   role.UpdatedAt,
 				ExpectedRolePermissions: append([]string(nil), role.Permissions...),
 				Authority:               authority,

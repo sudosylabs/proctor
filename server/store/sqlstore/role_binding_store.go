@@ -102,17 +102,18 @@ func (s SQLRoleBindingStore) Save(
 		input.ExpectedRoleUpdatedAt.IsZero() ||
 		!validCommandAuthorization(input.Authority) ||
 		!input.AuditEventID.IsValid() ||
-		input.AuditAt.IsZero() {
+		input.AuditAt.IsZero() ||
+		input.Immediate != input.Binding.StartsAt.IsZero() {
 		return nil, store.NewErrInvalidInput("role_binding", "creation", nil)
 	}
 
 	candidate := *input.Binding
 	at := model.TimeUTC(input.AuditAt)
-	if at.IsZero() {
-		at = model.NowUTC()
-	}
 
-	// Explicit StartsAt from the application is preserved; zero uses audit time.
+	// The request's instant is the record's creation time, which the audit
+	// and notice share. An explicit start is kept; an immediate grant starts
+	// at the audit time only provisionally, until the transaction reads the
+	// database's time below.
 	candidate.PrepareCreate(model.NewRoleBindingID(), at)
 	if err := candidate.Validate(); err != nil {
 		return nil, store.NewErrInvalidInput("role_binding", "value", nil).Wrap(err)
@@ -154,6 +155,16 @@ func (s SQLRoleBindingStore) Save(
 		}
 		if err := lockRoleBindingGrantTuple(ctx, tx, &candidate); err != nil {
 			return nil, err
+		}
+		if input.Immediate {
+			// After the locks that can wait, as End does for an immediate end:
+			// every authorization check reads this clock, so the committed
+			// grant applies at once and never starts before it was decided.
+			startsAt, err := databaseWallTime(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
+			candidate.StartsAt = startsAt
 		}
 
 		existing, err := findExactRoleBinding(ctx, tx, &candidate)

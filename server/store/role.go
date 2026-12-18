@@ -68,7 +68,15 @@ type RoleStore interface {
 // RoleBindingCreation creates a binding and completes its recorded audit
 // attempt.
 type RoleBindingCreation struct {
-	Binding                 *model.RoleBinding
+	// Binding states the grant. Its StartsAt is either an explicit start,
+	// future or past, kept as given, or zero with Immediate set.
+	Binding *model.RoleBinding
+	// Immediate starts the grant when the store decides it: the database's
+	// time after the locks that can wait, the clock every authorization check
+	// reads. A committed immediate grant therefore applies at once, and never
+	// starts before it was decided. AuditAt stays the record's creation time,
+	// which its audit and notice share.
+	Immediate               bool
 	ExpectedRoleUpdatedAt   time.Time
 	ExpectedRolePermissions []string
 	// Recipient is the User the Notice was written for; the write refuses it

@@ -102,17 +102,24 @@ func (s SQLAcademicUnitMemberStore) Create(
 		}
 	}
 
-	encoded, appErr := model.EncodeAuditData(candidate.Auditable())
-	if appErr != nil {
-		return nil, appErr
-	}
-
 	execute := func(ctx context.Context, tx *sqlxTxWrapper) (*academicUnitMemberMutationResult, error) {
 		if err := lockAcademicUnitMemberLifecycle(ctx, tx); err != nil {
 			return nil, err
 		}
 		if err := lockAcademicUnitMember(ctx, tx, candidate.AcademicUnitID.String(), candidate.UserID.String()); err != nil {
 			return nil, err
+		}
+		if input.Immediate {
+			// After the locks that can wait, by the clock a class-scope grant
+			// reads when it looks for this membership at its own start.
+			startsAt, err := databaseWallTime(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
+			candidate.StartsAt = startsAt
+			if err = candidate.Validate(); err != nil {
+				return nil, store.NewErrInvalidInput("academic_unit_member", "value", nil).Wrap(err)
+			}
 		}
 
 		existing, err := findExactAcademicUnitMember(ctx, tx, &candidate)
@@ -159,6 +166,10 @@ func (s SQLAcademicUnitMemberStore) Create(
 			}
 		}
 
+		encoded, appErr := model.EncodeAuditData(candidate.Auditable())
+		if appErr != nil {
+			return nil, appErr
+		}
 		if _, err := completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", encoded, input.AuditAt); err != nil {
 			return nil, fmt.Errorf("complete academic unit member creation audit: %w", err)
 		}
@@ -282,7 +293,8 @@ func (s SQLAcademicUnitMemberStore) ListActiveByUser(
 		OrderBy("academic_unit_members.academic_unit_id", "academic_unit_members.id"))
 }
 
-// End ends the academic unit membership at input.EndAt, fenced on
+// End ends the academic unit membership at input.EndAt, or at database time
+// with input.Immediate, fenced on
 // ExpectedRevision, and may enqueue an assignment-ended notice mail in the same
 // transaction. Ending an already-ended membership is a conflict without
 // input.Command, and an audited no-op (input.NoOp set) under a command
@@ -352,7 +364,16 @@ func (s SQLAcademicUnitMemberStore) End(ctx context.Context, input *store.Academ
 			}
 		}
 
-		ended, err := s.endAcademicUnitMember(ctx, tx, input.ID, input.ExpectedRevision, input.EndAt)
+		endAt := input.EndAt
+		if input.Immediate {
+			// Under the lifecycle lock, by the clock authorization reads: the
+			// membership and the Invitation-origin grants it ends stop applying
+			// when this commits, not when a fast node's clock says so.
+			if endAt, err = databaseWallTime(ctx, tx); err != nil {
+				return nil, err
+			}
+		}
+		ended, err := s.endAcademicUnitMember(ctx, tx, input.ID, input.ExpectedRevision, endAt)
 		if err != nil {
 			return nil, err
 		}

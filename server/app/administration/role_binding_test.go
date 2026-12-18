@@ -158,6 +158,41 @@ func TestRoleBindingCreateCommitsBeforeInvalidation(t *testing.T) {
 	require.Equal(t, model.UserID(userID), onlyAttempt(t, fixture).SubjectUserID, "the grant names the bound User as its subject")
 }
 
+// TestRoleBindingCreateLeavesAnImmediateStartToTheStore checks that a grant
+// with no start reaches the store as immediate, without a start chosen by this
+// node's clock, and that an explicit start is kept as a schedule.
+func TestRoleBindingCreateLeavesAnImmediateStartToTheStore(t *testing.T) {
+	t.Parallel()
+	for name, startAt := range map[string]int64{"immediate": 0, "scheduled": 100} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			events := []string{}
+			created := &model.RoleBinding{ID: model.NewRoleBindingID(), UserID: model.NewUserID(), RoleID: model.NewRoleID(),
+				ScopeType: model.RoleScopeInstitution, ScopeID: model.NewID()}
+			role := &model.Role{ID: created.RoleID, Name: "teacher", Permissions: []string{string(model.ActionClassView)}}
+			caller, inv := newCaller()
+			fixture := grantedAccess(t, &events, institutionGrant(caller.UserID, model.ActionRoleBindingManage, model.ActionClassView))
+			mail, _ := newMail(t)
+			publisher := publisherIn(&events)
+			persistence := &roleBindingStoreFake{events: &events, createResult: created}
+			service := &Service{roleBindings: persistence, roles: &roleBindingRoleStoreFake{events: &events, role: role}, users: relationshipUserStoreTestFake{}, institutions: anyInstitution(), authorizer: fixture.Authorizer, capabilities: noCapabilities(), auditor: fixture.Auditor.MutationAudit(), mail: mail, security: publisher, publisher: publisher, now: func() time.Time { return time.UnixMilli(500) }}
+			_, err := service.CreateRoleBinding(context.Background(), inv, CreateRoleBindingCommand{
+				UserID: created.UserID, RoleID: created.RoleID, ScopeType: model.RoleScopeInstitution,
+				ScopeID: created.ScopeID, StartAt: startAt,
+			})
+			require.NoError(t, err)
+			input := persistence.createInput
+			require.NotNil(t, input)
+			require.Equal(t, startAt == 0, input.Immediate)
+			if startAt == 0 {
+				require.True(t, input.Binding.StartsAt.IsZero(), "an immediate grant's start is the store's to decide")
+			} else {
+				require.True(t, input.Binding.StartsAt.Equal(model.TimeFromMillis(startAt)))
+			}
+		})
+	}
+}
+
 func TestRoleBindingCreateRejectsSystemAdminOutsideInstitution(t *testing.T) {
 	t.Parallel()
 	events := []string{}

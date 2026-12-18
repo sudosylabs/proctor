@@ -23,6 +23,7 @@ func TestAcademicUnitMemberStore(t *testing.T, ss store.Store) {
 	t.Run("PagesCanLeaveOutDisabledAccounts", func(t *testing.T) { testAcademicUnitMemberPageExcludesDisabledUsers(t, ss) })
 	t.Run("ActiveIntervalPrecision", func(t *testing.T) { testAcademicUnitMemberActiveIntervalPrecision(t, ss) })
 	t.Run("EndBeforeModification", func(t *testing.T) { testAcademicUnitMemberEndBeforeModification(t, ss) })
+	t.Run("ImmediateEndUsesDatabaseTime", func(t *testing.T) { testAcademicUnitMemberImmediateEnd(t, ss) })
 	ctx := context.Background()
 	institution := saveInstitution(t, ctx, ss)
 	unit := saveAcademicUnit(t, ctx, ss, institution.ID.String(), "", "member-unit")
@@ -147,4 +148,32 @@ func testAcademicUnitMemberEndBeforeModification(t *testing.T, ss store.Store) {
 	stored, err := ss.AcademicUnitMember().Get(ctx, saved.ID)
 	require.NoError(t, err)
 	require.Equal(t, *ended, *stored, "Get() = %#v, want %#v", stored, ended)
+}
+
+// testAcademicUnitMemberImmediateEnd removes members on a node whose clock is
+// ahead of or behind the database. The membership ends when the store decides
+// it, by the database's clock: no longer current once the change commits, and
+// never before it was decided.
+func testAcademicUnitMemberImmediateEnd(t *testing.T, ss store.Store) {
+	ctx := context.Background()
+	institution := saveInstitution(t, ctx, ss)
+	unit := saveAcademicUnit(t, ctx, ss, institution.ID.String(), "", "immediate-end-unit")
+	for name, skew := range map[string]time.Duration{"node ahead": 2 * time.Second, "node behind": -2 * time.Second} {
+		user := saveUser(t, ctx, ss)
+		member, err := seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{AcademicUnitID: unit.ID, UserID: user.ID,
+			StartsAt: DatabaseNow(t, ss).Add(-time.Hour)})
+		require.NoError(t, err, name)
+		requestedAt := DatabaseNow(t, ss).Add(skew)
+		before := DatabaseNow(t, ss)
+		ended, err := ss.AcademicUnitMember().End(ctx, &store.AcademicUnitMemberEnd{ID: member.ID, ExpectedRevision: member.Revision,
+			Immediate: true, EndAt: requestedAt,
+			AuditEventID: saveAcademicUnitAuditAttempt(t, ctx, ss, unit.ID.String()).ID, AuditAt: requestedAt})
+		require.NoError(t, err, name)
+		after := DatabaseNow(t, ss)
+		require.False(t, ended.EndsAt.Time.Before(before), "%s: the membership ended before it was decided", name)
+		require.False(t, ended.EndsAt.Time.After(after), "%s: the membership ends by the database's clock", name)
+		current, err := ss.AcademicUnitMember().ListActiveByUser(ctx, user.ID, after)
+		require.NoError(t, err, name)
+		require.Empty(t, current, "%s: a removed member is no longer current", name)
+	}
 }

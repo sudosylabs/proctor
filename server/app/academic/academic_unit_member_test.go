@@ -72,6 +72,7 @@ func TestAcademicUnitMemberCreateUsesAuthorizationWithoutGrantingPermission(t *t
 	require.Equal(t, userID, created.UserID.String())
 	require.False(t, created.EndsAt.Valid)
 	require.False(t, persistence.createInput.Member.EndsAt.Valid)
+	require.False(t, persistence.createInput.Immediate, "an explicit start is a schedule, kept as given")
 	require.Equal(t, 1, clockCalls, "clock calls/creation/audit time")
 	require.True(t, model.TimeUTC(created.CreatedAt).Equal(persistence.createInput.AuditAt), "clock calls/creation/audit time")
 	// Contract: the new member's cached authorization is dropped, once, the
@@ -92,6 +93,25 @@ func TestAcademicUnitMemberCreateUsesAuthorizationWithoutGrantingPermission(t *t
 	require.Equal(t, []string{"grants", "decision:academic_unit.members.manage:success", "render-mail", "audit-begin:academic_unit.members.manage", "store-create"}, events)
 }
 
+// TestAcademicUnitMemberCreateWithoutStartIsImmediate checks that a member
+// added with no start reaches the store as immediate, for the store to start
+// by the database's clock.
+func TestAcademicUnitMemberCreateWithoutStartIsImmediate(t *testing.T) {
+	t.Parallel()
+	events := []string{}
+	principal, caller := newCaller()
+	unitID, userID := model.NewID(), model.NewID()
+	access := academicUnitAccess(t, &events, nil, unitGrant(principal.UserID, model.AcademicUnitID(unitID), model.ActionAcademicUnitMembersManage))
+	persistence := &academicUnitMemberStoreFake{events: &events}
+	publisher := &realtimetest.Publisher{}
+	composer, _ := newMail(t, &events)
+	unit := &model.AcademicUnit{ID: model.AcademicUnitID(unitID), ParentID: model.NewAcademicUnitID()}
+	service := mustNew(Dependencies{Store: &catalogFake{academicUnitMember: persistence, user: relationshipUserStoreTestFake{}, academicUnit: &academicUnitReadStore{unit: unit}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Authorization: publisher, Publisher: publisher})
+	_, err := service.CreateAcademicUnitMember(context.Background(), caller, CreateAcademicUnitMemberCommand{AcademicUnitID: model.AcademicUnitID(unitID), UserID: model.UserID(userID)})
+	require.NoError(t, err)
+	require.True(t, persistence.createInput.Immediate)
+}
+
 func TestAcademicUnitMemberEndCarriesRevision(t *testing.T) {
 	t.Parallel()
 	events := []string{}
@@ -110,6 +130,7 @@ func TestAcademicUnitMemberEndCarriesRevision(t *testing.T) {
 	ended, err := service.EndAcademicUnitMember(context.Background(), caller, EndAcademicUnitMemberCommand{ID: current.ID})
 	require.NoError(t, err)
 	require.Equal(t, current.Revision, persistence.endInput.ExpectedRevision, "end input/result = %#v / %#v", persistence.endInput, ended)
+	require.True(t, persistence.endInput.Immediate, "removing a member ends it by the database's clock")
 	require.Equal(t, current.Revision+1, ended.Revision, "end input/result = %#v / %#v", persistence.endInput, ended)
 	// Contract: the former member's cached authorization is dropped, once, the
 	// unit's viewers learn its member count moved, and the member's viewers

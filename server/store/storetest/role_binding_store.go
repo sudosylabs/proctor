@@ -27,6 +27,7 @@ import (
 
 func TestRoleBindingStore(t *testing.T, ss store.Store) {
 	t.Run("CurrentGrantsUseDatabaseTime", func(t *testing.T) { testCurrentGrantsAtDatabaseTime(t, ss) })
+	t.Run("ImmediateGrantStartsAtDatabaseTime", func(t *testing.T) { testImmediateGrantStartsAtDatabaseTime(t, ss) })
 	t.Run("CurrentGrantsPageByAction", func(t *testing.T) { testCurrentGrantsPageByAction(t, ss) })
 	t.Run("CancelBeforeStart", func(t *testing.T) { testRoleBindingCancelBeforeStart(t, ss) })
 	t.Run("ExpiryDeadlines", func(t *testing.T) { testRoleBindingExpiryDeadlines(t, ss) })
@@ -355,6 +356,33 @@ func testRoleBindingClassScopeNeedsUnitMember(t *testing.T, ss store.Store) {
 	teacher := saveUser(t, ctx, ss)
 	member(teacher, unit.ID, start)
 	require.NoError(t, grant(teacher, start), "a current member of the class's unit")
+
+	// Adding someone to the unit and then giving them a class role, both at
+	// once, on a node whose clock is ahead of or behind the database: the
+	// membership and the grant both start by the database's clock, so the
+	// grant finds the membership it needs.
+	for name, skew := range map[string]time.Duration{"node ahead": 2 * time.Second, "node behind": -2 * time.Second} {
+		joined := saveUser(t, ctx, ss)
+		requestedAt := DatabaseNow(t, ss).Add(skew)
+		candidate := &model.AcademicUnitMember{AcademicUnitID: unit.ID, UserID: joined.ID}
+		candidate.PrepareCreate(model.NewAcademicUnitMemberID(), requestedAt)
+		before := DatabaseNow(t, ss)
+		membership, createErr := ss.AcademicUnitMember().Create(ctx, &store.AcademicUnitMemberCreation{Member: candidate,
+			Immediate: true, AuditEventID: saveAcademicUnitAuditAttempt(t, ctx, ss, unit.ID.String()).ID, AuditAt: requestedAt})
+		require.NoError(t, createErr, name)
+		require.False(t, membership.StartsAt.Before(before), "%s: the membership started before it was decided", name)
+		require.False(t, membership.StartsAt.After(DatabaseNow(t, ss)), "%s: the membership starts by the database's clock", name)
+		require.True(t, membership.CreatedAt.Equal(model.TimeUTC(requestedAt)), "%s: the record keeps the request's instant", name)
+		auditID, _, auditErr := beginFixtureAudit(ctx, ss)
+		require.NoError(t, auditErr)
+		_, saveErr := ss.RoleBinding().Save(ctx, &store.RoleBindingCreation{
+			Binding: &model.RoleBinding{UserID: joined.ID, RoleID: role.ID, ScopeType: model.RoleScopeClass, ScopeID: class.ID.String(),
+				GrantedByUserID: joined.ID, GrantedVia: model.RoleBindingGrantedManually},
+			Immediate: true, ExpectedRoleUpdatedAt: role.UpdatedAt, ExpectedRolePermissions: role.Permissions,
+			AuditEventID: auditID, AuditAt: requestedAt,
+		})
+		require.NoError(t, saveErr, "%s: an immediate class grant to the new member", name)
+	}
 }
 
 func testRoleBindingTeachersByClasses(t *testing.T, ss store.Store) {
@@ -649,6 +677,74 @@ func testCurrentGrantsAtDatabaseTime(t *testing.T, ss store.Store) {
 	after, err := ss.RoleBinding().ListCurrentGrants(ctx, user.ID, query)
 	require.NoError(t, err)
 	require.Empty(t, after)
+}
+
+// testImmediateGrantStartsAtDatabaseTime saves grants requested by a node
+// whose clock is ahead of or behind the database. A grant with no start takes
+// effect when the store decides it, by the database's clock, so it is usable
+// as soon as it commits and never starts before it was decided. The request's
+// own instant stays the record's creation time, which its audit and notice
+// share. An explicit start, future or past, is kept as given.
+func testImmediateGrantStartsAtDatabaseTime(t *testing.T, ss store.Store) {
+	t.Helper()
+	ctx := t.Context()
+	inst := saveInstitution(t, ctx, ss)
+	role, err := SaveRole(ctx, ss, &model.Role{Name: "immediate-reader", DisplayName: "Reader",
+		Permissions: []string{string(model.ActionClassView)}})
+	require.NoError(t, err)
+	query := store.RoleGrantQuery{Actions: []string{string(model.ActionClassView)}}
+	grant := func(user *model.User, startsAt time.Time, requestedAt time.Time) *model.RoleBinding {
+		t.Helper()
+		auditID, _, auditErr := beginFixtureAudit(ctx, ss)
+		require.NoError(t, auditErr)
+		saved, saveErr := ss.RoleBinding().Save(ctx, &store.RoleBindingCreation{
+			Binding: &model.RoleBinding{UserID: user.ID, RoleID: role.ID, ScopeType: model.RoleScopeInstitution,
+				ScopeID: inst.ID.String(), StartsAt: startsAt, GrantedByUserID: user.ID, GrantedVia: model.RoleBindingGrantedManually},
+			Immediate:             startsAt.IsZero(),
+			ExpectedRoleUpdatedAt: role.UpdatedAt, ExpectedRolePermissions: role.Permissions,
+			AuditEventID: auditID, AuditAt: requestedAt,
+		})
+		require.NoError(t, saveErr)
+		return saved
+	}
+
+	for name, skew := range map[string]time.Duration{"node ahead": 2 * time.Second, "node behind": -2 * time.Second} {
+		t.Run(name, func(t *testing.T) {
+			user := saveUser(t, ctx, ss)
+			before := DatabaseNow(t, ss)
+			requestedAt := before.Add(skew)
+			saved := grant(user, time.Time{}, requestedAt)
+			after := DatabaseNow(t, ss)
+			require.False(t, saved.StartsAt.Before(before), "an immediate grant must not start before it was decided: %v < %v", saved.StartsAt, before)
+			require.False(t, saved.StartsAt.After(after), "an immediate grant must start by the database's clock: %v > %v", saved.StartsAt, after)
+			require.True(t, saved.CreatedAt.Equal(model.TimeUTC(requestedAt)), "the record keeps the request's instant")
+			current, listErr := ss.RoleBinding().ListCurrentGrants(ctx, user.ID, query)
+			require.NoError(t, listErr)
+			require.Len(t, current, 1, "a committed immediate grant must apply at once")
+			stored, getErr := ss.RoleBinding().Get(ctx, saved.ID)
+			require.NoError(t, getErr)
+			require.True(t, stored.StartsAt.Equal(saved.StartsAt), "the stored start is the one returned")
+		})
+	}
+
+	t.Run("explicit starts are kept", func(t *testing.T) {
+		now := DatabaseNow(t, ss)
+		future := saveUser(t, ctx, ss)
+		futureStart := now.Add(time.Hour).Truncate(time.Microsecond)
+		saved := grant(future, futureStart, now.Add(2*time.Second))
+		require.True(t, saved.StartsAt.Equal(futureStart))
+		current, listErr := ss.RoleBinding().ListCurrentGrants(ctx, future.ID, query)
+		require.NoError(t, listErr)
+		require.Empty(t, current, "a scheduled grant must not apply early")
+
+		past := saveUser(t, ctx, ss)
+		pastStart := now.Add(-time.Hour).Truncate(time.Microsecond)
+		saved = grant(past, pastStart, now.Add(2*time.Second))
+		require.True(t, saved.StartsAt.Equal(pastStart))
+		current, listErr = ss.RoleBinding().ListCurrentGrants(ctx, past.ID, query)
+		require.NoError(t, listErr)
+		require.Len(t, current, 1)
+	})
 }
 
 func testCurrentGrantsPageByAction(t *testing.T, ss store.Store) {

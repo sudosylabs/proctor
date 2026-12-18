@@ -352,7 +352,8 @@ func SaveRoleBinding(ctx context.Context, ss store.Store, binding *model.RoleBin
 		return nil, err
 	}
 	return ss.RoleBinding().Save(ctx, &store.RoleBindingCreation{
-		Binding: binding, ExpectedRoleUpdatedAt: role.UpdatedAt, ExpectedRolePermissions: role.Permissions,
+		Binding: binding, Immediate: binding.StartsAt.IsZero(),
+		ExpectedRoleUpdatedAt: role.UpdatedAt, ExpectedRolePermissions: role.Permissions,
 		AuditEventID: auditID, AuditAt: at,
 	})
 }

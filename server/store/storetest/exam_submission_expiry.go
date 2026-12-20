@@ -91,6 +91,28 @@ func testSubmissionParticipationExpiry(t *testing.T, ctx context.Context, ss sto
 	}
 }
 
+// testManagerEndOnArchivedExam covers an exam archived while an attempt is
+// still open: its manager can end the attempt, which keeps the candidate's work.
+func testManagerEndOnArchivedExam(t *testing.T, ctx context.Context, ss store.Store, submissions store.ExamSubmissionStore) {
+	t.Helper()
+	t.Run("a manager ends an attempt on an archived exam", func(t *testing.T) {
+		fixture := newExamAttemptFixture(t, ctx, ss)
+		connected, _ := connectFocusLossFixture(t, ctx, ss, fixture, "archived-end-connect")
+		exam, err := ss.ExamAuthoring().Resolve(ctx, fixture.examID)
+		require.NoError(t, err)
+		archived, err := ss.ExamAuthoring().Archive(ctx,
+			newExamArchive(t, ctx, ss, fixture.examID, fixture.manager.ID, exam.Revision),
+			examCommand(fixture.manager.ID, "exam.archive", "archived-end", "archived-end"))
+		require.NoError(t, err)
+		require.True(t, archived.Value.IsArchived())
+
+		require.NoError(t, managerSealAfterLoss(t, ctx, ss, submissions, fixture, connected.Attempt.ID, connected.Attempt.Revision))
+		ended, err := ss.ExamAttemptView().Get(ctx, fixture.examID, connected.Attempt.ID)
+		require.NoError(t, err)
+		require.Equal(t, model.ExamAttemptSubmitted, ended.Attempt.State)
+	})
+}
+
 func managerSealAfterLoss(t *testing.T, ctx context.Context, ss store.Store, submissions store.ExamSubmissionStore,
 	fixture examAttemptFixture, attemptID model.ExamAttemptID, revision int64,
 ) error {

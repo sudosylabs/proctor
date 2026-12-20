@@ -4199,7 +4199,7 @@ export interface paths {
         put?: never;
         /**
          * End and seal one unfinished Exam Attempt
-         * @description Ends one active, ready or suspended Attempt on behalf of the candidate. The candidate's last acknowledged Workspace state is sealed as a Submission in the same step. Your reason is kept for audit and is never shown to the candidate. Once the Sitting deadline is reached, scheduled closure seals the Attempt instead.
+         * @description Ends one active, ready or suspended Attempt on behalf of the candidate. The candidate's last acknowledged Workspace state is sealed as a Submission in the same step. Your reason is kept for audit and is never shown to the candidate. Archiving the Exam doesn't prevent this. Once the Sitting deadline is reached, scheduled closure seals the Attempt instead.
          */
         post: operations["endExamAttemptByManager"];
         delete?: never;

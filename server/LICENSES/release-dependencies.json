@@ -684,7 +684,7 @@
       "sha256": "079031192fea535a245aa64a637d8433c406b82a14f91c3606b1d63e41c00152"
     }
   ],
-  "npm:lucide-react@1.90.0": [
+  "npm:lucide-react@1.94.0": [
     {
       "file": "release/lucide-react-LICENSE-b495047b.txt",
       "sha256": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57"
@@ -714,7 +714,7 @@
       "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
     }
   ],
-  "npm:rolldown@1.4.0": [
+  "npm:rolldown@1.5.1": [
     {
       "file": "release/rolldown-1.2.19-LICENSE-23ecfff3.txt",
       "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
@@ -726,10 +726,10 @@
       "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
     }
   ],
-  "npm:vite@8.4.2": [
+  "npm:vite@8.4.4": [
     {
-      "file": "release/vite-LICENSE-08e33b87.txt",
-      "sha256": "08e33b877348f46a921426e3defcc97d010e720a20e21ebf008ce5d655d1e7aa"
+      "file": "release/vite-LICENSE-6f406a29.txt",
+      "sha256": "6f406a29f2fb7082b2a912cd0a4da7f90f4e1fa8f2ab02db252b1c651b600435"
     }
   ],
   "toolchain:go1.26.12": [

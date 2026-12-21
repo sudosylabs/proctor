@@ -324,7 +324,7 @@ func (s *terminalSender) inputOffset(ctx context.Context, offset uint64) error {
 // cursorCell is a 0-based cursor position as a frame's 16-bit field,
 // clamped to it.
 func cursorCell(position int) uint16 {
-	return uint16(max(0, min(position, math.MaxUint16))) //nolint:gosec // G115: clamped to 0..MaxUint16 just before.
+	return uint16(max(0, min(position, math.MaxUint16)))
 }
 
 func (s *terminalSender) screen(ctx context.Context, screen environment.Screen) error {

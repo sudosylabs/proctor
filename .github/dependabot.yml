@@ -73,12 +73,24 @@ updates:
       interval: weekly
       day: monday
 
+  # The tests start their services from server/compose.yaml and
+  # packages/cache/compose.yaml, so they are watched with the dev stack and
+  # stay on the same images.
   - package-ecosystem: docker-compose
-    directory: /build/compose
+    directories:
+      - /build/compose
+      - /server
+      - /packages/cache
     schedule:
       interval: weekly
       day: monday
-    # HAProxy stays on its long-term support branch (3.2); take patches only.
     ignore:
+      # HAProxy stays on its long-term support branch (3.2); take patches only.
       - dependency-name: haproxy
         update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      # A new PostgreSQL or Redis major is a deliberate upgrade: every compose
+      # file moves together, and existing development data needs migrating.
+      - dependency-name: postgres
+        update-types: ['version-update:semver-major']
+      - dependency-name: redis
+        update-types: ['version-update:semver-major']

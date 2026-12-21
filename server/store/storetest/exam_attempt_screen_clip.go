@@ -15,7 +15,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
-	"math/big"
 	"strings"
 	"testing"
 	"time"
@@ -369,8 +368,10 @@ func testScreenClipUpload(t *testing.T, ctx context.Context, ss store.Store, acc
 // public point is the P-256 base point and whose private scalar is therefore 1.
 func storetestDesktopSignature(t *testing.T, message []byte) string {
 	t.Helper()
-	curve := elliptic.P256()
-	key := &ecdsa.PrivateKey{PublicKey: ecdsa.PublicKey{Curve: curve, X: curve.Params().Gx, Y: curve.Params().Gy}, D: big.NewInt(1)}
+	scalar := make([]byte, 32)
+	scalar[31] = 1
+	key, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), scalar)
+	require.NoError(t, err)
 	digest := sha256.Sum256(message)
 	r, s, err := ecdsa.Sign(rand.Reader, key, digest[:])
 	require.NoError(t, err)

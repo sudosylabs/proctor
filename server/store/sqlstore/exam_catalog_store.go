@@ -41,6 +41,9 @@ type examSummaryRow struct {
 	SittingScheduledEndAt   sql.NullTime   `db:"sitting_scheduled_end_at"`
 	SittingState            sql.NullString `db:"sitting_state"`
 	SittingRevision         sql.NullInt64  `db:"sitting_revision"`
+	// Selected only under store.ExamListBySitting.
+	SittingOrderGroup sql.NullInt64 `db:"sitting_order_group"`
+	SittingOrderKey   sql.NullInt64 `db:"sitting_order_key"`
 }
 
 type examCatalogReader interface {
@@ -74,6 +77,7 @@ func (s SQLExamAuthoringStore) List(ctx context.Context, options store.ExamListO
 // examCatalogQuery reads one page, or with count the rows a Count counts:
 // the same filters and visibility without the per-row columns.
 func examCatalogQuery(options store.ExamListOptions, count bool) (string, []any) {
+	bySitting := options.EffectiveSort() == store.ExamListBySitting
 	ordinaryRoots := idStrings(options.Visibility.OrdinaryAcademicUnitRootIDs)
 	overrideRoots := idStrings(options.Visibility.OverrideAcademicUnitRootIDs)
 	hasSittingFilters := len(options.SittingStates) > 0 || !options.EndsAfter.IsZero()
@@ -146,7 +150,12 @@ func examCatalogQuery(options store.ExamListOptions, count bool) (string, []any)
 			selected.class_display_name AS sitting_class_display_name,
 			selected.scheduled_start_at AS sitting_scheduled_start_at,
 			selected.scheduled_end_at AS sitting_scheduled_end_at, selected.state AS sitting_state,
-			selected.revision AS sitting_revision
+			selected.revision AS sitting_revision`
+		if bySitting {
+			query += `,
+			sitting_order.sitting_group AS sitting_order_group, sitting_order.sitting_key AS sitting_order_key`
+		}
+		query += `
 		FROM exams e JOIN exam_drafts d ON d.exam_id = e.id
 		JOIN academic_units au ON au.id = e.academic_unit_id
 		LEFT JOIN LATERAL (
@@ -172,6 +181,9 @@ func examCatalogQuery(options store.ExamListOptions, count bool) (string, []any)
 			LIMIT 1
 		) selected ON TRUE
 `
+		if bySitting {
+			query += examSittingOrderJoin
+		}
 	}
 	query += `		WHERE (? = '' OR e.academic_unit_id = ?)
 			AND e.copying_until IS NULL
@@ -247,17 +259,50 @@ func examCatalogQuery(options store.ExamListOptions, count bool) (string, []any)
 		return query, args
 	}
 	var cursor *keysetCursor
-	if !options.BeforeUpdatedAt.IsZero() {
-		cursor = &keysetCursor{model.TimeUTC(options.BeforeUpdatedAt), options.BeforeExamID.String()}
+	if bySitting {
+		if after := options.After; after != nil {
+			cursor = &keysetCursor{after.Sitting.Group, after.Sitting.Key, after.ExamID.String()}
+		}
+		order := keysetOrder{first: "sitting_order.sitting_group", second: "sitting_order.sitting_key", third: "e.id"}
+		return order.appendPage(query, args, cursor, options.Limit)
+	}
+	if after := options.After; after != nil {
+		cursor = &keysetCursor{model.TimeUTC(after.UpdatedAt), after.ExamID.String()}
 	}
 	order := keysetOrder{first: "e.updated_at", second: "e.id", descending: true}
 	return order.appendPage(query, args, cursor, options.Limit)
 }
 
+// examSittingOrderJoin computes each exam's store.ExamSittingOrder from the
+// Sitting the catalog selected for it, so that one ascending keyset over
+// (group, key, exam ID) gives store.ExamListBySitting. Groups 1 to 4 are
+// store.ExamSittingOrderRunning to store.ExamSittingOrderNone. A key is the
+// instant in microseconds since the epoch, negated for the groups listed
+// latest first. Timestamps are stored to the microsecond, so the key is
+// exact and a cursor holding it continues where the page ended.
+const examSittingOrderJoin = `		CROSS JOIN LATERAL (
+			SELECT CASE
+				WHEN selected.state IN ('paused', 'closing', 'open') THEN 1
+				WHEN selected.state = 'scheduled' THEN 2
+				WHEN selected.state IN ('closed', 'canceled') THEN 3
+				ELSE 4
+			END AS sitting_group,
+			CASE
+				WHEN selected.state IN ('paused', 'closing', 'open')
+					THEN (EXTRACT(EPOCH FROM selected.scheduled_end_at) * 1000000)::bigint
+				WHEN selected.state = 'scheduled'
+					THEN (EXTRACT(EPOCH FROM selected.scheduled_start_at) * 1000000)::bigint
+				WHEN selected.state IN ('closed', 'canceled')
+					THEN -(EXTRACT(EPOCH FROM selected.scheduled_end_at) * 1000000)::bigint
+				ELSE -(EXTRACT(EPOCH FROM e.updated_at) * 1000000)::bigint
+			END AS sitting_key
+		) sitting_order
+`
+
 // Count counts the exams List would page through, with the same filters and
 // visibility and no cursor, stopping at maximum.
 func (s SQLExamAuthoringStore) Count(ctx context.Context, options store.ExamListOptions, maximum int) (int, error) {
-	options.BeforeUpdatedAt, options.BeforeExamID, options.Limit = time.Time{}, "", 1
+	options.After, options.Limit = nil, 1
 	if err := validateExamListOptions(options); err != nil {
 		return 0, err
 	}
@@ -363,13 +408,12 @@ func validateExamListOptions(options store.ExamListOptions) error {
 		options.Limit > 201 ||
 		!options.Visibility.ActorUserID.IsValid() ||
 		hasOrdinary && options.Visibility.OrdinaryMembershipAt.IsZero() ||
-		(options.BeforeUpdatedAt.IsZero() != options.BeforeExamID.IsZero()) ||
 		!validVisibilityIDs(options.Visibility.OrdinaryAcademicUnitRootIDs) ||
 		!validVisibilityIDs(options.Visibility.OverrideAcademicUnitRootIDs) {
 		return store.NewErrInvalidInput("exam", "list_options", nil)
 	}
 
-	return nil
+	return options.Validate()
 }
 
 func setExamArchived(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamArchive, exam *lockedExam, archived bool) error {
@@ -437,6 +481,12 @@ func (r examSummaryRow) model() (store.ExamSummary, error) {
 		ManagerCount:            r.ManagerCount,
 		SittingCount:            r.SittingCount,
 		MatchingSittingCount:    r.MatchingSittingCount,
+	}
+	if r.SittingOrderGroup.Valid != r.SittingOrderKey.Valid {
+		return store.ExamSummary{}, invalidPersistedState("exam", "sitting_order", errors.New("partial Sitting order"))
+	}
+	if r.SittingOrderGroup.Valid {
+		result.SittingOrder = store.ExamSittingOrder{Group: int(r.SittingOrderGroup.Int64), Key: r.SittingOrderKey.Int64}
 	}
 	if r.SittingID.Valid {
 		if !r.SittingExamRevisionID.Valid ||

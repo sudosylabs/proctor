@@ -3074,7 +3074,7 @@ export interface paths {
         };
         /**
          * List Exams visible to the current principal
-         * @description Returns one row for each Exam you can see, most recently updated first. When you filter by Sitting state or schedule, an Exam is included only if at least one of its Sittings matches every Sitting filter you gave. To get the next page, send next_cursor back unchanged. A cursor does not give access to anything you could not already see.
+         * @description Returns one row for each Exam you can see, in the order sort chooses. When you filter by Sitting state or schedule, an Exam is included only if at least one of its Sittings matches every Sitting filter you gave. To get the next page, send next_cursor back unchanged. A cursor does not give access to anything you could not already see.
          */
         get: operations["listExams"];
         put?: never;
@@ -23622,7 +23622,7 @@ export interface components {
                  *           "updated_at": "2026-08-03T14:20:00Z"
                  *         }
                  *       ],
-                 *       "next_cursor": "eyJ1cGRhdGVkX2F0IjoiMjAyNi0wOC0wM1QxNDoyMDowMFoiLCJleGFtX2lkIjoiOHVrM2ZoN3N3MW14cWRidDV5cmNnNG96OWEifQ"
+                 *       "next_cursor": "eyJzb3J0IjoidXBkYXRlZCIsInVwZGF0ZWRfYXQiOiIyMDI2LTA4LTAzVDE0OjIwOjAwWiIsImV4YW1faWQiOiI4dWszZmg3c3cxbXhxZGJ0NXlyY2c0b3o5YSJ9"
                  *     }
                  */
                 "application/json": components["schemas"]["ExamListResponse"];
@@ -34733,6 +34733,8 @@ export interface operations {
                 ends_after?: string;
                 /** @description Return only Exams with a Sitting scheduled to start before this time. Send it together with ends_after, and make it later than ends_after. */
                 starts_before?: string;
+                /** @description The page order, ties broken by Exam ID. `updated` (the default) lists the most recently updated Exams first. `sitting` orders by each Exam's sitting_summary: paused, closing and open Sittings first, the one ending soonest first; then scheduled Sittings, the one starting soonest first; then closed and canceled Sittings, the one that ended most recently first; then Exams with no sitting_summary, most recently updated first. A cursor only continues the sort that produced it, so repeat sort when following it. */
+                sort?: "updated" | "sitting";
                 /** @description The most Exams to return in one page, from 1 to 200. Defaults to 50. */
                 limit?: number;
                 /** @description The next_cursor value from the previous page, sent back unchanged. Omit it for the first page. Don't parse it or store it as an ID. */

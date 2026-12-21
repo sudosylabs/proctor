@@ -13,7 +13,7 @@ paths:
       tags:
         - Examinations
       description: >-
-        Returns one row for each Exam you can see, most recently updated first. When you filter by Sitting state or
+        Returns one row for each Exam you can see, in the order sort chooses. When you filter by Sitting state or
         schedule, an Exam is included only if at least one of its Sittings matches every Sitting filter you gave.
         To get the next page, send next_cursor back unchanged. A cursor does not give access to anything you could
         not already see.
@@ -112,6 +112,21 @@ paths:
           description: >-
             Return only Exams with a Sitting scheduled to start before this time. Send it together with ends_after,
             and make it later than ends_after.
+        - name: sort
+          in: query
+          required: false
+          description: >-
+            The page order, ties broken by Exam ID. `updated` (the default) lists the most recently updated Exams
+            first. `sitting` orders by each Exam's sitting_summary: paused, closing and open Sittings first, the one
+            ending soonest first; then scheduled Sittings, the one starting soonest first; then closed and canceled
+            Sittings, the one that ended most recently first; then Exams with no sitting_summary, most recently
+            updated first. A cursor only continues the sort that produced it, so repeat sort when following it.
+          schema:
+            type: string
+            enum:
+              - updated
+              - sitting
+            default: updated
         - name: limit
           in: query
           required: false
@@ -426,7 +441,7 @@ components:
                   state: open
                   revision: 4
             next_cursor: >-
-              eyJ1cGRhdGVkX2F0IjoiMjAyNi0wOC0wM1QxNDoyMDowMFoiLCJleGFtX2lkIjoiOHVrM2ZoN3N3MW14cWRidDV5cmNnNG96OWEifQ
+              eyJzb3J0IjoidXBkYXRlZCIsInVwZGF0ZWRfYXQiOiIyMDI2LTA4LTAzVDE0OjIwOjAwWiIsImV4YW1faWQiOiI4dWszZmg3c3cxbXhxZGJ0NXlyY2c0b3o5YSJ9
   schemas:
     CreateExamRequest:
       type: object

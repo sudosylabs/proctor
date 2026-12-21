@@ -103,20 +103,70 @@ type ExamListVisibility struct {
 	OverrideAcademicUnitRootIDs []model.AcademicUnitID
 }
 
+// ExamListSort orders an exam catalog. Every order ends in the exam ID, so
+// it is total and a keyset cursor pages through it without gaps or repeats.
+type ExamListSort string
+
+const (
+	// ExamListByUpdated lists the most recently updated exams first.
+	ExamListByUpdated ExamListSort = "updated"
+	// ExamListBySitting lists exams by the Sitting the catalog summarizes for
+	// each (ExamSummary.SittingSummary), in four groups: running (paused,
+	// closing or open) by scheduled end, soonest first; then scheduled by
+	// scheduled start, soonest first; then closed or canceled by scheduled
+	// end, latest first; then exams with no such Sitting by last update,
+	// latest first.
+	ExamListBySitting ExamListSort = "sitting"
+)
+
+// The groups of ExamListBySitting, in list order.
+const (
+	ExamSittingOrderRunning   = 1
+	ExamSittingOrderScheduled = 2
+	ExamSittingOrderEnded     = 3
+	ExamSittingOrderNone      = 4
+)
+
+// ExamSittingOrder is an exam's position under ExamListBySitting: its group
+// and, within the group, a key in microseconds since the Unix epoch of the
+// instant the group orders by, negated where the group runs latest first.
+// The Store computes it; a cursor carries it back unchanged.
+type ExamSittingOrder struct {
+	Group int
+	Key   int64
+}
+
+// ExamListCursor is the keyset of the last exam seen, in the list's sort:
+// UpdatedAt under ExamListByUpdated, Sitting under ExamListBySitting.
+type ExamListCursor struct {
+	UpdatedAt time.Time
+	Sitting   ExamSittingOrder
+	ExamID    model.ExamID
+}
+
 type ExamListOptions struct {
-	AcademicUnitID  model.AcademicUnitID
-	Query           string
-	ArchiveFilter   ExamArchiveFilter
-	SittingStates   []model.ExamSittingState
-	EndsAfter       time.Time
-	StartsBefore    time.Time
-	BeforeUpdatedAt time.Time
-	BeforeExamID    model.ExamID
+	AcademicUnitID model.AcademicUnitID
+	Query          string
+	ArchiveFilter  ExamArchiveFilter
+	SittingStates  []model.ExamSittingState
+	EndsAfter      time.Time
+	StartsBefore   time.Time
+	// Sort defaults to ExamListByUpdated when empty.
+	Sort  ExamListSort
+	After *ExamListCursor
 	// HasSittings keeps only exams that have, or with false have not, any
 	// Sitting. Nil keeps both.
 	HasSittings *bool
 	Limit       int
 	Visibility  ExamListVisibility
+}
+
+// EffectiveSort is Sort with its default applied.
+func (o ExamListOptions) EffectiveSort() ExamListSort {
+	if o.Sort == "" {
+		return ExamListByUpdated
+	}
+	return o.Sort
 }
 
 // ExamSummary is the catalog view of an exam; authored text, policy,
@@ -135,6 +185,9 @@ type ExamSummary struct {
 	SittingCount            int
 	MatchingSittingCount    int
 	SittingSummary          *ExamCatalogSittingSummary
+	// SittingOrder is the exam's position under ExamListBySitting, read only
+	// under that sort and zero under any other.
+	SittingOrder ExamSittingOrder
 }
 
 // ExamActionCountOptions asks for the action counts of one page of exams.
@@ -355,5 +408,29 @@ func (o ExamListOptions) Validate() error {
 		seenStates[state] = struct{}{}
 	}
 
+	return o.validateOrder()
+}
+
+// validateOrder checks the sort and that a cursor holds that sort's keyset.
+func (o ExamListOptions) validateOrder() error {
+	sort := o.EffectiveSort()
+	if sort != ExamListByUpdated && sort != ExamListBySitting {
+		return NewErrInvalidInput("exam", "sort", nil)
+	}
+	if o.After == nil {
+		return nil
+	}
+	after := o.After
+	valid := after.ExamID.IsValid()
+	switch sort {
+	case ExamListByUpdated:
+		valid = valid && !after.UpdatedAt.IsZero() && after.Sitting == (ExamSittingOrder{})
+	case ExamListBySitting:
+		valid = valid && after.UpdatedAt.IsZero() &&
+			after.Sitting.Group >= ExamSittingOrderRunning && after.Sitting.Group <= ExamSittingOrderNone
+	}
+	if !valid {
+		return NewErrInvalidInput("exam", "cursor", nil)
+	}
 	return nil
 }

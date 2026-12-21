@@ -30,7 +30,7 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
 	github.com/sudosylabs/execenv v0.10.1
-	github.com/sudosylabs/proctor/packages/cache v0.0.0-20261221102148-42eac7b4f77d
+	github.com/sudosylabs/proctor/packages/cache v0.0.0-20261221114416-b02ff58e8542
 	github.com/sudosylabs/proctor/packages/mail v0.0.0-20261212035633-303db15b7696
 	github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261221102148-42eac7b4f77d
 	go.opentelemetry.io/otel v1.48.0

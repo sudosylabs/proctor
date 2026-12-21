@@ -98,7 +98,8 @@ func TestServeBinaryBoundsMessagesAndClosesWithTheHub(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, hub.Close(context.Background()))
 	select {
-	case <-ended:
+	case err := <-ended:
+		require.Error(t, err, "closing the hub ends the read")
 	case <-time.After(5 * time.Second):
 		require.FailNow(t, "a binary socket outlived its hub")
 	}

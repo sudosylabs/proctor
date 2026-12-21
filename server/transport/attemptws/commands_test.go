@@ -520,7 +520,8 @@ func TestConnectionRuntimeAppendBackpressurePreservesRenewalAndCancelsWorker(t *
 		require.NoError(t, runtime.socket.Close())
 		synctest.Wait()
 		select {
-		case <-runtime.done:
+		case err := <-runtime.done:
+			require.NoError(t, err)
 		default:
 			require.FailNow(t, "reader failed to join canceled append")
 		}

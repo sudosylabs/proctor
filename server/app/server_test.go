@@ -176,7 +176,7 @@ func TestReadinessProbesMandatoryDependenciesWhileServing(t *testing.T) {
 	go func() { done <- helper.Server.Run(context.Background()) }()
 	t.Cleanup(func() {
 		_ = helper.Server.Close()
-		<-done
+		require.NoError(t, <-done)
 	})
 	readyStatus := func() int {
 		recorder := httptest.NewRecorder()

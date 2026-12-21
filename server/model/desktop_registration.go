@@ -49,9 +49,7 @@ func (j DesktopPublicJWK) Validate() error {
 	if err != nil {
 		return invalidModelError("DesktopPublicJWK.Validate", "desktop_public_jwk", "", "desktop public JWK y coordinate is invalid", "")
 	}
-	point := append([]byte{4}, x.FillBytes(make([]byte, 32))...)
-	point = append(point, y.FillBytes(make([]byte, 32))...)
-	if _, err = ecdsa.ParseUncompressedPublicKey(elliptic.P256(), point); err != nil {
+	if _, err = ecdsa.ParseUncompressedPublicKey(elliptic.P256(), uncompressedP256Point(x, y)); err != nil {
 		return invalidModelError("DesktopPublicJWK.Validate", "desktop_public_jwk", "", "desktop public JWK point is not on P-256", "")
 	}
 	return nil
@@ -64,7 +62,14 @@ func (j DesktopPublicJWK) PublicKey() (*ecdsa.PublicKey, error) {
 	}
 	x, _ := decodeP256Coordinate(j.X)
 	y, _ := decodeP256Coordinate(j.Y)
-	return &ecdsa.PublicKey{Curve: elliptic.P256(), X: x, Y: y}, nil
+	return ecdsa.ParseUncompressedPublicKey(elliptic.P256(), uncompressedP256Point(x, y))
+}
+
+// uncompressedP256Point encodes a point as SEC 1 uncompressed bytes: 0x04,
+// then x and y as 32 big-endian bytes each.
+func uncompressedP256Point(x, y *big.Int) []byte {
+	point := append([]byte{4}, x.FillBytes(make([]byte, 32))...)
+	return append(point, y.FillBytes(make([]byte, 32))...)
 }
 
 // DesktopSignatureLength is the base64url length of a raw ES256 signature,

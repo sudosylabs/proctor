@@ -64,7 +64,7 @@ services:
       PROCTOR_CLUSTER_ADVERTISE_ADDRESS: node-c:7946
 
   gateway:
-    image: ${PROCTOR_HAPROXY_IMAGE:-haproxy:3.2.7-alpine@sha256:3b80483d47e1c7d1fc7eb4b9104f33d9a51259769be299eb675524dca2bc8157}
+    image: ${PROCTOR_HAPROXY_IMAGE:-haproxy:3.2.28-alpine@sha256:b3e936bc948e6f0ad5adc6e9871ec3a2b4b5693786340bb2dc41b4d106e98721}
     ports:
       - 127.0.0.1:${PROCTOR_CLUSTER_HTTP_PORT:-18065}:8065
     volumes:

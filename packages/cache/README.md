@@ -208,7 +208,7 @@ The defaults can be overridden without editing Compose:
 
 ```bash
 CACHE_REDIS_PORT=26379 \
-CACHE_REDIS_IMAGE=redis:7.2-alpine \
+CACHE_REDIS_IMAGE=redis:8-alpine \
 make conformance-redis
 ```
 

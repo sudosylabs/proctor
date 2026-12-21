@@ -87,15 +87,17 @@ updates:
       interval: weekly
       day: monday
 
-  # The tests start their services from server/compose.yaml and
-  # packages/cache/compose.yaml, so they are watched with the dev stack and
-  # stay on the same images: the group makes one pull request per image
-  # across all three directories, so they never merge apart.
+  # The tests start their services from server/compose.yaml, so it is watched
+  # with the dev stack and stays on the same images: the group makes one pull
+  # request per image across both directories, so they never merge apart.
+  # packages/cache/compose.yaml is left out on purpose. Editing it moves the
+  # cache module away from the server's pinned commit and fails the module
+  # pin check; CI's cache conformance runs pass the dev stack's Redis image
+  # instead, so its default only matters for running the module on its own.
   - package-ecosystem: docker-compose
     directories:
       - /build/compose
       - /server
-      - /packages/cache
     schedule:
       interval: weekly
       day: monday

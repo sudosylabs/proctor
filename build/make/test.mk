@@ -61,7 +61,7 @@ server-check:
 
 integration: ## Run dependency-backed server and reusable-module conformance suites.
 	$(MAKE) -C "$(SERVER_DIR)" integration-all integration-s3 integration-realtime
-	$(MAKE) -C "$(ROOT_DIR)/packages/cache" conformance-redis
+	$(MAKE) -C "$(ROOT_DIR)/packages/cache" CACHE_REDIS_IMAGE='$(PROCTOR_REDIS_IMAGE)' conformance-redis
 	$(MAKE) -C "$(ROOT_DIR)/packages/mail" conformance-smtp
 
 e2e: dev-tools webapp-build ## Run the browser end-to-end suite against one real server node.

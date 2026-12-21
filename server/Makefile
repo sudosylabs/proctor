@@ -13,6 +13,8 @@ GO_TEST_RACE_FLAGS ?=
 COMPOSE := docker compose -f compose.yaml
 PROCTOR_POSTGRES_PORT ?= 15432
 PROCTOR_REDIS_PORT ?= 16379
+# The Redis image compose.yaml starts, for suites that bring up their own.
+PROCTOR_REDIS_IMAGE ?= $(shell sed -n 's|^.*image: .*{PROCTOR_REDIS_IMAGE:-\([^}]*\)}[[:space:]]*$$|\1|p' compose.yaml | head -n 1)
 PROCTOR_MINIO_PORT ?= 19000
 PROCTOR_MAILPIT_SMTP_PORT ?= 11025
 PROCTOR_MAILPIT_HTTP_PORT ?= 18025
@@ -241,8 +243,11 @@ integration-changed:
 	PROCTOR_TEST_MAILPIT_HTTP_URL='$(PROCTOR_TEST_MAILPIT_HTTP_URL)' \
 		node ../build/ci/changed-tests.mjs '$(BASE)' --integration
 
+# The cache module's compose file is for running its suite on its own; the
+# server's run uses the server's Redis image so both always test the same one.
 integration-redis:
 	$(MAKE) -C ../packages/cache \
+		CACHE_REDIS_IMAGE='$(PROCTOR_REDIS_IMAGE)' \
 		CACHE_REDIS_PORT='$(PROCTOR_REDIS_PORT)' \
 		CACHE_REDIS_ADDRESS='$(PROCTOR_TEST_REDIS_ADDRESS)' \
 		conformance-redis

@@ -591,6 +591,16 @@ codes:
     description: "The Exam does not exist or is not visible to the caller."
   - code: exam.owner.no_changes
     description: "The ownership transfer would not change the owner."
+  - code: exam.records.late_evidence_open
+    description: "Evidence from before a Submission was sealed may still arrive; complete the records once that short window ends."
+  - code: exam.records.review_finalized
+    description: "The Submission Review is finalized, so it cannot be waived."
+  - code: exam.records.reviews_pending
+    description: "An Attempt in the Sitting has no Submission yet, or a Submission Review is neither finalized nor waived for its current inventory."
+  - code: exam.records.sitting_not_closed
+    description: "The Exam Sitting must be closed first."
+  - code: exam.records.undecided_flags
+    description: "A Flag on the Submission still needs a decision before its Review can be waived."
   - code: exam.resource.conflict
     description: "The Exam Resource change conflicts with current state."
   - code: exam.resource.content_invalid

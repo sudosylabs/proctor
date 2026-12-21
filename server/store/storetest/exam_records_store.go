@@ -49,7 +49,10 @@ func TestExamRecordsStore(t *testing.T, ss store.Store, probes ...ExamRecordsSQL
 	}
 	complete := &store.ExamRecordsCompletion{ExamRecordsMutation: mutation(scope, principal, model.ActionExamRecordsComplete), ExpectedRevision: 1}
 	_, err = records.CompleteRecords(ctx, complete, examCommand(f.manager.ID, store.ExamRecordsCompleteOperation, "records-open", "records-open"))
-	require.True(t, store.IsConflict(err), "open Sitting completed")
+	requireConflictConstraint(t, err, "sitting_not_closed")
+	early := &store.ExamRecordsReviewWaiver{ExamRecordsMutation: mutation(submissionScope, principal, model.ActionExamRecordsComplete), ReasonCode: "review_not_required", PrivateReason: "Private record review rationale."}
+	_, err = records.WaiveReview(ctx, early, examCommand(f.manager.ID, store.ExamRecordsWaiveReviewOperation, "records-open-waiver", "records-open-waiver"))
+	requireConflictConstraint(t, err, "sitting_not_closed")
 	closeRecordsSitting(t, ctx, ss, &f)
 	t.Run("Resolve returns the requested scope", func(t *testing.T) {
 		for _, target := range []model.RetentionHoldScope{{ExamID: f.examID}, scope, submissionScope} {
@@ -61,10 +64,10 @@ func TestExamRecordsStore(t *testing.T, ss store.Store, probes ...ExamRecordsSQL
 	})
 	complete.ExamRecordsMutation = mutation(scope, principal, model.ActionExamRecordsComplete)
 	_, err = records.CompleteRecords(ctx, complete, examCommand(f.manager.ID, store.ExamRecordsCompleteOperation, "records-pending", "records-pending"))
-	require.True(t, store.IsConflict(err), "undecided review completed")
+	requireConflictConstraint(t, err, "reviews_pending")
 	waiver := &store.ExamRecordsReviewWaiver{ExamRecordsMutation: mutation(submissionScope, principal, model.ActionExamRecordsComplete), ReasonCode: "review_not_required", PrivateReason: "Private record review rationale."}
 	_, err = records.WaiveReview(ctx, waiver, examCommand(f.manager.ID, store.ExamRecordsWaiveReviewOperation, "records-undecided", "records-undecided"))
-	require.True(t, store.IsConflict(err), "undecided Flag waived")
+	requireConflictConstraint(t, err, "undecided_flags")
 	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: f.candidate.ID, RoleID: role.ID, ScopeType: model.RoleScopeAcademicUnit, ScopeID: f.unitID.String(), StartsAt: DatabaseNow(t, ss).Add(-time.Minute)})
 	require.NoError(t, err)
 	self := *waiver
@@ -136,7 +139,7 @@ func TestExamRecordsStore(t *testing.T, ss store.Store, probes ...ExamRecordsSQL
 	complete.ExpectedRevision = stale.Completion.Revision
 	complete.AcknowledgedEvidenceRevision = stale.Completion.EvidenceRevision
 	_, err = records.CompleteRecords(ctx, complete, examCommand(f.manager.ID, store.ExamRecordsCompleteOperation, "records-stale-waiver", "records-stale-waiver"))
-	require.True(t, store.IsConflict(err), "stale waiver accepted")
+	requireConflictConstraint(t, err, "reviews_pending")
 	waiver.ExpectedRevision = waived.Waiver.Revision
 	waiver.ExpectedReviewRevision = draftResult.Review.Revision
 	waiver.ExamRecordsMutation = mutation(submissionScope, principal, model.ActionExamRecordsComplete)
@@ -175,7 +178,7 @@ func TestExamRecordsStore(t *testing.T, ss store.Store, probes ...ExamRecordsSQL
 	complete.ExamRecordsMutation = mutation(scope, principal, model.ActionExamRecordsComplete)
 	complete.ExpectedRevision = stale.Completion.Revision
 	_, err = records.CompleteRecords(ctx, complete, examCommand(f.manager.ID, store.ExamRecordsCompleteOperation, "records-unacknowledged", "records-unacknowledged"))
-	require.True(t, store.IsConflict(err), "unacknowledged late data accepted")
+	requireConflictConstraint(t, err, "revision")
 	waiver.ExpectedRevision = waived.Waiver.Revision
 	waiver.ExpectedDiscrepancyCount = 1
 	waiver.ExamRecordsMutation = mutation(submissionScope, principal, model.ActionExamRecordsComplete)
@@ -188,6 +191,20 @@ func TestExamRecordsStore(t *testing.T, ss store.Store, probes ...ExamRecordsSQL
 	_, err = records.CompleteRecords(ctx, complete, examCommand(f.manager.ID, store.ExamRecordsCompleteOperation, "records-late-complete", "records-late-complete"))
 	require.NoError(t, err)
 	testRecordsHolds(t, ctx, ss, f, principal, scope, submissionScope, probes)
+	settleReviewUploads(t, ctx, ss, f, flagged.Flag.AttemptID)
+	settled, err := ss.ExamIntegrityReview().Get(ctx, submissionScope.SubmissionID)
+	require.NoError(t, err)
+	finalized, err := ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{SubmissionID: submissionScope.SubmissionID, ReviewID: decided.Review.ID,
+		Authority: examAuthority(t, ctx, ss, f.examID, f.manager.ID, model.ActionSubmissionReview), ExpectedRevision: settled.Review.Revision, ChangedAt: DatabaseNow(t, ss),
+		AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, submissionScope.SubmissionID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)},
+		examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "records-finalize", "records-finalize"))
+	require.NoError(t, err)
+	waiver.ExpectedRevision = lateWaiver.Waiver.Revision
+	waiver.ExpectedReviewRevision = finalized.Review.Revision
+	waiver.ExpectedDeliveryInventoryRevision = settled.DeliveryInventoryRevision
+	waiver.ExamRecordsMutation = mutation(submissionScope, principal, model.ActionExamRecordsComplete)
+	_, err = records.WaiveReview(ctx, waiver, examCommand(f.manager.ID, store.ExamRecordsWaiveReviewOperation, "records-finalized", "records-finalized"))
+	requireConflictConstraint(t, err, "review_finalized")
 	// PostgreSQL time can trail the host clock, and authority is judged at
 	// PostgreSQL time, so end authority safely in the past.
 	_, err = EndAcademicUnitMember(ctx, ss, membership.ID, membership.Revision, DatabaseNow(t, ss).Add(-1000*time.Millisecond))

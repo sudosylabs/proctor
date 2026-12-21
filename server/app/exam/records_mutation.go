@@ -113,7 +113,7 @@ func (r *Records) beginMutation(
 }
 
 func (r *Records) failMutation(ctx context.Context, mutation store.ExamRecordsMutation, err error) error {
-	mapped := examStoreErrors.Translate(err)
+	mapped := examRecordsStoreErrors.Translate(err)
 	if auditErr := r.auditor.Fail(ctx, mutation.AuditEventID, apperror.CodeOf(mapped, "exam.unavailable")); auditErr != nil {
 		return errors.Join(mapped, auditErr)
 	}

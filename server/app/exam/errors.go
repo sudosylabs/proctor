@@ -45,6 +45,25 @@ var examStoreErrors = apperror.StoreTable{
 	Unavailable:   "exam.unavailable",
 }
 
+// examRecordsStoreErrors names each state that keeps a sitting's records from
+// being completed or a review from being waived, since each asks the manager for
+// something different. Anything else that moved since they looked is
+// exam.conflict: they read the records again.
+var examRecordsStoreErrors = apperror.StoreTable{
+	Rules: apperror.Conflicts("exam_records", map[string]apperror.Code{
+		"sitting_not_closed": "exam.records.sitting_not_closed",
+		"reviews_pending":    "exam.records.reviews_pending",
+		"late_evidence_open": "exam.records.late_evidence_open",
+		"undecided_flags":    "exam.records.undecided_flags",
+		"review_finalized":   "exam.records.review_finalized",
+	}),
+	AuthorityLost: "exam.not_found",
+	NotFound:      "exam.not_found",
+	Conflict:      "exam.conflict",
+	Invalid:       "exam.invalid",
+	Unavailable:   "exam.unavailable",
+}
+
 func (a *Authoring) recordOperational(event string, err error) {
 	if a.operational != nil {
 		operational.Record(a.operational, "exam", event, err)

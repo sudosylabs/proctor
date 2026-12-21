@@ -24353,6 +24353,11 @@
           "exam.manager.owner_protected",
           "exam.not_found",
           "exam.owner.no_changes",
+          "exam.records.late_evidence_open",
+          "exam.records.review_finalized",
+          "exam.records.reviews_pending",
+          "exam.records.sitting_not_closed",
+          "exam.records.undecided_flags",
           "exam.resource.conflict",
           "exam.resource.content_invalid",
           "exam.resource.invalid",
@@ -61495,7 +61500,7 @@
         }
       ],
       "post": {
-        "description": "Ends one active, ready or suspended Attempt on behalf of the candidate. The candidate's last acknowledged Workspace state is sealed as a Submission in the same step. Your reason is kept for audit and is never shown to the candidate. Once the Sitting deadline is reached, scheduled closure seals the Attempt instead.",
+        "description": "Ends one active, ready or suspended Attempt on behalf of the candidate. The candidate's last acknowledged Workspace state is sealed as a Submission in the same step. Your reason is kept for audit and is never shown to the candidate. Archiving the Exam doesn't prevent this. Once the Sitting deadline is reached, scheduled closure seals the Attempt instead.",
         "operationId": "endExamAttemptByManager",
         "parameters": [
           {
@@ -64414,7 +64419,7 @@
         "x-proctor-idempotency": "none"
       },
       "post": {
-        "description": "Needs a Session and the separate `exam.records.complete` action, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The Sitting must be Closed, and every remaining Submission Review must be finalized or marked unnecessary for the Submission's current inventory. The revision and the integrity evidence revision you send must match the current ones. Newly accepted evidence, or an edit to a waived Review, makes the completion stale. You then acknowledge the change and complete again, which restarts the retention clock. An exact retry, or completing when the completion is already current, doesn't restart the clock. The completion, the fresh credential and permission checks, the audit record and the retry result are saved together. Completing doesn't turn on cleanup or release Retention Holds.",
+        "description": "Needs a Session and the separate `exam.records.complete` action, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The Sitting must be Closed, and every remaining Submission Review must be finalized or marked unnecessary for the Submission's current inventory. The revision and the integrity evidence revision you send must match the current ones. Newly accepted evidence, or an edit to a waived Review, makes the completion stale. You then acknowledge the change and complete again, which restarts the retention clock. An exact retry, or completing when the completion is already current, doesn't restart the clock. The completion, the fresh credential and permission checks, the audit record and the retry result are saved together. Completing doesn't turn on cleanup or release Retention Holds. A refusal names what is in the way: `exam.records.sitting_not_closed`, `exam.records.reviews_pending`, or `exam.records.late_evidence_open` while evidence from before a seal may still arrive. `exam.conflict` means the records changed since you read them, so read them again.",
         "operationId": "completeExamSittingRecords",
         "parameters": [
           {
@@ -64481,6 +64486,9 @@
           "resource.not_found",
           "exam.invalid",
           "exam.conflict",
+          "exam.records.late_evidence_open",
+          "exam.records.reviews_pending",
+          "exam.records.sitting_not_closed",
           "exam.unavailable",
           "idempotency.key_required",
           "idempotency.key_invalid",
@@ -65255,7 +65263,7 @@
         "x-proctor-idempotency": "none"
       },
       "post": {
-        "description": "Needs a Session and the separate `exam.records.complete` action, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The Sitting must be Closed, and the waiver revision, Review revision and discrepancy count you send must match the current ones. Send waiver revision 0 to record the first decision. A candidate can't waive their own Review. A waiver is rejected while Flags are still undecided, and for a Review that is already finalized. Newly accepted discrepancies or later edits invalidate the waiver. The private reason is stored only in the waiver record and the protected retry result. The audit record holds only the reason code and IDs. Once the integrity records are retired, this action and its replay are rejected.",
+        "description": "Needs a Session and the separate `exam.records.complete` action, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The Sitting must be Closed, and the waiver revision, Review revision and discrepancy count you send must match the current ones. Send waiver revision 0 to record the first decision. A candidate can't waive their own Review. A waiver is rejected while Flags are still undecided, and for a Review that is already finalized. Newly accepted discrepancies or later edits invalidate the waiver. The private reason is stored only in the waiver record and the protected retry result. The audit record holds only the reason code and IDs. Once the integrity records are retired, this action and its replay are rejected. A refusal names what is in the way: `exam.records.sitting_not_closed`, `exam.records.undecided_flags` or `exam.records.review_finalized`. `exam.conflict` means the inventory or the waiver changed since you read it, so read it again.",
         "operationId": "waiveSubmissionReview",
         "parameters": [
           {
@@ -65325,6 +65333,9 @@
           "resource.not_found",
           "exam.invalid",
           "exam.conflict",
+          "exam.records.review_finalized",
+          "exam.records.sitting_not_closed",
+          "exam.records.undecided_flags",
           "exam.unavailable",
           "idempotency.key_required",
           "idempotency.key_invalid",

@@ -41,7 +41,9 @@ func (s *SQLExamSubmissionStore) PrepareManagerEnd(ctx context.Context,
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "prepare manager-ended Exam Submission", func(ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.ExamSubmissionManagerEndPreparation, error) {
-		return changeActiveExam(ctx, tx, request.ExamID, request.Authority, lockExamToKeep,
+		// An archived exam allows it: ending an attempt only stops its
+		// candidate and keeps their work.
+		return changeExam(ctx, tx, request.ExamID, request.Authority, lockExamToKeep,
 			func(*lockedExam) (*store.ExamSubmissionManagerEndPreparation, error) {
 				return prepareManagerEnd(ctx, tx, request)
 			})
@@ -155,10 +157,7 @@ func (s *SQLExamSubmissionStore) EndByManager(
 				return examSubmissionSealOutcome{}, err
 			}
 			return changeExamWith(ctx, tx, authority, prepared.Request.ExamID, prepared.Request.Authority, lockExamToKeep,
-				func(exam *lockedExam) (examSubmissionSealOutcome, error) {
-					if err := exam.requireActive(); err != nil {
-						return examSubmissionSealOutcome{}, err
-					}
+				func(*lockedExam) (examSubmissionSealOutcome, error) {
 					return endExamAttemptByManager(ctx, tx, &prepared, recipient)
 				})
 		},

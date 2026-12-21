@@ -47,7 +47,8 @@ func attemptEvidenceExportProbe(persistence *SQLStore) storetest.AttemptEvidence
 	return func(t *testing.T, ctx context.Context, submissionID model.SubmissionID, attemptID model.ExamAttemptID, appendLate func() error) map[string][]json.RawMessage {
 		t.Helper()
 		var appended chan error
-		captured, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "capture export integrity", func(
+		// appendLate writes outside this transaction, so the body runs once.
+		captured, err := runSQLTransactionOnce(ctx, persistence.GetMaster().Begin, "capture export integrity", func(
 			ctx context.Context, tx *sqlxTxWrapper,
 		) ([]byte, error) {
 			probe := &exportQueryProbe{exportReader: tx}

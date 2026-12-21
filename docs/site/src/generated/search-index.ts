@@ -3748,11 +3748,11 @@ export const searchEntries = [
     "kind": "endpoint",
     "group": "Submissions",
     "title": "End and seal one unfinished Exam Attempt",
-    "description": "Ends one active, ready or suspended Attempt on behalf of the candidate. The candidate's last acknowledged Workspace state is sealed as a Submission in the same step. Your reason is kept for audit and is never shown to the candidate. Once the Sitting deadline is reached, scheduled closure seals the Attempt instead.",
+    "description": "Ends one active, ready or suspended Attempt on behalf of the candidate. The candidate's last acknowledged Workspace state is sealed as a Submission in the same step. Your reason is kept for audit and is never shown to the candidate. Archiving the Exam doesn't prevent this. Once the Sitting deadline is reached, scheduled closure seals the Attempt instead.",
     "href": "/api/reference/end-exam-attempt-by-manager",
     "method": "POST",
     "path": "/api/v1/exams/{exam_id}/sittings/{exam_sitting_id}/attempts/{exam_attempt_id}/end",
-    "searchText": "endexamattemptbymanager end and seal one unfinished exam attempt ends one active, ready or suspended attempt on behalf of the candidate. the candidate's last acknowledged workspace state is sealed as a submission in the same step. your reason is kept for audit and is never shown to the candidate. once the sitting deadline is reached, scheduled closure seals the attempt instead. submissions post /api/v1/exams/{exam_id}/sittings/{exam_sitting_id}/attempts/{exam_attempt_id}/end principal_required required authorization.request.invalid authorization.unavailable audit.unavailable request.invalid resource.not_found exam.attempt.invalid exam.attempt.revision_conflict exam.attempt.state_conflict exam.attempt.sitting_not_open exam.attempt.management_authority_conflict exam.attempt.conflict exam.attempt.unavailable idempotency.key_required idempotency.key_invalid idempotency.conflict idempotency.in_progress exam.delivery.metadata_capacity exam.sitting.invalid exam.sitting.unavailable authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid"
+    "searchText": "endexamattemptbymanager end and seal one unfinished exam attempt ends one active, ready or suspended attempt on behalf of the candidate. the candidate's last acknowledged workspace state is sealed as a submission in the same step. your reason is kept for audit and is never shown to the candidate. archiving the exam doesn't prevent this. once the sitting deadline is reached, scheduled closure seals the attempt instead. submissions post /api/v1/exams/{exam_id}/sittings/{exam_sitting_id}/attempts/{exam_attempt_id}/end principal_required required authorization.request.invalid authorization.unavailable audit.unavailable request.invalid resource.not_found exam.attempt.invalid exam.attempt.revision_conflict exam.attempt.state_conflict exam.attempt.sitting_not_open exam.attempt.management_authority_conflict exam.attempt.conflict exam.attempt.unavailable idempotency.key_required idempotency.key_invalid idempotency.conflict idempotency.in_progress exam.delivery.metadata_capacity exam.sitting.invalid exam.sitting.unavailable authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid"
   },
   {
     "id": "operation:replaceExamAttemptEnvironment",
@@ -4056,11 +4056,11 @@ export const searchEntries = [
     "kind": "endpoint",
     "group": "Data retention",
     "title": "Complete Sitting records",
-    "description": "Needs a Session and the separate `exam.records.complete` action, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The Sitting must be Closed, and every remaining Submission Review must be finalized or marked unnecessary for the Submission's current inventory. The revision and the integrity evidence revision you send must match the current ones. Newly accepted evidence, or an edit to a waived Review, makes the completion stale. You then acknowledge the change and complete again, which restarts the retention clock. An exact retry, or completing when the completion is already current, doesn't restart the clock. The completion, the fresh credential and permission checks, the audit record and the retry result are saved together. Completing doesn't turn on cleanup or release Retention Holds.",
+    "description": "Needs a Session and the separate `exam.records.complete` action, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The Sitting must be Closed, and every remaining Submission Review must be finalized or marked unnecessary for the Submission's current inventory. The revision and the integrity evidence revision you send must match the current ones. Newly accepted evidence, or an edit to a waived Review, makes the completion stale. You then acknowledge the change and complete again, which restarts the retention clock. An exact retry, or completing when the completion is already current, doesn't restart the clock. The completion, the fresh credential and permission checks, the audit record and the retry result are saved together. Completing doesn't turn on cleanup or release Retention Holds. A refusal names what is in the way: `exam.records.sitting_not_closed`, `exam.records.reviews_pending`, or `exam.records.late_evidence_open` while evidence from before a seal may still arrive. `exam.conflict` means the records changed since you read them, so read them again.",
     "href": "/api/reference/complete-exam-sitting-records",
     "method": "POST",
     "path": "/api/v1/exams/{exam_id}/sittings/{exam_sitting_id}/records-completion",
-    "searchText": "completeexamsittingrecords complete sitting records needs a session and the separate `exam.records.complete` action, held through current exam manager status and membership of the exact academic unit, or through its scoped override. the sitting must be closed, and every remaining submission review must be finalized or marked unnecessary for the submission's current inventory. the revision and the integrity evidence revision you send must match the current ones. newly accepted evidence, or an edit to a waived review, makes the completion stale. you then acknowledge the change and complete again, which restarts the retention clock. an exact retry, or completing when the completion is already current, doesn't restart the clock. the completion, the fresh credential and permission checks, the audit record and the retry result are saved together. completing doesn't turn on cleanup or release retention holds. data retention post /api/v1/exams/{exam_id}/sittings/{exam_sitting_id}/records-completion session_required required authorization.request.invalid authorization.unavailable audit.unavailable request.invalid resource.not_found exam.invalid exam.conflict exam.unavailable idempotency.key_required idempotency.key_invalid idempotency.conflict idempotency.in_progress authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid"
+    "searchText": "completeexamsittingrecords complete sitting records needs a session and the separate `exam.records.complete` action, held through current exam manager status and membership of the exact academic unit, or through its scoped override. the sitting must be closed, and every remaining submission review must be finalized or marked unnecessary for the submission's current inventory. the revision and the integrity evidence revision you send must match the current ones. newly accepted evidence, or an edit to a waived review, makes the completion stale. you then acknowledge the change and complete again, which restarts the retention clock. an exact retry, or completing when the completion is already current, doesn't restart the clock. the completion, the fresh credential and permission checks, the audit record and the retry result are saved together. completing doesn't turn on cleanup or release retention holds. a refusal names what is in the way: `exam.records.sitting_not_closed`, `exam.records.reviews_pending`, or `exam.records.late_evidence_open` while evidence from before a seal may still arrive. `exam.conflict` means the records changed since you read them, so read them again. data retention post /api/v1/exams/{exam_id}/sittings/{exam_sitting_id}/records-completion session_required required authorization.request.invalid authorization.unavailable audit.unavailable request.invalid resource.not_found exam.invalid exam.conflict exam.records.late_evidence_open exam.records.reviews_pending exam.records.sitting_not_closed exam.unavailable idempotency.key_required idempotency.key_invalid idempotency.conflict idempotency.in_progress authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid"
   },
   {
     "id": "operation:releaseExamSittingResults",
@@ -4144,11 +4144,11 @@ export const searchEntries = [
     "kind": "endpoint",
     "group": "Data retention",
     "title": "Mark a Submission Review unnecessary",
-    "description": "Needs a Session and the separate `exam.records.complete` action, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The Sitting must be Closed, and the waiver revision, Review revision and discrepancy count you send must match the current ones. Send waiver revision 0 to record the first decision. A candidate can't waive their own Review. A waiver is rejected while Flags are still undecided, and for a Review that is already finalized. Newly accepted discrepancies or later edits invalidate the waiver. The private reason is stored only in the waiver record and the protected retry result. The audit record holds only the reason code and IDs. Once the integrity records are retired, this action and its replay are rejected.",
+    "description": "Needs a Session and the separate `exam.records.complete` action, held through current Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The Sitting must be Closed, and the waiver revision, Review revision and discrepancy count you send must match the current ones. Send waiver revision 0 to record the first decision. A candidate can't waive their own Review. A waiver is rejected while Flags are still undecided, and for a Review that is already finalized. Newly accepted discrepancies or later edits invalidate the waiver. The private reason is stored only in the waiver record and the protected retry result. The audit record holds only the reason code and IDs. Once the integrity records are retired, this action and its replay are rejected. A refusal names what is in the way: `exam.records.sitting_not_closed`, `exam.records.undecided_flags` or `exam.records.review_finalized`. `exam.conflict` means the inventory or the waiver changed since you read it, so read it again.",
     "href": "/api/reference/waive-submission-review",
     "method": "POST",
     "path": "/api/v1/exams/{exam_id}/sittings/{exam_sitting_id}/submissions/{submission_id}/review-waiver",
-    "searchText": "waivesubmissionreview mark a submission review unnecessary needs a session and the separate `exam.records.complete` action, held through current exam manager status and membership of the exact academic unit, or through its scoped override. the sitting must be closed, and the waiver revision, review revision and discrepancy count you send must match the current ones. send waiver revision 0 to record the first decision. a candidate can't waive their own review. a waiver is rejected while flags are still undecided, and for a review that is already finalized. newly accepted discrepancies or later edits invalidate the waiver. the private reason is stored only in the waiver record and the protected retry result. the audit record holds only the reason code and ids. once the integrity records are retired, this action and its replay are rejected. data retention post /api/v1/exams/{exam_id}/sittings/{exam_sitting_id}/submissions/{submission_id}/review-waiver session_required required authorization.request.invalid authorization.unavailable audit.unavailable request.invalid resource.not_found exam.invalid exam.conflict exam.unavailable idempotency.key_required idempotency.key_invalid idempotency.conflict idempotency.in_progress authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid"
+    "searchText": "waivesubmissionreview mark a submission review unnecessary needs a session and the separate `exam.records.complete` action, held through current exam manager status and membership of the exact academic unit, or through its scoped override. the sitting must be closed, and the waiver revision, review revision and discrepancy count you send must match the current ones. send waiver revision 0 to record the first decision. a candidate can't waive their own review. a waiver is rejected while flags are still undecided, and for a review that is already finalized. newly accepted discrepancies or later edits invalidate the waiver. the private reason is stored only in the waiver record and the protected retry result. the audit record holds only the reason code and ids. once the integrity records are retired, this action and its replay are rejected. a refusal names what is in the way: `exam.records.sitting_not_closed`, `exam.records.undecided_flags` or `exam.records.review_finalized`. `exam.conflict` means the inventory or the waiver changed since you read it, so read it again. data retention post /api/v1/exams/{exam_id}/sittings/{exam_sitting_id}/submissions/{submission_id}/review-waiver session_required required authorization.request.invalid authorization.unavailable audit.unavailable request.invalid resource.not_found exam.invalid exam.conflict exam.records.review_finalized exam.records.sitting_not_closed exam.records.undecided_flags exam.unavailable idempotency.key_required idempotency.key_invalid idempotency.conflict idempotency.in_progress authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid"
   },
   {
     "id": "operation:unarchiveExam",
@@ -8874,6 +8874,51 @@ export const searchEntries = [
     "description": "The ownership transfer would not change the owner.",
     "href": "/problems/exam.owner.no_changes",
     "searchText": "exam.owner.no_changes exam owner no changes 409 the ownership transfer would not change the owner."
+  },
+  {
+    "id": "problem:exam.records.late_evidence_open",
+    "kind": "problem",
+    "group": "Error codes / Exam records",
+    "title": "exam.records.late_evidence_open",
+    "description": "Evidence from before a Submission was sealed may still arrive; complete the records once that short window ends.",
+    "href": "/problems/exam.records.late_evidence_open",
+    "searchText": "exam.records.late_evidence_open exam records late evidence open 409 evidence from before a submission was sealed may still arrive; complete the records once that short window ends."
+  },
+  {
+    "id": "problem:exam.records.review_finalized",
+    "kind": "problem",
+    "group": "Error codes / Exam records",
+    "title": "exam.records.review_finalized",
+    "description": "The Submission Review is finalized, so it cannot be waived.",
+    "href": "/problems/exam.records.review_finalized",
+    "searchText": "exam.records.review_finalized exam records review finalized 409 the submission review is finalized, so it cannot be waived."
+  },
+  {
+    "id": "problem:exam.records.reviews_pending",
+    "kind": "problem",
+    "group": "Error codes / Exam records",
+    "title": "exam.records.reviews_pending",
+    "description": "An Attempt in the Sitting has no Submission yet, or a Submission Review is neither finalized nor waived for its current inventory.",
+    "href": "/problems/exam.records.reviews_pending",
+    "searchText": "exam.records.reviews_pending exam records reviews pending 409 an attempt in the sitting has no submission yet, or a submission review is neither finalized nor waived for its current inventory."
+  },
+  {
+    "id": "problem:exam.records.sitting_not_closed",
+    "kind": "problem",
+    "group": "Error codes / Exam records",
+    "title": "exam.records.sitting_not_closed",
+    "description": "The Exam Sitting must be closed first.",
+    "href": "/problems/exam.records.sitting_not_closed",
+    "searchText": "exam.records.sitting_not_closed exam records sitting not closed 409 the exam sitting must be closed first."
+  },
+  {
+    "id": "problem:exam.records.undecided_flags",
+    "kind": "problem",
+    "group": "Error codes / Exam records",
+    "title": "exam.records.undecided_flags",
+    "description": "A Flag on the Submission still needs a decision before its Review can be waived.",
+    "href": "/problems/exam.records.undecided_flags",
+    "searchText": "exam.records.undecided_flags exam records undecided flags 409 a flag on the submission still needs a decision before its review can be waived."
   },
   {
     "id": "problem:exam.resource.conflict",

@@ -1504,6 +1504,11 @@ components:
         - exam.manager.owner_protected
         - exam.not_found
         - exam.owner.no_changes
+        - exam.records.late_evidence_open
+        - exam.records.review_finalized
+        - exam.records.reviews_pending
+        - exam.records.sitting_not_closed
+        - exam.records.undecided_flags
         - exam.resource.conflict
         - exam.resource.content_invalid
         - exam.resource.invalid

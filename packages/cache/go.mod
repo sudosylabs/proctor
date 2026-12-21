@@ -6,7 +6,7 @@ module github.com/sudosylabs/proctor/packages/cache
 go 1.26.12
 
 require (
-	github.com/redis/rueidis v1.0.80
+	github.com/redis/rueidis v1.0.81
 	github.com/stretchr/testify v1.12.1
 )
 

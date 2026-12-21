@@ -26,6 +26,7 @@ func TestExamAuthoringStore(t *testing.T, ss store.Store) {
 	t.Run("CreateTheLongest", func(t *testing.T) { testExamAuthoringCreateTheLongest(t, ss) })
 	t.Run("EditDraft", func(t *testing.T) { testExamDraftEdit(t, ss) })
 	t.Run("ListCatalogAndArchive", func(t *testing.T) { testExamCatalogListAndArchive(t, ss) })
+	t.Run("ListCatalogBySitting", func(t *testing.T) { testExamCatalogSittingOrder(t, ss) })
 	t.Run("ManageManagersAndOwnership", func(t *testing.T) { testExamManagersAndOwnership(t, ss) })
 	t.Run("AuditAtomicity", func(t *testing.T) { testExamAuthoringAuditAtomicity(t, ss) })
 }

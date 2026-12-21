@@ -86,7 +86,7 @@ func testExamCatalogListAndArchive(t *testing.T, ss store.Store) {
 	require.Nil(t, strangerActions[first.Value.Exam.ID].PendingReview)
 	next, err := ss.ExamAuthoring().List(ctx, store.ExamListOptions{
 		ArchiveFilter: store.ExamArchiveActive, Limit: 1, Visibility: visibility,
-		BeforeUpdatedAt: page[0].UpdatedAt, BeforeExamID: page[0].ID,
+		After: &store.ExamListCursor{UpdatedAt: page[0].UpdatedAt, ExamID: page[0].ID},
 	})
 	require.NoError(t, err)
 	require.Len(t, next, 1)
@@ -238,4 +238,142 @@ func newExamArchive(t *testing.T, ctx context.Context, ss store.Store, examID mo
 	require.NoError(t, err)
 	return &store.ExamArchive{ExamID: examID, Authority: examAuthority(t, ctx, ss, examID, actorID, model.ActionExamManage),
 		ExpectedRevision: expectedRevision, AuditEventID: audit.ID}
+}
+
+// testExamCatalogSittingOrder lists exams by their summarized Sitting: the
+// four groups in order, each in its own direction, ties by exam ID, and the
+// same order when read a page at a time.
+func testExamCatalogSittingOrder(t *testing.T, ss store.Store) {
+	ctx := context.Background()
+	fixture := newExamSittingFixture(t, ctx, ss)
+	base := fixture.period.StartsAt.Add(time.Hour)
+	at := DatabaseNow(t, ss)
+	published := 0
+	revisions := map[model.ExamID]model.ExamRevisionID{}
+	publishedExam := func(key string) model.ExamID {
+		t.Helper()
+		published++
+		created := createCatalogExam(t, ctx, ss, fixture.unitID, fixture.actor.ID, at.Add(time.Duration(published)*time.Second), "sitting-order-"+key)
+		examID := created.Value.Exam.ID
+		publication, err := ss.ExamRevision().Publish(ctx, examRevisionPublication(t, ctx, ss, examID, fixture.actor.ID, fixture.unitID, 1),
+			examCommand(fixture.actor.ID, "exam.revision.publish", "sitting-order-publish-"+key, "sitting-order-publish-"+key+"-command"))
+		require.NoError(t, err)
+		revisions[examID] = publication.Revision.ID
+		return examID
+	}
+	scheduled := 0
+	sitting := func(examID model.ExamID, startAt time.Time, state model.ExamSittingState) {
+		t.Helper()
+		scheduled++
+		key := fmt.Sprintf("sitting-order-sitting-%d", scheduled)
+		endAt := startAt.Add(time.Hour)
+		value, err := model.NewExamSitting(model.NewExamSittingID(), examID, revisions[examID], fixture.class.ID, startAt, endAt,
+			model.ExamSittingJoinWindow{}, DatabaseNow(t, ss))
+		require.NoError(t, err)
+		openJob, deadlineJob := newExamSittingLifecycleJobs(t, value.ID, value.Revision, startAt, endAt)
+		_, err = ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: value, OpenJob: openJob, DeadlineJob: deadlineJob,
+			Authority:    examAuthority(t, ctx, ss, examID, fixture.actor.ID, model.ActionExamSittingCreate),
+			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
+			Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)},
+			examCommand(fixture.actor.ID, "exam.sitting.schedule", key, key+"-command"))
+		require.NoError(t, err)
+		if state != model.ExamSittingScheduled {
+			require.NoError(t, seeder(ss).SeedExamSittingState(ctx, value.ID, state))
+		}
+	}
+
+	// Each Sitting lasts an hour, so a running or ended one's end is its
+	// start plus an hour.
+	runningLater := publishedExam("running-later")
+	sitting(runningLater, base.Add(4*time.Hour), model.ExamSittingOpen)
+	runningSooner := publishedExam("running-sooner")
+	sitting(runningSooner, base.Add(2*time.Hour), model.ExamSittingPaused)
+	closingLast := publishedExam("closing-last")
+	sitting(closingLast, base.Add(9*time.Hour), model.ExamSittingClosing)
+	scheduledLater := publishedExam("scheduled-later")
+	sitting(scheduledLater, base.Add(3*time.Hour), model.ExamSittingScheduled)
+	scheduledSooner := publishedExam("scheduled-sooner")
+	sitting(scheduledSooner, base.Add(time.Hour), model.ExamSittingScheduled)
+	scheduledTieA, scheduledTieB := publishedExam("scheduled-tie-a"), publishedExam("scheduled-tie-b")
+	sitting(scheduledTieA, base.Add(5*time.Hour), model.ExamSittingScheduled)
+	sitting(scheduledTieB, base.Add(5*time.Hour), model.ExamSittingScheduled)
+	// A later scheduled Sitting is summarized over an earlier closed one, so
+	// the exam lists with the scheduled.
+	closedThenScheduled := publishedExam("closed-then-scheduled")
+	sitting(closedThenScheduled, base, model.ExamSittingClosed)
+	sitting(closedThenScheduled, base.Add(6*time.Hour), model.ExamSittingScheduled)
+	endedEarlier := publishedExam("ended-earlier")
+	sitting(endedEarlier, base.Add(7*time.Hour), model.ExamSittingClosed)
+	endedLater := publishedExam("ended-later")
+	sitting(endedLater, base.Add(8*time.Hour), model.ExamSittingCanceled)
+	unscheduledOlder := createCatalogExam(t, ctx, ss, fixture.unitID, fixture.actor.ID, at.Add(time.Hour), "sitting-order-unscheduled-older").Value.Exam.ID
+	unscheduledNewer := createCatalogExam(t, ctx, ss, fixture.unitID, fixture.actor.ID, at.Add(2*time.Hour), "sitting-order-unscheduled-newer").Value.Exam.ID
+
+	tieFirst, tieSecond := scheduledTieA, scheduledTieB
+	if tieSecond < tieFirst {
+		tieFirst, tieSecond = tieSecond, tieFirst
+	}
+	// The fixture's own exam has a published Revision and no Sitting.
+	want := []model.ExamID{
+		runningSooner, runningLater, closingLast,
+		scheduledSooner, scheduledLater, tieFirst, tieSecond, closedThenScheduled,
+		endedLater, endedEarlier,
+	}
+	wantGroups := []int{1, 1, 1, 2, 2, 2, 2, 2, 3, 3}
+	options := store.ExamListOptions{
+		AcademicUnitID: fixture.unitID, ArchiveFilter: store.ExamArchiveAll, Sort: store.ExamListBySitting, Limit: 50,
+		Visibility: store.ExamListVisibility{ActorUserID: fixture.actor.ID, OverrideAcademicUnitRootIDs: []model.AcademicUnitID{fixture.unitID}},
+	}
+	whole, err := ss.ExamAuthoring().List(ctx, options)
+	require.NoError(t, err)
+	ids := make([]model.ExamID, len(whole))
+	groups := make([]int, len(whole))
+	for index, summary := range whole {
+		ids[index], groups[index] = summary.ID, summary.SittingOrder.Group
+	}
+	require.Equal(t, want, ids[:len(want)], "exams with a Sitting, in order")
+	require.Equal(t, wantGroups, groups[:len(want)])
+	unscheduled := ids[len(want):]
+	require.Len(t, unscheduled, 3, "the two unscheduled exams and the fixture's")
+	require.Equal(t, []int{4, 4, 4}, groups[len(want):])
+	require.Less(t, slices.Index(unscheduled, unscheduledNewer), slices.Index(unscheduled, unscheduledOlder),
+		"the most recently updated unscheduled exam first")
+	for index := 1; index < len(unscheduled); index++ {
+		require.False(t, whole[len(want)+index].UpdatedAt.After(whole[len(want)+index-1].UpdatedAt), "unscheduled exams by last update")
+	}
+
+	total, err := ss.ExamAuthoring().Count(ctx, options, store.MaximumListCount)
+	require.NoError(t, err)
+	require.Equal(t, len(whole), total, "the count is the sort's whole list")
+
+	for _, limit := range []int{1, 2, 3} {
+		paged := []model.ExamID{}
+		page := options
+		page.Limit = limit
+		for range len(whole) + 1 {
+			items, listErr := ss.ExamAuthoring().List(ctx, page)
+			require.NoError(t, listErr)
+			for _, item := range items {
+				paged = append(paged, item.ID)
+			}
+			if len(items) < limit {
+				break
+			}
+			last := items[len(items)-1]
+			page.After = &store.ExamListCursor{Sitting: last.SittingOrder, ExamID: last.ID}
+		}
+		require.Equal(t, ids, paged, "pages of %d", limit)
+	}
+
+	var invalid *store.ErrInvalidInput
+	_, err = ss.ExamAuthoring().List(ctx, store.ExamListOptions{
+		ArchiveFilter: store.ExamArchiveAll, Sort: store.ExamListBySitting, Limit: 2, Visibility: options.Visibility,
+		After: &store.ExamListCursor{UpdatedAt: whole[0].UpdatedAt, ExamID: whole[0].ID},
+	})
+	require.ErrorAs(t, err, &invalid, "an updated cursor under the sitting sort")
+	_, err = ss.ExamAuthoring().List(ctx, store.ExamListOptions{
+		ArchiveFilter: store.ExamArchiveAll, Sort: store.ExamListByUpdated, Limit: 2, Visibility: options.Visibility,
+		After: &store.ExamListCursor{Sitting: whole[0].SittingOrder, ExamID: whole[0].ID},
+	})
+	require.ErrorAs(t, err, &invalid, "a sitting cursor under the updated sort")
 }

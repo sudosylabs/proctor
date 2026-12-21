@@ -157,11 +157,11 @@ func testExamCatalogBoundedPlan(t *testing.T, persistence *SQLStore) {
 		wantIndexes []string
 	}{
 		{name: "active global override keyset", options: store.ExamListOptions{
-			ArchiveFilter: store.ExamArchiveActive, Limit: 20, BeforeUpdatedAt: at.Add(4001 * time.Millisecond), BeforeExamID: ids[4001],
+			ArchiveFilter: store.ExamArchiveActive, Limit: 20, After: &store.ExamListCursor{UpdatedAt: at.Add(4001 * time.Millisecond), ExamID: ids[4001]},
 			Visibility: store.ExamListVisibility{ActorUserID: actor.ID, OverrideInstitutionWide: true},
 		}, wantIndexes: []string{"exams_active_updated_at_id_idx"}},
 		{name: "archived exact unit override keyset", options: store.ExamListOptions{
-			AcademicUnitID: unit.ID, ArchiveFilter: store.ExamArchiveArchived, Limit: 20, BeforeUpdatedAt: at.Add(4000 * time.Millisecond), BeforeExamID: ids[4000],
+			AcademicUnitID: unit.ID, ArchiveFilter: store.ExamArchiveArchived, Limit: 20, After: &store.ExamListCursor{UpdatedAt: at.Add(4000 * time.Millisecond), ExamID: ids[4000]},
 			Visibility: store.ExamListVisibility{ActorUserID: actor.ID, OverrideAcademicUnitRootIDs: []model.AcademicUnitID{unit.ID}},
 		}, wantIndexes: []string{"exams_archived_academic_unit_updated_at_id_idx", "exams_archived_updated_at_id_idx"}},
 		{name: "all exact unit ordinary", options: store.ExamListOptions{

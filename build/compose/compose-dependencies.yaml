@@ -62,7 +62,7 @@ services:
       - proctor-dev
 
   redis:
-    image: ${PROCTOR_REDIS_IMAGE:-redis:7.2.15-alpine3.21@sha256:05a97a479bc73de66f087dc05b569010772880f778cc8671fa6b8aadee32e5c6}
+    image: ${PROCTOR_REDIS_IMAGE:-redis:8.0.6-alpine3.21@sha256:5f61955be8ab2ccee9372b84ae4d4da2e2b156f87281e3f218544055e7ee04d4}
     command: [redis-server, --save, "", --appendonly, "no", --loglevel, warning]
     ports:
       - 127.0.0.1:${PROCTOR_REDIS_PORT:-16379}:6379

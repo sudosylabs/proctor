@@ -58,7 +58,7 @@ services:
       prometheus:
         condition: service_healthy
       loki:
-        condition: service_healthy
+        condition: service_started
     healthcheck:
       test: [CMD-SHELL, "wget -q -O /dev/null http://127.0.0.1:3000/api/health"]
       interval: 3s
@@ -75,19 +75,16 @@ services:
       - proctor-dev
 
   loki:
-    image: ${PROCTOR_LOKI_IMAGE:-grafana/loki:3.5.3@sha256:3165cecce301ce5b9b6e3530284b080934a05cd5cafac3d3d82edcb887b45ecd}
+    image: ${PROCTOR_LOKI_IMAGE:-grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e}
     command: [-config.file=/etc/loki/loki.yaml]
     ports:
       - 127.0.0.1:${PROCTOR_LOKI_PORT:-13100}:3100
     volumes:
       - ../observability/loki/loki.yaml:/etc/loki/loki.yaml:ro
       - loki-data:/loki
-    healthcheck:
-      test: [CMD, wget, --spider, --quiet, "http://127.0.0.1:3100/ready"]
-      interval: 3s
-      timeout: 3s
-      retries: 30
-      start_period: 5s
+    # The image has no shell or HTTP client and Loki has no readiness
+    # subcommand, so there is no healthcheck. Grafana and the collector retry
+    # until Loki answers, and dev-doctor checks /ready from the host.
     restart: unless-stopped
     read_only: true
     security_opt:
@@ -109,7 +106,7 @@ services:
       - ../../.build/dev/otel:/var/lib/otel
     depends_on:
       loki:
-        condition: service_healthy
+        condition: service_started
       jaeger:
         condition: service_healthy
     restart: unless-stopped

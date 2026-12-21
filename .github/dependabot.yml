@@ -38,6 +38,11 @@ updates:
     allow:
       - dependency-name: golang.org/x/tools/gopls
         dependency-type: all
+    # gopls 0.25 requires Go 1.27 and the repository builds with Go 1.26.
+    # Drop this when the Go toolchain moves to 1.27.
+    ignore:
+      - dependency-name: golang.org/x/tools/gopls
+        versions: ['>=0.25.0']
 
   - package-ecosystem: npm
     directories:
@@ -73,3 +78,7 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    # HAProxy stays on its long-term support branch (3.2); take patches only.
+    ignore:
+      - dependency-name: haproxy
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']

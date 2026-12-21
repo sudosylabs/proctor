@@ -407,13 +407,16 @@ func TestOwnerKeepsAHarvestAcrossAHostDrop(t *testing.T) {
 	r.running()
 	ctx, grant := t.Context(), r.grant()
 	drop.Store(true)
-	// The guest's edit loses to the editor's; the new file is stored, but
-	// confirming it finds the host gone.
+	// The guest's edit loses to the editor's; the new directory is stored,
+	// but confirming it finds the host gone. The stored change is a
+	// directory because a guest file can be observed half written, as a
+	// create and then a write, and the harvest stores such a file from the
+	// write without confirming it, so the drop would never come.
 	require.NoError(t, r.host.WriteGuest(ctx, grant, "src/main.py", []byte("guest\n")))
-	require.NoError(t, r.host.WriteGuest(ctx, grant, "src/other.txt", []byte("other\n")))
+	require.NoError(t, r.host.MkdirGuest(ctx, grant, "src/other"))
 	r.workspace.edit("src/main.py", "editor\n")
 	r.poke()
-	require.Eventually(t, r.workspaceHolds("src/other.txt", "other\n"), eventually, tick)
+	require.Eventually(t, func() bool { return r.workspace.directory("src/other") }, eventually, tick)
 	require.Eventually(t, func() bool { return !drop.Load() }, eventually, tick, "the confirmation never failed")
 	require.NoError(t, r.host.WriteGuest(ctx, grant, "src/later.txt", []byte("later\n")))
 	r.poke()

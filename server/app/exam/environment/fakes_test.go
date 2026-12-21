@@ -305,6 +305,14 @@ func (w *workspaceFake) file(name string) (string, bool) {
 	return string(item.body), true
 }
 
+// directory says whether the Workspace holds a directory at name.
+func (w *workspaceFake) directory(name string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	item := w.byPath(name)
+	return item != nil && item.kind == model.StarterWorkspaceEntryDirectory
+}
+
 func (w *workspaceFake) cursor() int64 {
 	w.mu.Lock()
 	defer w.mu.Unlock()

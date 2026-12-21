@@ -25,21 +25,21 @@ require (
 	github.com/nicksnyder/go-i18n/v2 v2.7.0
 	github.com/pdfcpu/pdfcpu v0.16.4
 	github.com/prometheus/client_golang v1.25.0
-	github.com/redis/rueidis v1.0.80
+	github.com/redis/rueidis v1.0.81
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
 	github.com/sudosylabs/execenv v0.10.1
-	github.com/sudosylabs/proctor/packages/cache v0.0.0-20261221085235-754180316cb1
+	github.com/sudosylabs/proctor/packages/cache v0.0.0-20261221102148-42eac7b4f77d
 	github.com/sudosylabs/proctor/packages/mail v0.0.0-20261212035633-303db15b7696
-	github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261221085235-754180316cb1
+	github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261221102148-42eac7b4f77d
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
 	go.opentelemetry.io/otel/trace v1.48.0
 	go.opentelemetry.io/proto/otlp v1.12.0
 	go.uber.org/goleak v1.3.0
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
 	golang.org/x/oauth2 v0.38.0

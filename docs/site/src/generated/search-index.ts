@@ -3132,11 +3132,11 @@ export const searchEntries = [
     "kind": "endpoint",
     "group": "Examinations",
     "title": "List Exams visible to the current principal",
-    "description": "Returns one row for each Exam you can see, most recently updated first. When you filter by Sitting state or schedule, an Exam is included only if at least one of its Sittings matches every Sitting filter you gave. To get the next page, send next_cursor back unchanged. A cursor does not give access to anything you could not already see.",
+    "description": "Returns one row for each Exam you can see, in the order sort chooses. When you filter by Sitting state or schedule, an Exam is included only if at least one of its Sittings matches every Sitting filter you gave. To get the next page, send next_cursor back unchanged. A cursor does not give access to anything you could not already see.",
     "href": "/api/reference/list-exams",
     "method": "GET",
     "path": "/api/v1/exams",
-    "searchText": "listexams list exams visible to the current principal returns one row for each exam you can see, most recently updated first. when you filter by sitting state or schedule, an exam is included only if at least one of its sittings matches every sitting filter you gave. to get the next page, send next_cursor back unchanged. a cursor does not give access to anything you could not already see. examinations get /api/v1/exams principal_required none authorization.denied authorization.request.invalid authorization.unavailable request.invalid exam.invalid exam.unavailable resource.not_found authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable idempotency.not_supported"
+    "searchText": "listexams list exams visible to the current principal returns one row for each exam you can see, in the order sort chooses. when you filter by sitting state or schedule, an exam is included only if at least one of its sittings matches every sitting filter you gave. to get the next page, send next_cursor back unchanged. a cursor does not give access to anything you could not already see. examinations get /api/v1/exams principal_required none authorization.denied authorization.request.invalid authorization.unavailable request.invalid exam.invalid exam.unavailable resource.not_found authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable idempotency.not_supported"
   },
   {
     "id": "operation:createExam",

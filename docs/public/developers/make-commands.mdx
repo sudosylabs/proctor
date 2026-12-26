@@ -30,7 +30,7 @@ disappear without notice.
 | Start only the hosted webapp with hot reload | `make run-webapp` |
 | Find out why the local environment is unhealthy | `make dev-doctor` |
 | Run the normal product checks | `make check` |
-| Run the full set of checks that CI runs | `make ci` |
+| Run the full product checks, including suites that need real dependencies | `make ci` |
 | Preview or check the documentation | `make docs-start` or `make docs-check` |
 | Run three active application nodes | `make run-cluster` |
 | Build and check a local release directory | `make package-verify` |
@@ -139,6 +139,7 @@ when the external database changes, even if your checkout hasn't.
 | `make integration` | Runs the server suites that need real dependencies, plus the shared Redis-cache and SMTP-mail conformance suites. **Effect:** temporary runtime state. |
 | `make e2e` | Builds the webapp and server, starts one real node with throwaway PostgreSQL and Mailpit on loopback, and runs the Chromium end-to-end journeys in `webapp/tests/e2e`. Use `E2E_ARGS` to pass arguments to Playwright. **Effect:** generated output and temporary runtime state, removed on exit. |
 | `make independent-modules` | Tests, race-tests, vets and builds all four Go modules with the Go workspace turned off. **Effect:** read-only. |
+| `make independent-modules-build` | Does the same for the `packages/*` modules, but only vets and builds the server. CI runs this on every change, and the full target every night. **Effect:** read-only. |
 | `make module-pins-check` | Fails when the server's `go.mod` pins a `packages/*` module at content that differs from the working tree, and prints the pin to use. **Effect:** read-only. |
 | `make ci` | Runs `check`, the dependency-backed integration suites, the independent-module and module-pin checks, and the release-package check. **Effect:** generated output and temporary runtime state. |
 

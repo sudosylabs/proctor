@@ -11,7 +11,7 @@ name: Nightly test stress
 # safely; that run doubles the suite's time, so pull requests skip it. Its
 # reports are kept apart from the flake report, which would count a failure
 # that only rehearsal causes as an ordinary flake: a failure there shows as a
-# failed nightly run.
+# failed nightly run. Last, it tests every Go module with the workspace off.
 on:
   schedule:
     - cron: '13 2 * * *'
@@ -32,12 +32,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
-      # The same memory cap and skip as the CI race job. Go's default
+      # The same memory cap and skips as the CI race jobs. Go's default
       # ten-minute limit covers all six runs of a package's binary together;
       # one race run of httpapi alone takes about 95 seconds at 4 CPUs and
       # several minutes at 1, so every night timed out before a real flake
       # could show. The job's own limit still bounds the whole run.
-      GO_TEST_RACE_FLAGS: -p 2 -count=3 -cpu=1,4 -timeout 90m -skip '^TestRouteErrorTablesMatchReachableCodes$$'
+      GO_TEST_RACE_FLAGS: -p 2 -count=3 -cpu=1,4 -timeout 90m -skip '^(TestRouteErrorTablesMatchReachableCodes|TestOpenAPISchemaIsValid)$$'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,12 +47,42 @@ jobs:
           token: ${{ github.token }}
       - name: Stress the server suite
         run: make -C server test-race
-      # The flake report reads artifacts by these names.
+      # The flake report reads artifacts whose names end in -test-reports.
       - name: Retain test reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: hermetic-test-reports
+          name: stress-test-reports
+          path: .build/ci/
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: warn
+
+  # Pull requests only vet and build the server with the workspace off, because
+  # the module pins make it the same code but for a few indirect versions.
+  standalone:
+    name: Independent modules, with the server suite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # CI checks both without the race detector. Under it, the
+      # whole-module route analysis exceeds the runner's memory, and compiling
+      # the OpenAPI document takes two minutes on one goroutine.
+      GO_TEST_RACE_FLAGS: -p 2 -skip '^(TestRouteErrorTablesMatchReachableCodes|TestOpenAPISchemaIsValid)$$'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          token: ${{ github.token }}
+      - name: Verify independent modules
+        run: make independent-modules
+      - name: Retain test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: independent-test-reports
           path: .build/ci/
           include-hidden-files: true
           retention-days: 14

@@ -25,7 +25,7 @@ GOPRIVATE ?= github.com/sudosylabs/proctor
 
 export PROCTOR_POSTGRES_PORT PROCTOR_REDIS_PORT PROCTOR_MINIO_PORT PROCTOR_MAILPIT_SMTP_PORT PROCTOR_MAILPIT_HTTP_PORT GOPRIVATE
 
-.PHONY: check architecture generate errors-generate errors-check actions-check i18n-check openapi-build openapi-check openapi-validate openapi-agreement asyncapi-build asyncapi-check test test-race vet build package mail-templates-install mail-templates-generate mail-templates-check mail-templates-test mail-preview postgres-up postgres-down postgres-logs redis-up redis-logs minio-up minio-logs mailpit-up mailpit-down mailpit-logs integration-all integration-postgres integration-rehearse integration-redis integration-s3 integration-providers integration-realtime independent-modules phase-file-jobs phase-access-onboarding phase-transactional-mail conformance-postgres conformance-realtime
+.PHONY: check architecture generate errors-generate errors-check actions-check i18n-check openapi-build openapi-check openapi-validate openapi-agreement asyncapi-build asyncapi-check test test-race vet build package mail-templates-install mail-templates-generate mail-templates-check mail-templates-test mail-preview postgres-up postgres-down postgres-logs redis-up redis-logs minio-up minio-logs mailpit-up mailpit-down mailpit-logs integration-all integration-postgres integration-rehearse integration-redis integration-s3 integration-providers integration-realtime independent-modules phase-file-jobs phase-access-onboarding phase-transactional-mail conformance-postgres conformance-realtime integration-package independent-packages independent-server-build independent-server-test
 
 check: architecture errors-check actions-check i18n-check openapi-agreement asyncapi-check test test-race vet
 
@@ -74,8 +74,17 @@ test:
 	$(GO_TEST) ./...
 	$(GO_TEST) -tags dev -run '^TestServiceEnvironment' .
 
+# CI runs the slowest package on a machine of its own: it names that package
+# in TEST_RACE_PACKAGES, and leaves it out of the other run with
+# TEST_RACE_EXCLUDE, so a new package always lands in the second.
+TEST_RACE_PACKAGES ?= ./...
+TEST_RACE_EXCLUDE ?=
+
 test-race:
-	$(GO_TEST) -race $(GO_TEST_RACE_FLAGS) ./...
+	@set -eu; \
+	packages=$$(go list $(TEST_RACE_PACKAGES)); \
+	$(if $(strip $(TEST_RACE_EXCLUDE)),excluded=$$(go list $(TEST_RACE_EXCLUDE)); packages=$$(printf '%s\n' "$$packages" | grep -vxF "$$excluded");) \
+	$(GO_TEST) -race $(GO_TEST_RACE_FLAGS) $$packages
 
 vet:
 	go vet ./...
@@ -155,22 +164,40 @@ INTEGRATION_PACKAGE_PARALLELISM ?= 2
 # default of 100.
 INTEGRATION_TEST_PARALLELISM ?= 4
 
+# The packages with an integration-tagged file. The others hold no test that
+# needs a service, and the test target already runs them.
+INTEGRATION_PACKAGES = $(shell grep -rlE '^//go:build .*integration' --include='*.go' . | xargs -n1 dirname | sort -u)
+# CI runs the longest packages as integration-package jobs and leaves them out
+# here, so a new package always lands in this target.
+INTEGRATION_EXCLUDE ?=
+
+INTEGRATION_SERVICES_ENV = PROCTOR_TEST_DATABASE_URL='$(PROCTOR_TEST_DATABASE_URL)' \
+	PROCTOR_TEST_S3_ENDPOINT='$(PROCTOR_TEST_S3_ENDPOINT)' \
+	PROCTOR_TEST_REDIS_ADDRESS='$(PROCTOR_TEST_REDIS_ADDRESS)' \
+	PROCTOR_TEST_MAIL_SMTP_ADDRESS='$(PROCTOR_TEST_MAIL_SMTP_ADDRESS)' \
+	PROCTOR_TEST_MAILPIT_HTTP_URL='$(PROCTOR_TEST_MAILPIT_HTTP_URL)'
+
 integration-all:
 	@set -eu; \
 	cleanup() { $(COMPOSE) down --remove-orphans; }; \
 	trap cleanup EXIT INT TERM; \
 	$(COMPOSE) up --detach --wait postgres redis mailpit minio; \
-	packages=$$(go list ./... | grep -v '/cmd/ptool/devseed$$'); \
-	PROCTOR_TEST_DATABASE_URL='$(PROCTOR_TEST_DATABASE_URL)' \
-	PROCTOR_TEST_S3_ENDPOINT='$(PROCTOR_TEST_S3_ENDPOINT)' \
-	PROCTOR_TEST_REDIS_ADDRESS='$(PROCTOR_TEST_REDIS_ADDRESS)' \
-	PROCTOR_TEST_MAIL_SMTP_ADDRESS='$(PROCTOR_TEST_MAIL_SMTP_ADDRESS)' \
-	PROCTOR_TEST_MAILPIT_HTTP_URL='$(PROCTOR_TEST_MAILPIT_HTTP_URL)' \
-		$(GO_TEST) -tags=integration -timeout=25m -p=$(INTEGRATION_PACKAGE_PARALLELISM) -parallel=$(INTEGRATION_TEST_PARALLELISM) $$packages -count=1; \
-	PROCTOR_TEST_DATABASE_URL='$(PROCTOR_TEST_DATABASE_URL)' \
-	PROCTOR_TEST_MAIL_SMTP_ADDRESS='$(PROCTOR_TEST_MAIL_SMTP_ADDRESS)' \
-	PROCTOR_TEST_MAILPIT_HTTP_URL='$(PROCTOR_TEST_MAILPIT_HTTP_URL)' \
+	$(INTEGRATION_SERVICES_ENV) \
+		$(GO_TEST) -tags=integration -timeout=25m -p=$(INTEGRATION_PACKAGE_PARALLELISM) -parallel=$(INTEGRATION_TEST_PARALLELISM) $(filter-out ./cmd/ptool/devseed $(INTEGRATION_EXCLUDE),$(INTEGRATION_PACKAGES)) -count=1; \
+	$(INTEGRATION_SERVICES_ENV) \
 		$(GO_TEST) -tags=integration -timeout=25m ./cmd/ptool/devseed -count=1
+
+# integration-package runs one package alone, with the database load
+# integration-all spreads over two. SHARD=1/2 runs the first half of its tests.
+integration-package:
+	@test -n "$(PACKAGE)" || { echo 'PACKAGE is required, such as ./store/sqlstore' >&2; exit 2; }
+	@set -eu; \
+	selection=$$(node ../build/ci/test-shard.mjs '$(or $(SHARD),1/1)' '$(PACKAGE)'); \
+	cleanup() { $(COMPOSE) down --remove-orphans; }; \
+	trap cleanup EXIT INT TERM; \
+	$(COMPOSE) up --detach --wait postgres redis mailpit minio; \
+	$(INTEGRATION_SERVICES_ENV) \
+		$(GO_TEST) -tags=integration -timeout=25m -parallel=8 "$$selection" $(PACKAGE) -count=1
 
 # integration-postgres discovers every integration-tagged test in the
 # PostgreSQL-backed packages, so a new test runs without editing this file.
@@ -242,15 +269,25 @@ integration-s3:
 	PROCTOR_TEST_DATABASE_URL='$(PROCTOR_TEST_DATABASE_URL)' \
 		$(GO_TEST) -tags=integration . -run '^(TestFilePurgeStorageIntegrationOnS3|TestAttemptWorkspaceContentIntegrationOnS3)$$' -count=1
 
-independent-modules:
+independent-modules: independent-packages independent-server-build independent-server-test
+
+independent-packages:
 	@set -eu; \
-	for module in ../packages/cache ../packages/mail ../packages/vfs .; do \
+	for module in ../packages/cache ../packages/mail ../packages/vfs; do \
 		(cd "$$module" && \
 			GOWORK=off $(GO_TEST) ./... && \
 			GOWORK=off $(GO_TEST) -race $(GO_TEST_RACE_FLAGS) ./... && \
 			GOWORK=off go vet ./... && \
 			GOWORK=off go build ./...); \
 	done
+
+independent-server-build:
+	GOWORK=off go vet ./...
+	GOWORK=off go build ./...
+
+independent-server-test:
+	GOWORK=off $(GO_TEST) ./...
+	GOWORK=off $(GO_TEST) -race $(GO_TEST_RACE_FLAGS) ./...
 
 phase-file-jobs: check integration-postgres integration-s3 independent-modules
 

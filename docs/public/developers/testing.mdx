@@ -60,6 +60,7 @@ tests off the network, and run them in parallel where it's safe.
 | What it tests | Command |
 | --- | --- |
 | Every tagged server integration test | `make -C server integration-all` |
+| One server package's integration tests, or one shard of them | `make -C server integration-package PACKAGE=./store/sqlstore SHARD=1/2` |
 | PostgreSQL Store, migrations and application behavior | `make -C server integration-postgres` |
 | Redis cache conformance | `make -C server integration-redis` |
 | S3-compatible VFS and server file content | `make -C server integration-s3` |
@@ -69,6 +70,10 @@ tests off the network, and run them in parallel where it's safe.
 These targets start pinned dependencies, wait until they're healthy, and
 remove them after the tests. If a service the test needs isn't available, the
 test fails. It never quietly reports success.
+
+CI runs the longest packages with `integration-package`, each on its own
+machine, and everything else with `make integration`. A new integration test
+or package is picked up without a workflow change.
 
 Server integration tests carry the `integration` build tag. That keeps the
 default `test`, `test-race` and `check` targets self-contained: they don't
@@ -196,8 +201,8 @@ example `make e2e E2E_ARGS='--grep MFA'`. Install the pinned browser once with
 When a test fails, the trace, screenshot and HTML report stay in
 `.build/e2e/run/report`. Open a trace with
 `npx --prefix webapp playwright show-trace <trace.zip>`. CI runs this check
-after the self-contained job, and on failure it uploads the same files plus
-the server log.
+beside the other jobs, and on failure it uploads the same files plus the
+server log.
 
 ### 5. Checks across modules and the whole product
 
@@ -207,13 +212,17 @@ make check
 ```
 
 `independent-modules` runs test, race, vet and build with `GOWORK=off` for all
-four Go modules. The root `check` covers the build scripts, the webapp, the
-documentation, transactional-mail template freshness and the self-contained
-server check. The template check needs Node, so it lives in the root check
-rather than in `make -C server check`, which doesn't need Node.
+four Go modules. On every change, CI runs `make independent-modules-build`
+instead, which only vets and builds the server, because the module pins make
+it the same code the other jobs test. The full target runs every night.
+
+The root `check` covers the build scripts, the webapp, the documentation,
+transactional-mail template freshness and the self-contained server check. The
+template check needs Node, so it lives in the root check rather than in
+`make -C server check`, which doesn't need Node.
 
 When your change calls for packaging and every suite that needs real
-dependencies, run the full CI check:
+dependencies, run the full product check:
 
 ```sh
 make ci

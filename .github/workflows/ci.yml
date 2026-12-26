@@ -15,7 +15,7 @@ on:
         type: string
         default: ''
       build-release:
-        description: Build Linux distribution archives after the quality gates.
+        description: Build Linux distribution archives beside the quality gates.
         type: boolean
         default: true
 
@@ -77,17 +77,224 @@ jobs:
         env:
           LINT_BASE_REV: ${{ steps.lint-base.outputs.revision }}
         run: make quality
-      - name: Verify CI tooling
-        run: node --test build/ci/*.test.mjs
 
-  hermetic:
-    name: Hermetic and independent modules
+  # The jobs from here to `standalone` cover `make check`, `make integration`
+  # and `make module-pins-check`. A target added to one of those needs a step
+  # in one of these. They run at once, so keep each near seven minutes.
+  web:
+    name: Webapp, documentation and build scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          token: ${{ github.token }}
+      - name: Check webapp
+        run: make webapp-static-check
+      - name: Check brand artwork and build scripts
+        if: ${{ !cancelled() }}
+        run: make brand-check build-scripts-check
+      - name: Check documentation site
+        if: ${{ !cancelled() }}
+        run: make docs-check
+      - name: Check mail templates
+        if: ${{ !cancelled() }}
+        run: make mail-templates-check
+      - name: Retain webapp test and coverage reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-reports
+          path: .build/ci/
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: warn
+
+  browser:
+    name: Webapp browser tests ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          token: ${{ github.token }}
+      - name: Install locked webapp dependencies
+        run: make webapp-install
+      - name: Install matching browsers and Linux dependencies
+        working-directory: webapp
+        run: npx --no-install playwright install --with-deps chromium firefox webkit
+      - name: Run browser tests
+        run: make webapp-browser-check BROWSER_SHARD=${{ matrix.shard }}/${{ strategy.job-total }}
+      - name: Retain browser traces and HTML reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-${{ matrix.shard }}-reports
+          path: .build/ci/
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: warn
+
+  server:
+    name: Server contracts and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          token: ${{ github.token }}
+      # Hosted runners have stopped mid test with no failing test and no log, so
+      # the jobs that use the most memory sample it.
+      - name: Start runner resource sampler
+        run: build/scripts/runner-resources start
+      # The architecture and OpenAPI agreement tests run with the server tests.
+      - name: Check server contracts and static rules
+        run: make -C server errors-check actions-check i18n-check openapi-check asyncapi-check vet
+      - name: Run server tests
+        if: ${{ !cancelled() }}
+        run: make -C server test
+      - name: Report runner resources and kernel kills
+        if: ${{ always() }}
+        run: build/scripts/runner-resources report
+      - name: Retain test and coverage reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-test-reports
+          path: .build/ci/
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: warn
+
+  race:
+    name: Server race tests (${{ matrix.suite }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: httpapi
+            packages: TEST_RACE_PACKAGES=./httpapi
+          - suite: others
+            packages: TEST_RACE_EXCLUDE=./httpapi
+    env:
+      # The server job checks both without the race detector. Under it, the
+      # whole-module route analysis exceeds the runner's memory, and compiling
+      # the OpenAPI document takes two minutes on one goroutine.
+      GO_TEST_RACE_FLAGS: -p 2 -skip '^(TestRouteErrorTablesMatchReachableCodes|TestOpenAPISchemaIsValid)$$'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          token: ${{ github.token }}
+      # Hosted runners have stopped mid test with no failing test and no log, so
+      # the jobs that use the most memory sample it.
+      - name: Start runner resource sampler
+        run: build/scripts/runner-resources start
+      - name: Run server race tests
+        run: make -C server test-race ${{ matrix.packages }}
+      - name: Report runner resources and kernel kills
+        if: ${{ always() }}
+        run: build/scripts/runner-resources report
+      - name: Retain test and coverage reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: race-${{ matrix.suite }}-test-reports
+          path: .build/ci/
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: warn
+
+  integration:
+    name: Integration (${{ matrix.suite }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: server
+            target: -C server integration-package PACKAGE=./integration
+          - suite: store-1
+            target: -C server integration-package PACKAGE=./store/sqlstore SHARD=1/2
+          - suite: store-2
+            target: -C server integration-package PACKAGE=./store/sqlstore SHARD=2/2
+          # Everything the suites above leave out.
+          - suite: others
+            target: integration INTEGRATION_EXCLUDE='./integration ./store/sqlstore'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          token: ${{ github.token }}
+      - name: Run dependency-backed suites
+        run: make ${{ matrix.target }}
+      - name: Retain integration test and coverage reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: integration-${{ matrix.suite }}-test-reports
+          path: .build/ci/
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: warn
+
+  # Most flaky tests are flaky from their first commit, so each test a pull
+  # request adds or edits runs many times under the race detector.
+  changed:
+    name: Stress new and changed tests
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      # The standard suites check the route error tables. Race instrumentation
-      # puts the whole-module analysis over the hosted runner's memory budget.
-      GO_TEST_RACE_FLAGS: -p 2 -skip '^TestRouteErrorTablesMatchReachableCodes$$'
+      BASE: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The stress compares the change with its base.
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          token: ${{ github.token }}
+      - name: Stress new and changed tests
+        run: node build/ci/changed-tests.mjs "$BASE"
+      - name: Stress new and changed integration tests
+        if: ${{ !cancelled() }}
+        run: make -C server integration-changed BASE="$BASE"
+      - name: Retain stress test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: changed-test-reports
+          path: .build/ci/
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: warn
+
+  standalone:
+    name: Independent modules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,110 +304,19 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           token: ${{ github.token }}
-      - name: Install locked webapp dependencies
-        run: make webapp-install
-      - name: Install matching browsers and Linux dependencies
-        working-directory: webapp
-        run: npx --no-install playwright install --with-deps chromium firefox webkit
-      # The runner has been stopped mid gate with no failing test and no log.
-      # Each target of `make check` (build/make/test.mk) runs as its own step,
-      # so a stop names the target and earlier steps keep their logs, and a
-      # sampler records memory and the largest processes every 15 seconds.
-      # Keep these steps in step with the `check` and `server-check` targets.
-      - name: Start runner resource sampler
-        run: |
-          nproc
-          free -m
-          df -h "$GITHUB_WORKSPACE" /tmp
-          mkdir -p .build/ci
-          nohup bash -c 'while :; do
-            printf "%s mem_used=%sM mem_avail=%sM swap_used=%sM load=%s\n" \
-              "$(date -u +%H:%M:%S)" \
-              "$(free -m | awk "/^Mem:/{print \$3}")" \
-              "$(free -m | awk "/^Mem:/{print \$7}")" \
-              "$(free -m | awk "/^Swap:/{print \$3}")" \
-              "$(cut -d" " -f1-3 /proc/loadavg)"
-            ps -eo rss=,args= --sort=-rss | head -5 | awk "{printf \"  %6dM %s\n\", \$1/1024, substr(\$0, index(\$0,\$2), 120)}"
-            sleep 15
-          done' > .build/ci/runner-resources.log 2>&1 &
-      - name: Check brand artwork and build scripts
-        run: make brand-check build-scripts-check
-      - name: Check webapp
-        if: ${{ !cancelled() }}
-        run: make webapp-check
-      - name: Check documentation site
-        if: ${{ !cancelled() }}
-        run: make docs-check
-      - name: Check mail templates
-        if: ${{ !cancelled() }}
-        run: make mail-templates-check
-      - name: Check server contracts and static rules
-        if: ${{ !cancelled() }}
-        run: make -C server architecture errors-check actions-check i18n-check openapi-agreement asyncapi-check vet
-      - name: Run server tests
-        if: ${{ !cancelled() }}
-        run: make -C server test
-      - name: Run server race tests
-        if: ${{ !cancelled() }}
-        run: make -C server test-race
-      # Most flaky tests are flaky from their first commit, so each test a
-      # pull request adds or edits runs 20 times under the race detector.
-      - name: Stress new and changed tests
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: node build/ci/changed-tests.mjs "$BASE"
-      - name: Report runner resources and kernel kills
-        if: ${{ always() }}
-        run: |
-          free -m
-          echo "Highest memory use sampled:"
-          sort -t= -k2 -n -r <(grep -o 'mem_used=[0-9]*' .build/ci/runner-resources.log) | head -1 || true
-          echo "Last samples:"
-          tail -n 120 .build/ci/runner-resources.log || true
-          echo "Kernel out-of-memory kills:"
-          sudo dmesg -T | grep -iE 'out of memory|oom-kill|killed process' || echo none
+      # The pin check proves that the server's standalone build uses the module
+      # code the other jobs test. The nightly run repeats the server's tests
+      # with the workspace off, which differ only in a few indirect versions.
+      - name: Verify internal module pins
+        run: make module-pins-check
       - name: Verify independent modules
         if: ${{ !cancelled() }}
-        run: make independent-modules
-      - name: Verify internal module pins
-        if: ${{ !cancelled() }}
-        run: make module-pins-check
-      - name: Retain tests, coverage, browser traces, and HTML reports
-        if: ${{ always() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: hermetic-test-reports
-          path: .build/ci/
-          include-hidden-files: true
-          retention-days: 14
-          if-no-files-found: warn
-
-  integration:
-    name: Dependency-backed integration
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # The changed-test stress compares the change with its base.
-          fetch-depth: 0
-      - uses: ./.github/actions/setup
-        with:
-          token: ${{ github.token }}
-      - name: Run server and reusable-adapter integration suites
-        run: make integration
-      - name: Stress new and changed integration tests
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: make -C server integration-changed BASE="$BASE"
-      - name: Retain integration test and coverage reports
+        run: make independent-modules-build
+      - name: Retain test and coverage reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: integration-test-reports
+          name: standalone-test-reports
           path: .build/ci/
           include-hidden-files: true
           retention-days: 14
@@ -238,7 +354,6 @@ jobs:
 
   e2e:
     name: Browser end-to-end against a real server
-    needs: [hermetic]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -267,9 +382,10 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+  # The archives build beside the quality gates. release.yml publishes them only
+  # after every job in this workflow has passed.
   release:
     name: Reproducible release artifacts
-    needs: [quality, hermetic, integration, cluster, e2e]
     if: ${{ github.event_name != 'push' || github.ref_type != 'tag' || inputs.build-release }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30

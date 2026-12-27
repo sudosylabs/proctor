@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "generate": "node scripts/templates.mjs build",
@@ -16,6 +16,7 @@
   "overrides": {
     "css-what": "8.1.0",
     "glob": "15.0.3",
-    "minimatch": "11.0.12"
+    "minimatch": "11.0.12",
+    "parse5": "8.1.1"
   }
 }

@@ -146,6 +146,27 @@ Open `index.html` in that directory to inspect every HTML alternative; each
 entry also links to its plain-text equivalent. Preview output is untracked and
 must not be written below this source directory.
 
+## Dependency advisories
+
+The toolchain runs only when a maintainer or CI generates the templates, and
+reads only the sources in this directory. The `package.json` overrides hold
+patched transitive releases that MJML's dependencies do not yet admit. Remove
+an override once they do. `parse5` 8 is an ES module that cheerio loads with
+`require`, which is why Node 22.12 is the minimum.
+
+The vulnerability workflow accepts two high advisories in `domutils` and fails
+on any other high or critical one:
+
+- `GHSA-42h4-gpjh-8xhf`: `removeSubsets()` is slow on many nested nodes.
+  Generation can reach it through cheerio, but only with these templates.
+- `GHSA-67qx-9g9r-35qr`: `getFeed()` multiplies media in nested feed items.
+  Nothing in the toolchain calls it.
+
+Both are fixed only in `domutils` 4.1.0. cheerio 1.2.0, the latest release,
+still needs `domutils` 3, and its selectors throw when 4 is forced on it.
+Remove both IDs from `.github/workflows/security.yml` and
+`build/ci/npm-audit.test.mjs` once MJML's dependencies can use a fixed release.
+
 ## Adding or translating a message
 
 1. Add the key to the closed `model.MailTemplateKey` catalog and add the required

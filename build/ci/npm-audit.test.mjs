@@ -70,14 +70,22 @@ test("high findings need valid advisory evidence, including indirect dependencie
 
 test("all npm audit jobs retain their scanner status and accept only documented advisories", async () => {
   const workflow = await readFile(new URL("../../.github/workflows/security.yml", import.meta.url), "utf8");
-  const readme = await readFile(new URL("../../docs/site/README.md", import.meta.url), "utf8");
   assert.equal(workflow.match(/npm audit (?:--omit=dev )?--audit-level=high --json .* \|\| audit_status=\$\?/g)?.length, 3);
   assert.equal(workflow.match(/node .*npm-audit\.mjs .* "\$audit_status"/g)?.length, 3);
   assert.doesNotMatch(workflow, /npm audit .*\|\| true/);
   assert.doesNotMatch(workflow, /--audit-level=(?:info|low|moderate|critical|none)/);
-  const command = workflow.match(/node \.\.\/\.\.\/build\/ci\/npm-audit\.mjs [^\n]+/)?.[0];
-  assert.ok(command, "the docs audit step runs build/ci/npm-audit.mjs");
-  const accepted = command.match(/GHSA(?:-[a-z0-9]{4}){3}/g) ?? [];
-  assert.deepEqual(accepted, []);
-  for (const id of accepted) assert.match(readme, new RegExp(id));
+  const domutils = ["GHSA-42h4-gpjh-8xhf", "GHSA-67qx-9g9r-35qr"];
+  for (const [report, directory, expected] of [
+    ["webapp-audit", "webapp", []],
+    ["docs-audit", "docs/site", domutils],
+    ["templates-audit", "server/templates", domutils],
+  ]) {
+    const command = workflow.match(new RegExp(`node .*npm-audit\\.mjs "\\$RUNNER_TEMP/${report}\\.json" [^\\n]+`))?.[0];
+    assert.ok(command, `the ${directory} audit step runs build/ci/npm-audit.mjs`);
+    const accepted = command.match(/GHSA(?:-[a-z0-9]{4}){3}/g) ?? [];
+    assert.deepEqual(accepted, expected);
+    if (accepted.length === 0) continue;
+    const readme = await readFile(new URL(`../../${directory}/README.md`, import.meta.url), "utf8");
+    for (const id of accepted) assert.match(readme, new RegExp(id));
+  }
 });

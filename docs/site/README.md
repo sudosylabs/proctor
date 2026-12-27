@@ -212,6 +212,8 @@ upstream declarations do not yet admit:
 
 - `tinypool` 2.2.0 for Docusaurus' static-rendering worker pool, the version
   line the next Docusaurus major already declares;
+- `parse5` 8.1.1 for the raw-HTML step of Docusaurus' MDX loader and for
+  cheerio, which both still ask for 7.x;
 - `postcss-selector-parser` 7.1.7 under the cssnano 6 minifier chain, which
   otherwise resolves an unpatched 6.x release; and
 - `serialize-javascript`, `uuid` and `yaml` at patched releases.
@@ -220,9 +222,20 @@ Remove an override once its upstream declares a patched range. The production
 build, which renders through the worker pool and minifies every stylesheet,
 covers their runtime compatibility.
 
-`npm audit --omit=dev` reports no high or critical advisory, and the
-vulnerability workflow accepts none: `build/ci/npm-audit.mjs` fails on any
-high or critical advisory. Accepting one means adding its GHSA ID to the docs
+The vulnerability workflow accepts two high advisories in `domutils` and
+fails on any other high or critical one:
+
+- `GHSA-42h4-gpjh-8xhf`: `removeSubsets()` is slow on many nested nodes.
+- `GHSA-67qx-9g9r-35qr`: `getFeed()` multiplies media in nested feed items.
+
+Both are fixed only in `domutils` 4.1.0. cheerio 1.2.0, the latest release,
+still needs `domutils` 3, and its selectors throw when 4 is forced on it.
+Both need untrusted HTML or feeds, while this build reads only repository
+content. cheerio is used only to write blog feeds, and the blog is off.
+Nothing in the toolchain calls `getFeed()`. Remove both IDs once Docusaurus
+and its `renderkid` dependency can use a fixed `domutils`.
+
+Accepting another means adding its GHSA ID to the docs
 audit step in `.github/workflows/security.yml`, explaining here why no
 compatible fix exists, and updating `build/ci/npm-audit.test.mjs`. Re-run the
 audit after each Docusaurus upgrade.

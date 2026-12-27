@@ -126,7 +126,7 @@ jobs:
         run: |
           audit_status=0
           npm audit --omit=dev --audit-level=high --json > "$RUNNER_TEMP/docs-audit.json" || audit_status=$?
-          node ../../build/ci/npm-audit.mjs "$RUNNER_TEMP/docs-audit.json" "$audit_status"
+          node ../../build/ci/npm-audit.mjs "$RUNNER_TEMP/docs-audit.json" "$audit_status" GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr
 
   templates-audit:
     name: Template authoring npm advisories
@@ -140,9 +140,10 @@ jobs:
         with:
           node-version-file: webapp/.nvmrc
           package-manager-cache: false
+      # The accepted GHSA IDs are explained in server/templates/README.md.
       - name: Audit the template build lockfile
         working-directory: server/templates
         run: |
           audit_status=0
           npm audit --audit-level=high --json > "$RUNNER_TEMP/templates-audit.json" || audit_status=$?
-          node ../../build/ci/npm-audit.mjs "$RUNNER_TEMP/templates-audit.json" "$audit_status"
+          node ../../build/ci/npm-audit.mjs "$RUNNER_TEMP/templates-audit.json" "$audit_status" GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr

@@ -74,9 +74,9 @@ test:
 	$(GO_TEST) ./...
 	$(GO_TEST) -tags dev -run '^TestServiceEnvironment' .
 
-# CI runs the slowest package on a machine of its own: it names that package
-# in TEST_RACE_PACKAGES, and leaves it out of the other run with
-# TEST_RACE_EXCLUDE, so a new package always lands in the second.
+# CI runs the slowest packages on machines of their own: each run names its
+# packages in TEST_RACE_PACKAGES. The last run leaves all of those out with
+# TEST_RACE_EXCLUDE, so a new package always lands in one of them.
 TEST_RACE_PACKAGES ?= ./...
 TEST_RACE_EXCLUDE ?=
 

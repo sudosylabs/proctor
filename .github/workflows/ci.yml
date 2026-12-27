@@ -189,8 +189,10 @@ jobs:
         include:
           - suite: httpapi
             packages: TEST_RACE_PACKAGES=./httpapi
+          - suite: app
+            packages: TEST_RACE_PACKAGES=./app/...
           - suite: others
-            packages: TEST_RACE_EXCLUDE=./httpapi
+            packages: TEST_RACE_EXCLUDE="./httpapi ./app/..."
     env:
       # The server job checks both without the race detector. Under it, the
       # whole-module route analysis exceeds the runner's memory, and compiling

@@ -28,6 +28,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: webapp/.nvmrc
+      # Every job that runs Go tests names its artifact <job>-test-reports.
       # Each artifact goes in its own directory with its commit beside it, so
       # reports from before they recorded their own commit still count.
       - name: Download retained test reports
@@ -38,7 +39,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$REPORTS"
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
-            --jq '.artifacts[] | select(.expired | not) | select(.name == "hermetic-test-reports" or .name == "integration-test-reports") | [.id, .workflow_run.head_sha] | @tsv' |
+            --jq '.artifacts[] | select(.expired | not) | select((.name | endswith("-test-reports")) and .name != "rehearsal-test-reports") | [.id, .workflow_run.head_sha] | @tsv' |
           while IFS=$'\t' read -r id sha; do
             directory="$REPORTS/$id"
             mkdir -p "$directory"

@@ -238,7 +238,7 @@
       "sha256": "f5e71ca0e2768e8e82aa13902e01845361b812e4561fab92c506ec80d4a1e294"
     }
   ],
-  "go:github.com/mattermost/morph@v1.1.0": [
+  "go:github.com/mattermost/morph@v1.2.0": [
     {
       "file": "release/github.com-mattermost-morph-LICENSE-1a844335.txt",
       "sha256": "1a844335dff43a4ea001027472c1472915ca42bef9661e8f6c94beddd706d16a"

@@ -1,0 +1,48 @@
+#!/bin/sh
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# Record a Linux CI runner's memory and largest processes while a job runs. A
+# hosted runner that runs out of memory stops with no failing test and no log;
+# the samples printed so far then show what it was doing.
+
+set -eu
+
+log=${2:-.build/ci/runner-resources.log}
+
+sample() {
+	while :; do
+		free -m | awk -v now="$(date -u +%H:%M:%S)" -v load="$(cut -d' ' -f1-3 /proc/loadavg)" '
+			/^Mem:/ { used = $3; available = $7 }
+			/^Swap:/ { swap = $3 }
+			END { printf "%s mem_used=%sM mem_avail=%sM swap_used=%sM load=%s\n", now, used, available, swap, load }'
+		ps -eo rss=,args= --sort=-rss | head -5 | awk '{ printf "  %6dM %s\n", $1 / 1024, substr($0, index($0, $2), 120) }'
+		sleep 15
+	done
+}
+
+case "${1:-}" in
+	start)
+		nproc
+		free -m
+		df -h . /tmp
+		mkdir -p "$(dirname "$log")"
+		nohup "$0" sample >"$log" 2>&1 &
+		;;
+	sample)
+		sample
+		;;
+	report)
+		free -m
+		echo 'Highest memory use sampled:'
+		grep -o 'mem_used=[0-9]*' "$log" | sort -t= -k2 -n -r | head -1 || true
+		echo 'Last samples:'
+		tail -n 120 "$log" || true
+		echo 'Kernel out-of-memory kills:'
+		sudo dmesg -T | grep -iE 'out of memory|oom-kill|killed process' || echo none
+		;;
+	*)
+		printf 'usage: %s start|report [LOG]\n' "$0" >&2
+		exit 2
+		;;
+esac

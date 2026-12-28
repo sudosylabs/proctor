@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Sudosy Labs. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-only
 
-.PHONY: check e2e brand-check brand-copy build-scripts-check webapp-install webapp-check docs-install docs-start docs-check mail-templates-install mail-templates-check server-check integration independent-modules module-pins-check ci
+.PHONY: check e2e brand-check brand-copy build-scripts-check webapp-install webapp-check webapp-static-check webapp-browser-check docs-install docs-start docs-check mail-templates-install mail-templates-check server-check integration independent-modules independent-modules-build module-pins-check ci
 
 check: brand-check build-scripts-check webapp-check docs-check mail-templates-check server-check ## Run the hermetic product gate.
 
@@ -33,6 +33,12 @@ webapp-install:
 
 webapp-check: webapp-install
 	cd "$(WEBAPP_DIR)" && $(NPM) run check
+
+webapp-static-check: webapp-install ## Check the hosted webapp without its browser tests.
+	cd "$(WEBAPP_DIR)" && $(NPM) run check:static
+
+webapp-browser-check: webapp-install ## Run the webapp browser tests, or one shard with BROWSER_SHARD=1/2.
+	cd "$(WEBAPP_DIR)" && $(NPM) run test:browser $(if $(BROWSER_SHARD),-- --shard='$(BROWSER_SHARD)')
 
 docs-install:
 	@NPM_COMMAND="$(NPM)" "$(ROOT_DIR)/build/scripts/npm-ci-locked" "$(DOCS_SITE_DIR)"
@@ -71,6 +77,10 @@ e2e: dev-tools webapp-build ## Run the browser end-to-end suite against one real
 independent-modules: ## Verify every Go module outside workspace assistance.
 	@GO="$(GO)" "$(ROOT_DIR)/build/scripts/check-standalone-healthcheck" "$(SERVER_DIR)"
 	$(MAKE) -C "$(SERVER_DIR)" independent-modules
+
+independent-modules-build: ## Like independent-modules, but only vet and build the server.
+	@GO="$(GO)" "$(ROOT_DIR)/build/scripts/check-standalone-healthcheck" "$(SERVER_DIR)"
+	$(MAKE) -C "$(SERVER_DIR)" independent-packages independent-server-build
 
 module-pins-check: ## Verify the server pins each packages/* module at its current content and keeps the genproto requirement.
 	@"$(ROOT_DIR)/build/scripts/check-module-pins" "$(ROOT_DIR)"

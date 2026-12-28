@@ -24,16 +24,18 @@ import (
 )
 
 type ListQuery struct {
-	AcademicUnitID  model.AcademicUnitID
-	Query           string
-	ArchiveFilter   store.ExamArchiveFilter
-	SittingStates   []model.ExamSittingState
-	EndsAfter       time.Time
-	StartsBefore    time.Time
-	BeforeUpdatedAt time.Time
-	BeforeExamID    model.ExamID
-	HasSittings     *bool
-	Limit           int
+	AcademicUnitID model.AcademicUnitID
+	Query          string
+	ArchiveFilter  store.ExamArchiveFilter
+	SittingStates  []model.ExamSittingState
+	EndsAfter      time.Time
+	StartsBefore   time.Time
+	// Sort defaults to store.ExamListByUpdated. After continues a page in
+	// that sort.
+	Sort        store.ExamListSort
+	After       *store.ExamListCursor
+	HasSittings *bool
+	Limit       int
 }
 
 // CatalogPage is one page of visible exams; HasMore reports that another
@@ -53,7 +55,8 @@ type ArchiveCommand struct {
 }
 
 // ListExams returns one page of the exams the caller may see. Limit defaults
-// to 50 and the archive filter to active exams.
+// to 50, the archive filter to active exams and the sort to the most recently
+// updated first.
 func (a *Authoring) ListExams(ctx context.Context, inv invocation.Invocation, query ListQuery) (_ CatalogPage, resultErr error) {
 	defer func() { resultErr = publicFailures.Present(resultErr) }()
 	if query.Limit == 0 {
@@ -62,27 +65,29 @@ func (a *Authoring) ListExams(ctx context.Context, inv invocation.Invocation, qu
 	if query.ArchiveFilter == "" {
 		query.ArchiveFilter = store.ExamArchiveActive
 	}
+	if query.Sort == "" {
+		query.Sort = store.ExamListByUpdated
+	}
 
 	query.Query = strings.TrimSpace(query.Query)
 	principal := inv.Principal()
 	if principal.Validate() != nil ||
 		query.Limit < 1 ||
-		query.Limit > 200 ||
-		(query.BeforeUpdatedAt.IsZero() != query.BeforeExamID.IsZero()) {
+		query.Limit > 200 {
 		return CatalogPage{}, apperror.Invalid("exam.invalid", "list_query")
 	}
 
 	options := store.ExamListOptions{
-		AcademicUnitID:  query.AcademicUnitID,
-		Query:           strings.TrimSpace(query.Query),
-		ArchiveFilter:   query.ArchiveFilter,
-		BeforeUpdatedAt: query.BeforeUpdatedAt,
-		SittingStates:   append([]model.ExamSittingState(nil), query.SittingStates...),
-		EndsAfter:       model.TimeUTC(query.EndsAfter),
-		StartsBefore:    model.TimeUTC(query.StartsBefore),
-		BeforeExamID:    query.BeforeExamID,
-		HasSittings:     query.HasSittings,
-		Limit:           query.Limit + 1,
+		AcademicUnitID: query.AcademicUnitID,
+		Query:          strings.TrimSpace(query.Query),
+		ArchiveFilter:  query.ArchiveFilter,
+		SittingStates:  append([]model.ExamSittingState(nil), query.SittingStates...),
+		EndsAfter:      model.TimeUTC(query.EndsAfter),
+		StartsBefore:   model.TimeUTC(query.StartsBefore),
+		Sort:           query.Sort,
+		After:          query.After,
+		HasSittings:    query.HasSittings,
+		Limit:          query.Limit + 1,
 	}
 	if err := options.Validate(); err != nil {
 		var input *store.ErrInvalidInput
@@ -111,7 +116,7 @@ func (a *Authoring) ListExams(ctx context.Context, inv invocation.Invocation, qu
 		page.Items = []store.ExamSummary{}
 	}
 
-	total, consistent, err := paging.CountFirst(query.BeforeExamID.IsZero(), len(page.Items), func(maximum int) (int, error) {
+	total, consistent, err := paging.CountFirst(query.After == nil, len(page.Items), func(maximum int) (int, error) {
 		return a.exams.Count(ctx, options, maximum)
 	})
 	if err != nil {

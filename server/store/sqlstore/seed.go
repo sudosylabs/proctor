@@ -124,6 +124,31 @@ func (ss *SQLStore) SeedExpiredSession(ctx context.Context, id model.SessionID) 
 	return err
 }
 
+// SeedExamSittingState moves one sitting straight to state, with the
+// lifecycle timestamps and reason that state requires, so a test can hold a
+// sitting in any state without running its jobs. The schedule is unchanged.
+func (ss *SQLStore) SeedExamSittingState(ctx context.Context, id model.ExamSittingID, state model.ExamSittingState) error {
+	if !state.IsValid() {
+		return errors.New("unknown Sitting state")
+	}
+	result, err := ss.GetMaster().Exec(ctx, `UPDATE exam_sittings SET state = $1::text,
+		opened_at = CASE WHEN $1::text IN ('open', 'paused', 'closing', 'closed') THEN updated_at END,
+		paused_at = CASE WHEN $1::text = 'paused' THEN updated_at END,
+		closing_at = CASE WHEN $1::text IN ('closing', 'closed') THEN updated_at END,
+		closed_at = CASE WHEN $1::text = 'closed' THEN updated_at END,
+		canceled_at = CASE WHEN $1::text = 'canceled' THEN updated_at END,
+		reason_code = CASE WHEN $1::text IN ('closing', 'closed') THEN 'manager_closed'
+			WHEN $1::text = 'canceled' THEN 'manager_canceled' END
+		WHERE id = $2`, string(state), id.String())
+	if err != nil {
+		return err
+	}
+	if changed, err := result.RowsAffected(); err != nil || changed != 1 {
+		return errors.Join(errors.New("no such Sitting"), err)
+	}
+	return nil
+}
+
 // SeedLateEvidenceDeadline shortens one test attempt's late execution
 // evidence window, so a test need not move the clock past it.
 func (ss *SQLStore) SeedLateEvidenceDeadline(ctx context.Context, attemptID model.ExamAttemptID, deadline time.Time) error {

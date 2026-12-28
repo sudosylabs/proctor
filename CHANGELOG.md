@@ -10,6 +10,10 @@ module when a change is not server-only. No module has been released yet.
 
 ### Added
 
+- Server: `GET /api/v1/exams?sort=sitting` lists exams by the Sitting each
+  one summarizes: running first, then scheduled, then ended, then exams
+  with none. Exam list cursors now record their sort.
+
 - Server: System Administrators can test, preview, save and roll back every installation settings category from Desktop. Exam-affecting changes can wait for an idle installation. Node status reports apply errors and pending restarts. Restart changes require a passing test. Storage moves require an empty installation and fence uploads until serving nodes converge. Other administrators receive change notices for sign-in, host and network settings, and file storage.
 
 - Server: `proctor keys rotate` stages a new settings key for a rolling

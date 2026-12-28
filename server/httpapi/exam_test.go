@@ -92,7 +92,8 @@ func TestExamHTTPListUsesBoundedCatalogQueryAndSummary(t *testing.T) {
 	require.False(t, bytes.Contains(response.Body.Bytes(), []byte("policy")))
 	before := time.Date(2026, 8, 13, 7, 6, 5, 432123789, time.UTC)
 	wantBefore := time.Date(2026, 8, 13, 7, 6, 5, 432123000, time.UTC)
-	cursor, err := encodeExamCatalogCursor(examCatalogCursor{UpdatedAt: before.Format(time.RFC3339Nano), ExamID: examID.String()})
+	require.Equal(t, store.ExamListByUpdated, f.exams.lists[0].Sort, "the default sort")
+	cursor, err := encodeExamCatalogCursor(examCatalogCursor{Sort: "updated", UpdatedAt: before.Format(time.RFC3339Nano), ExamID: examID.String()}, store.ExamListByUpdated)
 	require.NoError(t, err)
 	second := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/exams?cursor="+url.QueryEscape(cursor), nil)
 	second.Header.Set("Authorization", "Bearer credential")
@@ -100,8 +101,9 @@ func TestExamHTTPListUsesBoundedCatalogQueryAndSummary(t *testing.T) {
 	httpAPI.ServeHTTP(secondResponse, second)
 	require.Equal(t, http.StatusOK, secondResponse.Code, "catalog cursor forwarding = %d lists=%#v body=%s", secondResponse.Code, f.exams.lists, secondResponse.Body.String())
 	require.Len(t, f.exams.lists, 2, "catalog cursor forwarding = %d body=%s", secondResponse.Code, secondResponse.Body.String())
-	require.True(t, f.exams.lists[1].BeforeUpdatedAt.Equal(wantBefore), "catalog cursor forwarding = %d lists=%#v body=%s", secondResponse.Code, f.exams.lists, secondResponse.Body.String())
-	require.Equal(t, examID, f.exams.lists[1].BeforeExamID, "catalog cursor forwarding = %d lists=%#v body=%s", secondResponse.Code, f.exams.lists, secondResponse.Body.String())
+	require.NotNil(t, f.exams.lists[1].After, "catalog cursor forwarding = %d lists=%#v body=%s", secondResponse.Code, f.exams.lists, secondResponse.Body.String())
+	require.True(t, f.exams.lists[1].After.UpdatedAt.Equal(wantBefore), "catalog cursor forwarding = %d lists=%#v body=%s", secondResponse.Code, f.exams.lists, secondResponse.Body.String())
+	require.Equal(t, examID, f.exams.lists[1].After.ExamID, "catalog cursor forwarding = %d lists=%#v body=%s", secondResponse.Code, f.exams.lists, secondResponse.Body.String())
 	malformed := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/exams?cursor=not-a-cursor", nil)
 	malformed.Header.Set("Authorization", "Bearer credential")
 	malformedResponse := httptest.NewRecorder()
@@ -112,22 +114,104 @@ func TestExamHTTPListUsesBoundedCatalogQueryAndSummary(t *testing.T) {
 
 func TestExamCatalogCursorRoundTripsAndRejectsInvalidInput(t *testing.T) {
 	t.Parallel()
-	cursor := examCatalogCursor{UpdatedAt: "2026-08-14T08:00:00.123456789Z", ExamID: model.NewExamID().String()}
-	encodedCursor, err := encodeExamCatalogCursor(cursor)
+	cursor := examCatalogCursor{Sort: "updated", UpdatedAt: "2026-08-14T08:00:00.123456789Z", ExamID: model.NewExamID().String()}
+	encodedCursor, err := encodeExamCatalogCursor(cursor, store.ExamListByUpdated)
 	require.NoError(t, err)
-	got, err := decodeExamCatalogCursor(encodedCursor)
+	got, err := decodeExamCatalogCursor(encodedCursor, store.ExamListByUpdated)
 	require.NoError(t, err, "cursor")
 	require.Equal(t, cursor, got, "cursor")
-	_, err = decodeExamCatalogCursor("not-a-cursor")
+	_, err = decodeExamCatalogCursor("not-a-cursor", store.ExamListByUpdated)
 	require.Error(t, err, "invalid cursor accepted")
 	for _, version := range []string{"0", "1"} {
-		versioned := []byte(`{"version":` + version + `,"updated_at":"2026-08-14T08:00:00Z","exam_id":"` + cursor.ExamID + `"}`)
-		_, err = decodeExamCatalogCursor(base64.RawURLEncoding.EncodeToString(versioned))
+		versioned := []byte(`{"version":` + version + `,"sort":"updated","updated_at":"2026-08-14T08:00:00Z","exam_id":"` + cursor.ExamID + `"}`)
+		_, err = decodeExamCatalogCursor(base64.RawURLEncoding.EncodeToString(versioned), store.ExamListByUpdated)
 		require.Error(t, err, "versioned cursor accepted")
 	}
 	encoded, _ := json.Marshal(cursor)
-	_, err = decodeExamCatalogCursor(base64.RawURLEncoding.EncodeToString(append(encoded, []byte(`{}`)...)))
+	_, err = decodeExamCatalogCursor(base64.RawURLEncoding.EncodeToString(append(encoded, []byte(`{}`)...)), store.ExamListByUpdated)
 	require.Error(t, err, "cursor with trailing JSON accepted")
+
+	group, key := store.ExamSittingOrderEnded, int64(-1_786_500_000_000_000)
+	sitting := examCatalogCursor{Sort: "sitting", SittingGroup: &group, SittingKey: &key, ExamID: cursor.ExamID}
+	encodedSitting, err := encodeExamCatalogCursor(sitting, store.ExamListBySitting)
+	require.NoError(t, err)
+	gotSitting, err := decodeExamCatalogCursor(encodedSitting, store.ExamListBySitting)
+	require.NoError(t, err, "sitting cursor")
+	require.Equal(t, sitting, gotSitting, "sitting cursor")
+	_, err = decodeExamCatalogCursor(encodedSitting, store.ExamListByUpdated)
+	require.Error(t, err, "a sitting cursor continued the updated sort")
+	_, err = decodeExamCatalogCursor(encodedCursor, store.ExamListBySitting)
+	require.Error(t, err, "an updated cursor continued the sitting sort")
+	examID := cursor.ExamID
+	updated, bySitting := store.ExamListByUpdated, store.ExamListBySitting
+	for _, test := range []struct {
+		name     string
+		sort     store.ExamListSort
+		position string
+	}{
+		{"no sort", updated, `{"updated_at":"2026-08-14T08:00:00Z","exam_id":"` + examID + `"}`},
+		{"updated with group", updated, `{"sort":"updated","updated_at":"2026-08-14T08:00:00Z","sitting_group":1,"exam_id":"` + examID + `"}`},
+		{"sitting without key", bySitting, `{"sort":"sitting","sitting_group":1,"exam_id":"` + examID + `"}`},
+		{"sitting without group", bySitting, `{"sort":"sitting","sitting_key":5,"exam_id":"` + examID + `"}`},
+		{"sitting group too low", bySitting, `{"sort":"sitting","sitting_group":0,"sitting_key":5,"exam_id":"` + examID + `"}`},
+		{"sitting group too high", bySitting, `{"sort":"sitting","sitting_group":5,"sitting_key":5,"exam_id":"` + examID + `"}`},
+		{"sitting with updated", bySitting, `{"sort":"sitting","updated_at":"2026-08-14T08:00:00Z","sitting_group":1,"sitting_key":5,"exam_id":"` + examID + `"}`},
+		{"sitting key not whole", bySitting, `{"sort":"sitting","sitting_group":1,"sitting_key":5.5,"exam_id":"` + examID + `"}`},
+	} {
+		_, err = decodeExamCatalogCursor(base64.RawURLEncoding.EncodeToString([]byte(test.position)), test.sort)
+		require.Error(t, err, test.name)
+	}
+}
+
+func TestExamHTTPListSortsBySittingAndContinuesThatSort(t *testing.T) {
+	t.Parallel()
+	logger, _ := routetest.NewLogger(t)
+	principal := testExamHTTPPrincipal()
+	f := newExamFixture(t, principal)
+	first, last := model.NewExamID(), model.NewExamID()
+	summary := func(id model.ExamID, order store.ExamSittingOrder) store.ExamSummary {
+		return store.ExamSummary{ID: id, AcademicUnitID: f.unitID, CreatorUserID: principal.UserID, OwnerUserID: principal.UserID,
+			Title: "Systems", UpdatedAt: time.Date(2026, 8, 14, 8, 0, 0, 0, time.UTC), Revision: 1, ManagerCount: 1, SittingOrder: order}
+	}
+	lastOrder := store.ExamSittingOrder{Group: store.ExamSittingOrderScheduled, Key: 1_786_700_000_000_000}
+	f.exams.listed = []store.ExamSummary{
+		summary(first, store.ExamSittingOrder{Group: store.ExamSittingOrderRunning, Key: 1_786_600_000_000_000}),
+		summary(last, lastOrder),
+		summary(model.NewExamID(), store.ExamSittingOrder{Group: store.ExamSittingOrderNone, Key: -1_786_500_000_000_000}),
+	}
+	httpAPI := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, examResource(f.authoring, f.people))
+	get := func(query string) *httptest.ResponseRecorder {
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/exams?"+query, nil)
+		request.Header.Set("Authorization", "Bearer credential")
+		response := httptest.NewRecorder()
+		httpAPI.ServeHTTP(response, request)
+		return response
+	}
+
+	response := get("sort=sitting&limit=2")
+	require.Equal(t, http.StatusOK, response.Code, "list = %d: %s", response.Code, response.Body.String())
+	require.Len(t, f.exams.lists, 1)
+	require.Equal(t, store.ExamListBySitting, f.exams.lists[0].Sort)
+	require.Nil(t, f.exams.lists[0].After)
+	var page struct {
+		NextCursor string `json:"next_cursor"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &page))
+	cursor, err := decodeExamCatalogCursor(page.NextCursor, store.ExamListBySitting)
+	require.NoError(t, err, "the next cursor continues the sitting sort")
+	require.Equal(t, last.String(), cursor.ExamID, "the cursor is the last exam on the page")
+
+	next := get("sort=sitting&limit=2&cursor=" + url.QueryEscape(page.NextCursor))
+	require.Equal(t, http.StatusOK, next.Code, "next = %d: %s", next.Code, next.Body.String())
+	require.Len(t, f.exams.lists, 2)
+	require.Equal(t, &store.ExamListCursor{Sitting: lastOrder, ExamID: last}, f.exams.lists[1].After)
+
+	mismatched := get("limit=2&cursor=" + url.QueryEscape(page.NextCursor))
+	assertHTTPProblem(t, mismatched, http.StatusBadRequest, "request.invalid")
+	for _, query := range []string{"sort=name", "sort=", "sort=sitting&sort=updated", "sort=SITTING"} {
+		assertHTTPProblem(t, get(query), http.StatusBadRequest, "request.invalid")
+	}
+	require.Len(t, f.exams.lists, 2, "a rejected sort or cursor reached the Exam Store")
 }
 
 func TestExamManagerHTTPListAndMutationsUseStrictBoundedContracts(t *testing.T) {
@@ -487,7 +571,7 @@ func TestExamOpenAPIDocument(t *testing.T) {
 	document := readOpenAPIDocument(t)
 	var listOperation openAPIOperation
 	require.NoError(t, json.Unmarshal(document.Paths[model.APIURLSuffix+"/exams"]["get"], &listOperation))
-	require.Equal(t, []string{"academic_unit_id", "archive_state", "cursor", "ends_after", "has_sittings", "limit", "q", "sitting_state", "starts_before"}, academicStructureQueryParameterNames(listOperation.Parameters))
+	require.Equal(t, []string{"academic_unit_id", "archive_state", "cursor", "ends_after", "has_sittings", "limit", "q", "sitting_state", "sort", "starts_before"}, academicStructureQueryParameterNames(listOperation.Parameters))
 }
 
 func TestEditExamDraftTextOpenAPISchemaRequiresANonNullAuthoredValue(t *testing.T) {

@@ -22,6 +22,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/store"
 )
 
 func assertHTTPProblem(t *testing.T, response *httptest.ResponseRecorder, status int, code string) {
@@ -87,10 +88,10 @@ func TestResourceCursorContracts(t *testing.T) {
 		},
 		{
 			name: "Exam catalog", encode: func() (string, error) {
-				return encodeExamCatalogCursor(examCatalogCursor{UpdatedAt: at.Format(time.RFC3339Nano), ExamID: examID})
-			}, decode: func(raw string) (any, error) { return decodeExamCatalogCursor(raw) },
-			want: examCatalogCursor{UpdatedAt: at.Format(time.RFC3339Nano), ExamID: examID}, plainKeyset: examID,
-			malformed: fmt.Sprintf(`{"updated_at":"invalid","exam_id":%q}`, examID),
+				return encodeExamCatalogCursor(examCatalogCursor{Sort: "updated", UpdatedAt: at.Format(time.RFC3339Nano), ExamID: examID}, store.ExamListByUpdated)
+			}, decode: func(raw string) (any, error) { return decodeExamCatalogCursor(raw, store.ExamListByUpdated) },
+			want: examCatalogCursor{Sort: "updated", UpdatedAt: at.Format(time.RFC3339Nano), ExamID: examID}, plainKeyset: examID,
+			malformed: fmt.Sprintf(`{"sort":"updated","updated_at":"invalid","exam_id":%q}`, examID),
 		},
 		{
 			name: "Exam Manager", encode: func() (string, error) {

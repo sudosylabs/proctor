@@ -29,9 +29,16 @@ type archiveExamRequest struct {
 	ExpectedExamRevision int64 `json:"expected_revision"`
 }
 
+// examCatalogCursor is the keyset of the last exam on a page, in the sort
+// that produced it: updated_at under `updated`, sitting_group and
+// sitting_key (store.ExamSittingOrder, carried back unchanged) under
+// `sitting`.
 type examCatalogCursor struct {
-	UpdatedAt string `json:"updated_at"`
-	ExamID    string `json:"exam_id"`
+	Sort         string `json:"sort"`
+	UpdatedAt    string `json:"updated_at,omitempty"`
+	SittingGroup *int   `json:"sitting_group,omitempty"`
+	SittingKey   *int64 `json:"sitting_key,omitempty"`
+	ExamID       string `json:"exam_id"`
 }
 
 type examSummaryResponse struct {
@@ -373,7 +380,7 @@ func (h examHandlers) list(request route.Request) (route.Result, error) {
 		return route.Result{}, err
 	}
 	response := examListResponse{Items: make([]examSummaryResponse, 0, len(page.Items))}
-	if response.Total, response.TotalIsLowerBound, err = route.PageTotal(page.Total, !query.BeforeExamID.IsZero()); err != nil {
+	if response.Total, response.TotalIsLowerBound, err = route.PageTotal(page.Total, query.After != nil); err != nil {
 		return route.Result{}, err
 	}
 	for _, item := range page.Items {
@@ -391,10 +398,14 @@ func (h examHandlers) list(request route.Request) (route.Result, error) {
 
 	if page.HasMore {
 		last := page.Items[len(page.Items)-1]
-		response.NextCursor, err = encodeExamCatalogCursor(examCatalogCursor{
-			UpdatedAt: model.FormatRFC3339(last.UpdatedAt),
-			ExamID:    last.ID.String(),
-		})
+		cursor := examCatalogCursor{Sort: string(query.Sort), ExamID: last.ID.String()}
+		if query.Sort == store.ExamListBySitting {
+			group, key := last.SittingOrder.Group, last.SittingOrder.Key
+			cursor.SittingGroup, cursor.SittingKey = &group, &key
+		} else {
+			cursor.UpdatedAt = model.FormatRFC3339(last.UpdatedAt)
+		}
+		response.NextCursor, err = encodeExamCatalogCursor(cursor, query.Sort)
 		if err != nil {
 			return route.Result{}, route.Unpresentable(err)
 		}
@@ -490,8 +501,16 @@ func examIDFromRequest(request route.Request) (model.ExamID, error) {
 }
 
 func examListQuery(request *http.Request) (exam.ListQuery, error) {
-	query := exam.ListQuery{ArchiveFilter: store.ExamArchiveActive, Limit: 50}
+	query := exam.ListQuery{ArchiveFilter: store.ExamArchiveActive, Sort: store.ExamListByUpdated, Limit: 50}
 	values := request.URL.Query()
+	switch raw := values["sort"]; {
+	case len(raw) == 0:
+	case len(raw) == 1 && (raw[0] == string(store.ExamListByUpdated) || raw[0] == string(store.ExamListBySitting)):
+		query.Sort = store.ExamListSort(raw[0])
+	default:
+		return query, errors.New("sort must be updated or sitting")
+	}
+
 	query.Query = values.Get("q")
 	if raw := values.Get("academic_unit_id"); raw != "" {
 		unitID, err := model.ParseAcademicUnitID(raw)
@@ -566,39 +585,53 @@ func examListQuery(request *http.Request) (exam.ListQuery, error) {
 	}
 
 	if raw := values.Get("cursor"); raw != "" {
-		cursor, err := decodeExamCatalogCursor(raw)
+		cursor, err := decodeExamCatalogCursor(raw, query.Sort)
 		if err != nil {
 			return query, err
 		}
 
-		query.BeforeUpdatedAt, err = model.ParseRFC3339(cursor.UpdatedAt)
-		if err != nil {
-			return query, errors.New("invalid Exam catalog cursor")
+		after := &store.ExamListCursor{ExamID: model.ExamID(cursor.ExamID)}
+		if query.Sort == store.ExamListBySitting {
+			after.Sitting = store.ExamSittingOrder{Group: *cursor.SittingGroup, Key: *cursor.SittingKey}
+		} else {
+			// The spec validated the time already.
+			updatedAt, _ := model.ParseRFC3339(cursor.UpdatedAt)
+			after.UpdatedAt = model.TimeUTC(updatedAt)
 		}
-
-		query.BeforeUpdatedAt = model.TimeUTC(query.BeforeUpdatedAt)
-		query.BeforeExamID = model.ExamID(cursor.ExamID)
+		query.After = after
 	}
 
 	return query, nil
 }
 
-func encodeExamCatalogCursor(cursor examCatalogCursor) (string, error) {
-	return route.EncodeCursor(cursor, examCatalogCursorSpec())
+func encodeExamCatalogCursor(cursor examCatalogCursor, sort store.ExamListSort) (string, error) {
+	return route.EncodeCursor(cursor, examCatalogCursorSpec(sort))
 }
 
-func decodeExamCatalogCursor(raw string) (examCatalogCursor, error) {
-	return route.DecodeCursor(raw, examCatalogCursorSpec())
+func decodeExamCatalogCursor(raw string, sort store.ExamListSort) (examCatalogCursor, error) {
+	return route.DecodeCursor(raw, examCatalogCursorSpec(sort))
 }
 
-func examCatalogCursorSpec() route.CursorSpec[examCatalogCursor] {
+// examCatalogCursorSpec accepts only a cursor made under sort, holding that
+// sort's keyset and no other.
+func examCatalogCursorSpec(sort store.ExamListSort) route.CursorSpec[examCatalogCursor] {
 	return route.CursorSpec[examCatalogCursor]{
 		Label:                "Exam catalog",
 		MaximumEncodedLength: route.DefaultMaximumCursorLength,
-		Members:              []string{"updated_at", "exam_id"},
+		Members:              []string{"sort", "updated_at", "sitting_group", "sitting_key", "exam_id"},
 		Validate: func(cursor examCatalogCursor) error {
+			if cursor.Sort != string(sort) || !model.ExamID(cursor.ExamID).IsValid() {
+				return errors.New("invalid Exam catalog keyset")
+			}
+			if sort == store.ExamListBySitting {
+				if cursor.UpdatedAt != "" || cursor.SittingGroup == nil || cursor.SittingKey == nil ||
+					*cursor.SittingGroup < store.ExamSittingOrderRunning || *cursor.SittingGroup > store.ExamSittingOrderNone {
+					return errors.New("invalid Exam catalog keyset")
+				}
+				return nil
+			}
 			updatedAt, err := model.ParseRFC3339(cursor.UpdatedAt)
-			if err != nil || updatedAt.IsZero() || !model.ExamID(cursor.ExamID).IsValid() {
+			if err != nil || updatedAt.IsZero() || cursor.SittingGroup != nil || cursor.SittingKey != nil {
 				return errors.New("invalid Exam catalog keyset")
 			}
 

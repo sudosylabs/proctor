@@ -214,7 +214,7 @@ upstream declarations do not yet admit:
   line the next Docusaurus major already declares;
 - `parse5` 8.1.1 for the raw-HTML step of Docusaurus' MDX loader and for
   cheerio, which both still ask for 7.x;
-- `postcss-selector-parser` 7.1.7 under the cssnano 6 minifier chain, which
+- `postcss-selector-parser` 7.1.8 under the cssnano 6 minifier chain, which
   otherwise resolves an unpatched 6.x release; and
 - `serialize-javascript`, `uuid` and `yaml` at patched releases.
 

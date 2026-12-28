@@ -24,7 +24,9 @@
     "i18n:check": "npm run i18n:generate && git diff --exit-code -- src/generated/i18n/catalogs.ts",
     "routes:generate": "node ./scripts/generate-routes.mjs",
     "routes:check": "npm run routes:generate && git diff --exit-code -- src/app/routes.ts",
-    "verify": "npm run brand-assets:check && npm run design-system:check && npm run api:check && npm run i18n:check && npm run routes:check && npm run typecheck && npm run lint && npm test && npm run test:browser",
+    "verify:static": "npm run brand-assets:check && npm run design-system:check && npm run api:check && npm run i18n:check && npm run routes:check && npm run typecheck && npm run lint && npm test",
+    "verify": "npm run verify:static && npm run test:browser",
+    "check:static": "npm run verify:static && npm run build",
     "check": "npm run verify && npm run build"
   },
   "dependencies": {

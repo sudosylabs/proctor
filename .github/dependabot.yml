@@ -65,6 +65,20 @@ updates:
         patterns: ['*']
         update-types: [minor, patch]
 
+  # The generated mail templates record a digest of this lockfile, so each of
+  # these pull requests fails its check until someone runs `npm run generate`
+  # in server/templates and commits the result. Its own entry keeps that from
+  # holding up the webapp and docs updates.
+  - package-ecosystem: npm
+    directory: /server/templates
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      mail-template-dependencies:
+        patterns: ['*']
+        update-types: [minor, patch]
+
   - package-ecosystem: docker
     directories:
       - /build/docker

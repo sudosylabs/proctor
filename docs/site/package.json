@@ -50,7 +50,7 @@
     "@docusaurus/faster": "3.10.2",
     "@docusaurus/preset-classic": "3.10.2",
     "@fontsource/geist-mono": "5.3.1",
-    "@fontsource/geist-sans": "5.3.1",
+    "@fontsource/geist-sans": "6.0.0",
     "@mdx-js/react": "3.1.1",
     "js-yaml": "5.6.1",
     "prism-react-renderer": "2.4.1",

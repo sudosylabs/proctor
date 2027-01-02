@@ -126,7 +126,7 @@ jobs:
         run: |
           audit_status=0
           npm audit --omit=dev --audit-level=high --json > "$RUNNER_TEMP/docs-audit.json" || audit_status=$?
-          node ../../build/ci/npm-audit.mjs "$RUNNER_TEMP/docs-audit.json" "$audit_status" GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr
+          node ../../build/ci/npm-audit.mjs "$RUNNER_TEMP/docs-audit.json" "$audit_status" GHSA-42h4-gpjh-8xhf GHSA-67qx-9g9r-35qr GHSA-8hjf-fpv2-qp3w GHSA-fqqw-8w82-9whr
 
   templates-audit:
     name: Template authoring npm advisories

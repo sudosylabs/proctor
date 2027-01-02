@@ -101,6 +101,11 @@ func TestAssistantSessionsEndOnConnectionCloseBetweenTurns(t *testing.T) {
 	runAttemptEnvironmentEndToEnd(t, true)
 }
 
+// sharedGuests is one connection to the test's only in-memory host. It hides
+// the host's Close: when two first uses dial at once, the server closes the
+// spare connection, and that must not close the host behind both.
+type sharedGuests struct{ execenv.Host }
+
 func runAttemptEnvironmentEndToEnd(t *testing.T, disconnect bool) {
 	t.Helper()
 	dataSource := os.Getenv("PROCTOR_TEST_DATABASE_URL")
@@ -118,11 +123,14 @@ func runAttemptEnvironmentEndToEnd(t *testing.T, disconnect bool) {
 	build.NativeAgreement = nativetest.NativeAgreement(t, build)
 	guests, err := memory.New(memory.Config{Images: []execenv.Image{"python-3.12"}, WorkDir: t.TempDir()})
 	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, guests.Close()) })
 	gateway := &commandIntegrationModel{results: make(chan assistant.ModelMessage, 3), sessionResults: make(chan assistant.ModelMessage, 7)}
 	helper := testlib.Setup(t, testlib.WithStore(persistence), testlib.WithDesktopBuildCatalog(build),
 		testlib.WithAssistantGateway(gateway),
 		testlib.WithAssistantLimits(assistant.Limits{ApprovalTimeout: 5 * time.Second}),
-		testlib.WithExecutionHostDial(func(context.Context, config.ExecutionHost) (execenv.Host, error) { return guests, nil }),
+		testlib.WithExecutionHostDial(func(context.Context, config.ExecutionHost) (execenv.Host, error) {
+			return sharedGuests{guests}, nil
+		}),
 		testlib.WithConfig(func(cfg *config.Config) {
 			cfg.Server.PublicURL = origin
 			cfg.Server.ListenAddress = "127.0.0.1:0"

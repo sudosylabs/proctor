@@ -75,9 +75,10 @@ test("all npm audit jobs retain their scanner status and accept only documented 
   assert.doesNotMatch(workflow, /npm audit .*\|\| true/);
   assert.doesNotMatch(workflow, /--audit-level=(?:info|low|moderate|critical|none)/);
   const domutils = ["GHSA-42h4-gpjh-8xhf", "GHSA-67qx-9g9r-35qr"];
+  const htmlMinifier = ["GHSA-8hjf-fpv2-qp3w", "GHSA-fqqw-8w82-9whr"];
   for (const [report, directory, expected] of [
     ["webapp-audit", "webapp", []],
-    ["docs-audit", "docs/site", domutils],
+    ["docs-audit", "docs/site", [...domutils, ...htmlMinifier]],
     ["templates-audit", "server/templates", domutils],
   ]) {
     const command = workflow.match(new RegExp(`node .*npm-audit\\.mjs "\\$RUNNER_TEMP/${report}\\.json" [^\\n]+`))?.[0];

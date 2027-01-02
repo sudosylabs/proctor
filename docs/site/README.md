@@ -222,8 +222,11 @@ Remove an override once its upstream declares a patched range. The production
 build, which renders through the worker pool and minifies every stylesheet,
 covers their runtime compatibility.
 
-The vulnerability workflow accepts two high advisories in `domutils` and
-fails on any other high or critical one:
+The vulnerability workflow accepts four high advisories, two in `domutils`
+and two in `html-minifier-terser`, and fails on any other high or critical
+one.
+
+In `domutils`:
 
 - `GHSA-42h4-gpjh-8xhf`: `removeSubsets()` is slow on many nested nodes.
 - `GHSA-67qx-9g9r-35qr`: `getFeed()` multiplies media in nested feed items.
@@ -234,6 +237,16 @@ Both need untrusted HTML or feeds, while this build reads only repository
 content. cheerio is used only to write blog feeds, and the blog is off.
 Nothing in the toolchain calls `getFeed()`. Remove both IDs once Docusaurus
 and its `renderkid` dependency can use a fixed `domutils`.
+
+In `html-minifier-terser`, which Docusaurus uses to minify the built pages:
+
+- `GHSA-8hjf-fpv2-qp3w`: crafted HTML makes minification very slow.
+- `GHSA-fqqw-8w82-9whr`: minification can decode escaped template delimiters.
+
+No release is patched; 8.0.0, the latest, is affected too. Both need
+untrusted HTML, while this build minifies only pages made from repository
+content, and the output is static files that no template engine renders
+again. Remove both IDs once Docusaurus can use a fixed minifier.
 
 Accepting another means adding its GHSA ID to the docs
 audit step in `.github/workflows/security.yml`, explaining here why no
